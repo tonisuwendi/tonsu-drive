@@ -13,6 +13,7 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
+import { VehicleLayer } from './VehicleLayer';
 
 export function VehicleStage() {
   const { colors } = useTheme();
@@ -113,29 +114,10 @@ export function VehicleStage() {
           roadProgress={roadProgress}
         />
 
-        <View pointerEvents="none" style={styles.vehicleContainer}>
-          <View style={styles.vehicleShadow} />
-
-          <View style={styles.vehicle}>
-            <View style={styles.vehicleRoof}>
-              <View style={styles.rearWindow} />
-            </View>
-
-            <View style={styles.vehicleBody}>
-              <View style={styles.tailLights}>
-                <View style={styles.tailLight} />
-                <View style={styles.tailLight} />
-              </View>
-
-              <View style={styles.licensePlate} />
-            </View>
-
-            <View style={styles.wheels}>
-              <View style={styles.wheel} />
-              <View style={styles.wheel} />
-            </View>
-          </View>
-        </View>
+        <VehicleLayer
+          sceneWidth={sceneSize.width}
+          sceneHeight={sceneSize.height}
+        />
 
         <View style={styles.sceneOverlay}>
           <AppText variant="overline" style={styles.sceneLabel}>
@@ -154,7 +136,7 @@ export function VehicleStage() {
             </AppText>
 
             <AppText variant="caption" style={styles.secondaryText}>
-              2014 · Perspective scene prototype
+              2014 · Vehicle concept
             </AppText>
           </View>
 
@@ -204,100 +186,6 @@ const styles = StyleSheet.create({
     minHeight: 340,
     backgroundColor: '#0B1423',
     overflow: 'hidden',
-  },
-
-  vehicleContainer: {
-    position: 'absolute',
-    top: '25%',
-    bottom: '16%',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  vehicleShadow: {
-    position: 'absolute',
-    bottom: '8%',
-    width: 215,
-    height: 36,
-    backgroundColor: '#050A11',
-    opacity: 0.7,
-    borderRadius: 100,
-  },
-
-  vehicle: {
-    width: 210,
-    height: 155,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-
-  vehicleRoof: {
-    width: 154,
-    height: 80,
-    borderTopLeftRadius: 35,
-    borderTopRightRadius: 35,
-    backgroundColor: '#E7EEF5',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-
-  rearWindow: {
-    width: 130,
-    height: 55,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    backgroundColor: '#233C55',
-    borderWidth: 3,
-    borderColor: '#C1CCD8',
-  },
-
-  vehicleBody: {
-    width: 205,
-    height: 65,
-    borderRadius: 18,
-    backgroundColor: '#D8E1EB',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-  },
-
-  tailLights: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-  },
-
-  tailLight: {
-    width: 39,
-    height: 12,
-    borderRadius: radius.sm,
-    backgroundColor: '#D34F57',
-  },
-
-  licensePlate: {
-    width: 70,
-    height: 17,
-    borderRadius: 4,
-    backgroundColor: '#101720',
-  },
-
-  wheels: {
-    position: 'absolute',
-    bottom: -7,
-    width: 178,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-
-  wheel: {
-    width: 29,
-    height: 20,
-    backgroundColor: '#070A10',
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
   },
 
   sceneOverlay: {
