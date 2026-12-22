@@ -12,6 +12,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 
+import { GaragePreview } from '../../garage/components/GaragePreview';
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 import { VehicleLayer } from './VehicleLayer';
 
@@ -23,6 +24,7 @@ export function VehicleStage() {
     height: 0,
   });
 
+  const [showGarage, setShowGarage] = useState(false);
   const [previewEnabled, setPreviewEnabled] = useState(false);
 
   const [appActive, setAppActive] = useState(
@@ -34,7 +36,11 @@ export function VehicleStage() {
   const roadProgress = useRef(new Animated.Value(0)).current;
 
   const isAnimating =
-    previewEnabled && appActive && sceneSize.width > 0 && sceneSize.height > 0;
+    !showGarage &&
+    previewEnabled &&
+    appActive &&
+    sceneSize.width > 0 &&
+    sceneSize.height > 0;
 
   useEffect(() => {
     if (!isAnimating) {
@@ -107,25 +113,35 @@ export function VehicleStage() {
           );
         }}
       >
-        <EnvironmentLayer
-          sceneWidth={sceneSize.width}
-          sceneHeight={sceneSize.height}
-          skylineProgress={environmentProgress}
-          roadProgress={roadProgress}
-        />
+        {showGarage && appActive ? (
+          <GaragePreview />
+        ) : (
+          <>
+            <EnvironmentLayer
+              sceneWidth={sceneSize.width}
+              sceneHeight={sceneSize.height}
+              skylineProgress={environmentProgress}
+              roadProgress={roadProgress}
+            />
 
-        <VehicleLayer
-          sceneWidth={sceneSize.width}
-          sceneHeight={sceneSize.height}
-        />
+            <VehicleLayer
+              sceneWidth={sceneSize.width}
+              sceneHeight={sceneSize.height}
+            />
+          </>
+        )}
 
-        <View style={styles.sceneOverlay}>
+        <View pointerEvents="none" style={styles.sceneOverlay}>
           <AppText variant="overline" style={styles.sceneLabel}>
-            CITY DRIVE
+            {showGarage ? '3D GARAGE' : 'CITY DRIVE'}
           </AppText>
 
           <AppText variant="caption" style={styles.previewLabel}>
-            {isAnimating ? 'PERSPECTIVE MOTION' : 'SCENE IDLE'}
+            {showGarage
+              ? 'EXPERIMENTAL'
+              : isAnimating
+              ? 'PERSPECTIVE MOTION'
+              : 'SCENE IDLE'}
           </AppText>
         </View>
 
@@ -136,36 +152,62 @@ export function VehicleStage() {
             </AppText>
 
             <AppText variant="caption" style={styles.secondaryText}>
-              2014 · Vehicle concept
+              {showGarage
+                ? '3D SUV prototype · Drag to rotate'
+                : '2014 · Vehicle concept'}
             </AppText>
           </View>
 
-          <Pressable
-            testID="motion-preview-toggle"
-            accessibilityRole="button"
-            accessibilityLabel={
-              previewEnabled ? 'Stop motion preview' : 'Start motion preview'
-            }
-            onPress={() => {
-              setPreviewEnabled(current => !current);
-            }}
-            style={({ pressed }) => [
-              styles.motionButton,
-              {
-                backgroundColor: colors.accent,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <AppText
-              variant="label"
-              style={{
-                color: colors.accentContrast,
-              }}
+          <View style={styles.actions}>
+            {!showGarage && (
+              <Pressable
+                testID="motion-preview-toggle"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  previewEnabled
+                    ? 'Stop motion preview'
+                    : 'Start motion preview'
+                }
+                onPress={() => setPreviewEnabled(current => !current)}
+                style={({ pressed }) => [
+                  styles.motionButton,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText variant="label" style={{ color: colors.textPrimary }}>
+                  {previewEnabled ? 'Stop' : 'Drive'}
+                </AppText>
+              </Pressable>
+            )}
+
+            <Pressable
+              testID="garage-mode-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={
+                showGarage ? 'Return to 2D Drive' : 'Enter 3D Garage'
+              }
+              onPress={() => setShowGarage(current => !current)}
+              style={({ pressed }) => [
+                styles.motionButton,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
             >
-              {previewEnabled ? 'Stop Motion' : 'Start Motion'}
-            </AppText>
-          </Pressable>
+              <AppText
+                variant="label"
+                style={{
+                  color: colors.accentContrast,
+                }}
+              >
+                {showGarage ? '2D Drive' : '3D Garage'}
+              </AppText>
+            </Pressable>
+          </View>
         </View>
       </View>
     </View>
@@ -184,7 +226,7 @@ const styles = StyleSheet.create({
   scene: {
     flex: 1,
     minHeight: 340,
-    backgroundColor: '#0B1423',
+    backgroundColor: '#101927',
     overflow: 'hidden',
   },
 
@@ -227,6 +269,12 @@ const styles = StyleSheet.create({
 
   secondaryText: {
     color: '#AFC1D3',
+  },
+
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
 
   motionButton: {

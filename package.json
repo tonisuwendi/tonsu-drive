@@ -9,19 +9,21 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --project tsconfig.garage.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
     "android:orca:screen": "adb -e shell wm size 1280x720 && adb -e shell wm density 160",
     "android:orca": "npm run android:orca:screen && react-native run-android",
-    "android:orca:reset": "adb -e shell wm size reset && adb -e shell wm density reset"
+    "android:orca:reset": "adb -e shell wm size reset && adb -e shell wm density reset",
+    "build:garage": "esbuild src/features/garage/three/garage.ts --bundle --minify --format=iife --platform=browser --target=es2020 --outfile=android/app/src/main/assets/garage/garage.js"
   },
   "dependencies": {
     "@react-native/new-app-screen": "0.89.1",
     "react": "19.3.0",
     "react-native": "0.89.1",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-webview": "^14.0.1"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
@@ -39,12 +41,15 @@
     "@types/jest": "^29.5.13",
     "@types/react": "^19.2.0",
     "@types/react-test-renderer": "^19.1.0",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
     "eslint": "^8.19.0",
     "husky": "^9.1.7",
     "jest": "^29.6.3",
     "lint-staged": "^16.4.0",
     "prettier": "2.8.8",
     "react-test-renderer": "19.3.0",
+    "three": "^0.188.0",
     "typescript": "^6.0.3"
   },
   "engines": {
