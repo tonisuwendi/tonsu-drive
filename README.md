@@ -1,113 +1,158 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Tonsu Drive
 
-# Getting Started
+**An open-source Android head unit launcher built for a better driving experience.**
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+Tonsu Drive aims to bring a modern, customizable, and elegant dashboard experience to compatible Android-based car head units.
 
-## Step 1: Start Metro
+Inspired by modern automotive interfaces, Tonsu Drive focuses on usability, performance, privacy, and extensibility.
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+> [!IMPORTANT]
+> Tonsu Drive is in early development. It is not production-ready, and compatibility with physical head units is not yet established.
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+## Vision
 
-```sh
-# Using npm
+A beautiful, functional car launcher that puts drivers in control of their infotainment experience.
+
+Our principles:
+
+- **Functional first:** Controls should perform real actions.
+- **Performance:** Lightweight interfaces and smooth transitions.
+- **Customization:** Vehicle skins, themes, and preferences.
+- **Privacy:** Offline-first, no advertising or unnecessary tracking.
+- **Open source:** Transparent and community-driven development.
+- **Safety:** Important vehicle functions must remain accessible.
+
+## Planned Features
+
+- [ ] Modern landscape dashboard
+- [ ] Customizable vehicle visualization
+- [ ] Application dock and shortcuts
+- [ ] Music and media controls
+- [ ] Garage and vehicle skins
+- [ ] Local settings and preferences
+- [ ] Lightweight startup animations
+- [ ] Support for compatible Android head units
+
+## Current Development Status
+
+The following milestones have been completed:
+
+- React Native project initialized.
+- Android emulator configured.
+- Initial Android build successful.
+- Android HOME intent registered.
+- HOME launcher behavior tested successfully on an emulator.
+- Development tooling configured.
+
+**Physical device compatibility remains unverified.**
+
+## Technology Stack
+
+| Technology          | Purpose                    |
+| ------------------- | -------------------------- |
+| React Native 0.89.1 | Application framework      |
+| TypeScript          | Application logic and UI   |
+| Kotlin              | Native Android integration |
+| Android SDK         | Building and debugging     |
+| Jest                | JavaScript testing         |
+| ESLint              | Static analysis            |
+| Prettier            | Code formatting            |
+| Husky               | Git hooks                  |
+| Commitlint          | Commit message validation  |
+
+## Getting Started
+
+### Requirements
+
+- Node.js 22 or newer compatible version
+- JDK 17
+- Android Studio
+- Android SDK and Platform Tools
+- Android emulator or compatible Android device
+- npm
+
+Follow the official [React Native environment setup guide](https://reactnative.dev/docs/set-up-your-environment) to prepare your development machine.
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/tonisuwendi/tonsu-drive.git
+cd tonsu-drive
+```
+
+Install dependencies:
+
+```bash
+npm ci
+```
+
+Start Metro:
+
+```bash
 npm start
-
-# OR using Yarn
-yarn start
 ```
 
-## Step 2: Build and run your app
+In another terminal:
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
+```bash
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-### iOS
+### Quality Checks
 
-New apps use Swift Package Manager (SPM) for iOS dependencies. `init` sets this up for you, so you do not need CocoaPods or `pod install`.
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
+```bash
+npm run lint
+npm run typecheck
+npm run format:check
+npm test -- --watch=false
 ```
 
-When you add or remove a native library, the next iOS build picks up the change. To refresh the Swift Package Manager setup by hand, run:
+## Hardware Compatibility
 
-```sh
-npx react-native spm update
-```
+Our initial development target is an ORCA G3 head unit featuring:
 
-If `init` printed a warning that the Swift Package Manager setup failed, run this command in the project folder, then try again:
+- Android 13 (API 33)
+- Allwinner T527, ARM64
+- 4 GB RAM
+- 1280 × 720 landscape display
+- 160 dpi logical density
 
-```sh
-npx react-native spm add --deintegrate
-```
+The Android emulator is configured to approximate this environment.
 
-#### Using CocoaPods instead
+**Emulator success does not guarantee physical head unit compatibility.**
 
-To create a new app with CocoaPods, add `--skip-spm` to the `init` command:
+See [Architecture](docs/architecture.md) for technical details.
 
-```sh
-npx @react-native-community/cli@latest init MyApp --skip-spm
-```
+## Roadmap
 
-To switch an existing app from Swift Package Manager to CocoaPods, run:
+See [Development Roadmap](docs/roadmap.md).
 
-```sh
-npx react-native spm deinit
-bundle install
-cd ios && bundle exec pod install
-```
+## Contributing
 
-With CocoaPods, run `bundle exec pod install` again each time you update your native dependencies. For more information, see the [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+Contributions are welcome.
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+## Security
 
-## Step 3: Modify your app
+Please read [SECURITY.md](SECURITY.md) for responsible vulnerability reporting.
 
-Now that you have successfully run the app, let's make changes!
+## License
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+Tonsu Drive is licensed under the MIT License.
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+See [LICENSE](LICENSE) for details.
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+Vehicle trademarks, logos, and third-party assets are not covered by this license unless explicitly stated.
 
-## Congratulations! :tada:
+## Disclaimer
 
-You've successfully run and modified your React Native App. :partying_face:
+Tonsu Drive is an independent community project.
 
-### Now what?
+It is not affiliated with Tesla, Toyota, ORCA, or other vehicle or head unit manufacturers.
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+Do not operate distracting infotainment features while driving.
 
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Tonsu Drive does not replace the vehicle's safety systems, firmware, or essential controls.
