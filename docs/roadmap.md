@@ -16,7 +16,7 @@ Features and milestones may change based on hardware testing, feedback, and tech
 - [x] Configure Git hooks and Conventional Commits
 - [x] Configure VS Code formatting
 - [x] Publish project documentation
-- [ ] Configure continuous integration
+- [x] Configure continuous integration
 
 ## Phase 2 — Design Foundation
 

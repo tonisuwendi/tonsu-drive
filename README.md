@@ -1,5 +1,7 @@
 # Tonsu Drive
 
+[![CI](https://github.com/tonisuwendi/tonsu-drive/actions/workflows/ci.yml/badge.svg)](https://github.com/tonisuwendi/tonsu-drive/actions/workflows/ci.yml)
+
 **An open-source Android head unit launcher built for a better driving experience.**
 
 Tonsu Drive aims to bring a modern, customizable, and elegant dashboard experience to compatible Android-based car head units.
