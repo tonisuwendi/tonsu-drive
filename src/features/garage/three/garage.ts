@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 
+type GarageMetrics = {
+  fps: number;
+  cpuRenderMs: number;
+  drawCalls: number;
+  pixelRatio: number;
+};
+
 declare global {
   interface Window {
     ReactNativeWebView?: {
@@ -8,17 +15,19 @@ declare global {
   }
 }
 
-function notify(type: string, value?: number | string) {
-  window.ReactNativeWebView?.postMessage(JSON.stringify({ type, value }));
+const TARGET_FPS = 30;
+const FRAME_INTERVAL = 1000 / TARGET_FPS;
+const PIXEL_RATIO = 1;
+const METRICS_INTERVAL = 2000;
+
+function notify(
+  type: 'ready' | 'metrics' | 'error',
+  data?: GarageMetrics | string,
+) {
+  window.ReactNativeWebView?.postMessage(JSON.stringify({ type, data }));
 }
 
-const canvas = document.querySelector<HTMLCanvasElement>('#garage-canvas');
-
-if (!canvas) {
-  throw new Error('Garage canvas not found');
-}
-
-try {
+function createGarage(canvas: HTMLCanvasElement) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -26,82 +35,79 @@ try {
     powerPreference: 'low-power',
   });
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setClearColor('#101927');
+  renderer.setPixelRatio(PIXEL_RATIO);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor('#101927');
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#101927');
 
-  const camera = new THREE.PerspectiveCamera(
-    38,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    100,
-  );
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
 
-  camera.position.set(5.7, 3.2, 7.5);
-  camera.lookAt(0, 1.0, 0);
+  camera.position.set(5.2, 2.8, 6.7);
+  camera.lookAt(0, 0.95, 0);
 
-  const ambient = new THREE.HemisphereLight('#C4E0FF', '#172033', 2.3);
+  // Lighting
+  const ambient = new THREE.HemisphereLight('#C4E0FF', '#182438', 2.1);
   scene.add(ambient);
 
-  const keyLight = new THREE.DirectionalLight('#FFFFFF', 3.5);
-  keyLight.position.set(3, 8, 5);
+  const keyLight = new THREE.DirectionalLight('#FFFFFF', 3.2);
+  keyLight.position.set(3, 7, 5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#4C9CFF', 2.8);
-  rimLight.position.set(-5, 5, -4);
+  const rimLight = new THREE.DirectionalLight('#4C9CFF', 2.5);
+  rimLight.position.set(-5, 4, -4);
   scene.add(rimLight);
 
+  // Seamless showroom background and floor.
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(200, 200),
-    new THREE.MeshStandardMaterial({
-      color: '#172132',
-      metalness: 0.15,
-      roughness: 0.6,
+    new THREE.MeshBasicMaterial({
+      color: '#101927',
     }),
   );
+
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.04;
+  floor.position.y = -0.045;
   scene.add(floor);
 
   const platform = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.25, 3.25, 0.12, 64),
+    new THREE.CylinderGeometry(3.25, 3.25, 0.12, 48),
     new THREE.MeshStandardMaterial({
       color: '#25364C',
-      metalness: 0.5,
-      roughness: 0.45,
+      metalness: 0.25,
+      roughness: 0.65,
     }),
   );
+
   platform.position.y = -0.11;
   scene.add(platform);
 
   const platformAccent = new THREE.Mesh(
-    new THREE.TorusGeometry(3.16, 0.025, 8, 64),
+    new THREE.TorusGeometry(3.16, 0.025, 6, 64),
     new THREE.MeshBasicMaterial({
       color: '#59A9FF',
     }),
   );
+
   platformAccent.rotation.x = Math.PI / 2;
   platformAccent.position.y = -0.035;
   scene.add(platformAccent);
 
+  // Vehicle group
   const car = new THREE.Group();
   scene.add(car);
 
   const paint = new THREE.MeshStandardMaterial({
     color: '#EBF0F7',
-    metalness: 0.3,
-    roughness: 0.28,
+    metalness: 0.25,
+    roughness: 0.34,
   });
 
   const glass = new THREE.MeshStandardMaterial({
     color: '#19354D',
-    metalness: 0.25,
-    roughness: 0.18,
+    metalness: 0.2,
+    roughness: 0.2,
   });
 
   const black = new THREE.MeshStandardMaterial({
@@ -119,6 +125,12 @@ try {
     color: '#E0F3FF',
     emissive: '#78BAFF',
     emissiveIntensity: 0.35,
+  });
+
+  const rimMaterial = new THREE.MeshStandardMaterial({
+    color: '#A6B2C2',
+    metalness: 0.65,
+    roughness: 0.35,
   });
 
   function box(
@@ -141,61 +153,49 @@ try {
     return mesh;
   }
 
-  // Main SUV body
+  // Main body and cabin
   box(1.86, 0.62, 3.75, 0, 0.88, 0, paint);
-
-  // Cabin and roof
   box(1.56, 0.78, 2.25, 0, 1.48, -0.18, paint);
   box(1.62, 0.1, 2.38, 0, 1.91, -0.18, paint);
 
-  // Front windshield and rear window
+  // Windows
   box(1.42, 0.52, 0.035, 0, 1.5, 0.96, glass);
   box(1.42, 0.52, 0.035, 0, 1.5, -1.32, glass);
 
-  // Side windows
+  const wheelGeometry = new THREE.CylinderGeometry(0.42, 0.42, 0.22, 20);
+
+  const rimGeometry = new THREE.CylinderGeometry(0.23, 0.23, 0.235, 20);
+
   for (const side of [-1, 1]) {
     box(0.035, 0.44, 1.65, side * 0.8, 1.52, -0.18, glass);
 
-    // Side mirrors
     box(0.22, 0.14, 0.35, side * 1.02, 1.42, 0.65, black);
 
-    // Wheels
     for (const z of [-1.15, 1.15]) {
-      const wheel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, 0.22, 20),
-        black,
-      );
+      const wheel = new THREE.Mesh(wheelGeometry, black);
 
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(side * 0.96, 0.43, z);
       car.add(wheel);
 
-      const rim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.23, 0.23, 0.235, 20),
-        new THREE.MeshStandardMaterial({
-          color: '#A6B2C2',
-          metalness: 0.7,
-          roughness: 0.3,
-        }),
-      );
+      const rim = new THREE.Mesh(rimGeometry, rimMaterial);
 
       rim.rotation.z = Math.PI / 2;
       rim.position.copy(wheel.position);
       car.add(rim);
     }
 
-    // Front headlights
     box(0.39, 0.14, 0.045, side * 0.64, 1.03, 1.9, headlight);
 
-    // Rear lights
     box(0.24, 0.43, 0.05, side * 0.77, 1.12, -1.9, red);
   }
 
-  // Spare tire on rear hatch
+  // Rear spare wheel
   const spareTire = new THREE.Mesh(
     new THREE.TorusGeometry(0.45, 0.13, 12, 28),
     black,
   );
+
   spareTire.position.set(0, 1.04, -2.02);
   car.add(spareTire);
 
@@ -203,6 +203,7 @@ try {
     new THREE.CylinderGeometry(0.42, 0.42, 0.09, 32),
     paint,
   );
+
   spareCover.rotation.x = Math.PI / 2;
   spareCover.position.set(0, 1.04, -2.1);
   car.add(spareCover);
@@ -211,7 +212,7 @@ try {
   box(1.78, 0.16, 0.15, 0, 0.59, 1.88, black);
   box(1.78, 0.16, 0.15, 0, 0.59, -1.88, black);
 
-  // Initial showroom angle
+  // Interaction state
   let targetRotation = -0.55;
   car.rotation.y = targetRotation;
 
@@ -221,14 +222,14 @@ try {
 
   canvas.style.touchAction = 'none';
 
-  canvas.addEventListener('pointerdown', event => {
+  function handlePointerDown(event: PointerEvent) {
     dragging = true;
     previousX = event.clientX;
     lastInteraction = performance.now();
     canvas.setPointerCapture(event.pointerId);
-  });
+  }
 
-  canvas.addEventListener('pointermove', event => {
+  function handlePointerMove(event: PointerEvent) {
     if (!dragging) {
       return;
     }
@@ -238,75 +239,176 @@ try {
 
     targetRotation += deltaX * 0.008;
     lastInteraction = performance.now();
-  });
+  }
 
-  function stopDragging() {
+  function handlePointerEnd() {
     dragging = false;
     lastInteraction = performance.now();
   }
 
-  canvas.addEventListener('pointerup', stopDragging);
-  canvas.addEventListener('pointercancel', stopDragging);
+  canvas.addEventListener('pointerdown', handlePointerDown);
+  canvas.addEventListener('pointermove', handlePointerMove);
+  canvas.addEventListener('pointerup', handlePointerEnd);
+  canvas.addEventListener('pointercancel', handlePointerEnd);
 
-  let frameId = 0;
-  let lastFrame = 0;
-  let frames = 0;
-  let lastReport = 0;
+  // Rendering statistics
+  let lastRenderTime = 0;
+  let previousUpdateTime = 0;
+  let metricsStart = performance.now();
+
+  let renderedFrames = 0;
+  let accumulatedCpuMs = 0;
+  let lastDrawCalls = 0;
+  let disposed = false;
 
   function animate(now: number) {
-    frameId = requestAnimationFrame(animate);
-
-    // Target approximately 30 FPS during the experiment.
-    if (now - lastFrame < 1000 / 30) {
+    if (disposed || document.hidden) {
       return;
     }
 
-    lastFrame = now;
-
-    if (!dragging && now - lastInteraction > 2200) {
-      targetRotation += 0.006;
+    if (lastRenderTime === 0) {
+      lastRenderTime = now - FRAME_INTERVAL;
     }
 
-    car.rotation.y += (targetRotation - car.rotation.y) * 0.14;
+    const elapsed = now - lastRenderTime;
+
+    // Frame pacing with accumulated remainder.
+    if (elapsed < FRAME_INTERVAL - 1) {
+      return;
+    }
+
+    lastRenderTime = now - (elapsed % FRAME_INTERVAL);
+
+    const deltaSeconds =
+      previousUpdateTime === 0
+        ? FRAME_INTERVAL / 1000
+        : Math.min((now - previousUpdateTime) / 1000, 0.1);
+
+    previousUpdateTime = now;
+
+    if (!dragging && now - lastInteraction > 2200) {
+      targetRotation += deltaSeconds * 0.18;
+    }
+
+    const smoothing = 1 - Math.exp(-8 * deltaSeconds);
+
+    car.rotation.y += (targetRotation - car.rotation.y) * smoothing;
+
+    const renderStart = performance.now();
 
     renderer.render(scene, camera);
 
-    frames++;
+    const cpuRenderMs = performance.now() - renderStart;
 
-    if (now - lastReport >= 2000) {
-      notify('fps', Math.round((frames * 1000) / (now - lastReport)));
+    renderedFrames++;
+    accumulatedCpuMs += cpuRenderMs;
+    lastDrawCalls = renderer.info.render.calls;
 
-      lastReport = now;
-      frames = 0;
+    const sampleDuration = now - metricsStart;
+
+    if (sampleDuration >= METRICS_INTERVAL) {
+      const metrics: GarageMetrics = {
+        fps: Math.round((renderedFrames * 1000) / sampleDuration),
+        cpuRenderMs: Math.round((accumulatedCpuMs / renderedFrames) * 10) / 10,
+        drawCalls: lastDrawCalls,
+        pixelRatio: renderer.getPixelRatio(),
+      };
+
+      notify('metrics', metrics);
+
+      metricsStart = now;
+      renderedFrames = 0;
+      accumulatedCpuMs = 0;
     }
   }
 
   function resize() {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
 
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
 
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, false);
+  }
+
+  function updateVisibility() {
+    if (disposed) {
+      return;
+    }
+
+    if (document.hidden) {
+      renderer.setAnimationLoop(null);
+    } else {
+      lastRenderTime = 0;
+      previousUpdateTime = 0;
+      metricsStart = performance.now();
+      renderedFrames = 0;
+      accumulatedCpuMs = 0;
+
+      renderer.setAnimationLoop(animate);
+    }
+  }
+
+  function dispose() {
+    if (disposed) {
+      return;
+    }
+
+    disposed = true;
+    renderer.setAnimationLoop(null);
+
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('pagehide', dispose);
+
+    document.removeEventListener('visibilitychange', updateVisibility);
+
+    canvas.removeEventListener('pointerdown', handlePointerDown);
+    canvas.removeEventListener('pointermove', handlePointerMove);
+    canvas.removeEventListener('pointerup', handlePointerEnd);
+    canvas.removeEventListener('pointercancel', handlePointerEnd);
+
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+
+    scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) {
+        return;
+      }
+
+      geometries.add(object.geometry);
+
+      const meshMaterials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+
+      meshMaterials.forEach(materials.add, materials);
+    });
+
+    geometries.forEach(geometry => geometry.dispose());
+    materials.forEach(material => material.dispose());
+
+    renderer.dispose();
   }
 
   window.addEventListener('resize', resize);
+  window.addEventListener('pagehide', dispose);
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      cancelAnimationFrame(frameId);
-    } else {
-      lastFrame = 0;
-      lastReport = performance.now();
-      frames = 0;
-      frameId = requestAnimationFrame(animate);
-    }
-  });
+  document.addEventListener('visibilitychange', updateVisibility);
 
+  resize();
   notify('ready');
-  lastReport = performance.now();
-  frameId = requestAnimationFrame(animate);
-} catch (error) {
-  notify('error', String(error));
+  updateVisibility();
+}
+
+const canvas = document.querySelector<HTMLCanvasElement>('#garage-canvas');
+
+if (!canvas) {
+  notify('error', 'Garage canvas not found');
+} else {
+  try {
+    createGarage(canvas);
+  } catch (error) {
+    notify('error', String(error));
+  }
 }

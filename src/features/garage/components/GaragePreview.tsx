@@ -4,29 +4,51 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
 import { AppText } from '../../../components/ui/AppText';
 
-type GarageMessage = {
-  type: string;
-  value?: string | number;
+type GarageMetrics = {
+  fps: number;
+  cpuRenderMs: number;
+  drawCalls: number;
+  pixelRatio: number;
 };
+
+type GarageMessage = {
+  type: 'ready' | 'metrics' | 'error';
+  data?: GarageMetrics | string;
+};
+
+function isGarageMetrics(value: unknown): value is GarageMetrics {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const data = value as Partial<GarageMetrics>;
+
+  return (
+    typeof data.fps === 'number' &&
+    typeof data.cpuRenderMs === 'number' &&
+    typeof data.drawCalls === 'number' &&
+    typeof data.pixelRatio === 'number'
+  );
+}
 
 export function GaragePreview() {
   const [status, setStatus] = useState('Loading 3D...');
-  const [fps, setFps] = useState<number | null>(null);
+  const [metrics, setMetrics] = useState<GarageMetrics | null>(null);
 
   const handleMessage = useCallback((event: WebViewMessageEvent) => {
     try {
       const message = JSON.parse(event.nativeEvent.data) as GarageMessage;
 
       if (message.type === 'ready') {
-        setStatus('3D Preview');
+        setStatus('3D Ready');
       }
 
-      if (message.type === 'fps' && typeof message.value === 'number') {
-        setFps(message.value);
+      if (message.type === 'metrics' && isGarageMetrics(message.data)) {
+        setMetrics(message.data);
       }
 
       if (message.type === 'error') {
-        setStatus(`3D Error: ${String(message.value)}`);
+        setStatus(`3D Error: ${String(message.data)}`);
       }
     } catch {
       setStatus('Invalid garage message');
@@ -53,16 +75,32 @@ export function GaragePreview() {
         style={styles.webview}
       />
 
-      <View pointerEvents="none" style={styles.status}>
-        <AppText variant="caption" style={styles.statusText}>
-          {status}
-        </AppText>
+      <View pointerEvents="none" style={styles.diagnostics}>
+        <View style={styles.metricsRow}>
+          {metrics ? (
+            <>
+              <AppText variant="caption" style={styles.metric}>
+                {metrics.fps} FPS
+              </AppText>
 
-        {fps !== null && (
-          <AppText variant="caption" style={styles.statusText}>
-            {fps} FPS
-          </AppText>
-        )}
+              <AppText variant="caption" style={styles.metric}>
+                {metrics.cpuRenderMs.toFixed(1)} ms CPU
+              </AppText>
+
+              <AppText variant="caption" style={styles.metric}>
+                {metrics.drawCalls} calls
+              </AppText>
+
+              <AppText variant="caption" style={styles.metric}>
+                DPR {metrics.pixelRatio.toFixed(1)}
+              </AppText>
+            </>
+          ) : (
+            <AppText variant="caption" style={styles.metric}>
+              {status}
+            </AppText>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -74,19 +112,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#101927',
     overflow: 'hidden',
   },
+
   webview: {
     flex: 1,
     backgroundColor: '#101927',
   },
-  status: {
+
+  diagnostics: {
     position: 'absolute',
-    top: 12,
+    top: 54,
     left: 12,
     right: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
   },
-  statusText: {
+
+  metricsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    alignItems: 'center',
+  },
+
+  metric: {
     color: '#B9D6F5',
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
 });
