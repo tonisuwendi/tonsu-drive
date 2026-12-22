@@ -133,7 +133,7 @@ export function VehicleStage() {
 
         <View pointerEvents="none" style={styles.sceneOverlay}>
           <AppText variant="overline" style={styles.sceneLabel}>
-            {showGarage ? '3D GARAGE' : 'CITY DRIVE'}
+            {showGarage ? 'RUSH SHOWROOM' : 'CITY DRIVE'}
           </AppText>
 
           <AppText variant="caption" style={styles.previewLabel}>
@@ -148,12 +148,12 @@ export function VehicleStage() {
         <View style={styles.bottomOverlay}>
           <View style={styles.vehicleInfo}>
             <AppText variant="heading" style={styles.whiteText}>
-              {showGarage ? '3D Vehicle Sample' : 'Toyota Rush'}
+              {showGarage ? 'Rush Konde Concept' : 'Toyota Rush'}
             </AppText>
 
             <AppText variant="caption" style={styles.secondaryText}>
               {showGarage
-                ? 'Khronos ToyCar · Drag to rotate'
+                ? 'Procedural 3D · Drag to rotate'
                 : '2014 · Vehicle concept'}
             </AppText>
           </View>
