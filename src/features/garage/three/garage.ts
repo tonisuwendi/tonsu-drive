@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+import { loadVehicleModel } from './loadVehicleModel';
+
 type GarageMetrics = {
   fps: number;
   cpuRenderMs: number;
@@ -21,7 +23,7 @@ const PIXEL_RATIO = 1;
 const METRICS_INTERVAL = 2000;
 
 function notify(
-  type: 'ready' | 'metrics' | 'error',
+  type: 'ready' | 'metrics' | 'model' | 'error',
   data?: GarageMetrics | string,
 ) {
   window.ReactNativeWebView?.postMessage(JSON.stringify({ type, data }));
@@ -212,6 +214,37 @@ function createGarage(canvas: HTMLCanvasElement) {
   box(1.78, 0.16, 0.15, 0, 0.59, 1.88, black);
   box(1.78, 0.16, 0.15, 0, 0.59, -1.88, black);
 
+  // Load the external GLB vehicle asynchronously.
+  // The existing low-poly vehicle remains as fallback.
+
+  let loadedVehicle: Awaited<ReturnType<typeof loadVehicleModel>> | undefined;
+
+  let modelLoadCancelled = false;
+
+  loadVehicleModel()
+    .then(result => {
+      if (modelLoadCancelled) {
+        result.dispose();
+        return;
+      }
+
+      loadedVehicle = result;
+
+      // Hide the procedural fallback.
+      car.children.forEach(child => {
+        child.visible = false;
+      });
+
+      car.add(result.model);
+
+      notify('model', 'ToyCar GLB loaded');
+    })
+    .catch(error => {
+      if (!modelLoadCancelled) {
+        notify('model', `Fallback active: ${String(error)}`);
+      }
+    });
+
   // Interaction state
   let targetRotation = -0.55;
   car.rotation.y = targetRotation;
@@ -356,6 +389,15 @@ function createGarage(canvas: HTMLCanvasElement) {
     }
 
     disposed = true;
+
+    modelLoadCancelled = true;
+
+    if (loadedVehicle) {
+      car.remove(loadedVehicle.model);
+      loadedVehicle.dispose();
+      loadedVehicle = undefined;
+    }
+
     renderer.setAnimationLoop(null);
 
     window.removeEventListener('resize', resize);

@@ -148,12 +148,12 @@ export function VehicleStage() {
         <View style={styles.bottomOverlay}>
           <View style={styles.vehicleInfo}>
             <AppText variant="heading" style={styles.whiteText}>
-              Toyota Rush
+              {showGarage ? '3D Vehicle Sample' : 'Toyota Rush'}
             </AppText>
 
             <AppText variant="caption" style={styles.secondaryText}>
               {showGarage
-                ? '3D SUV prototype · Drag to rotate'
+                ? 'Khronos ToyCar · Drag to rotate'
                 : '2014 · Vehicle concept'}
             </AppText>
           </View>

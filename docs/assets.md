@@ -30,3 +30,19 @@ requirements before publishing production releases.
 - Preserve transparency when required.
 - Optimize file sizes for Android head units.
 - Avoid distributing assets with unclear permissions.
+
+## Khronos ToyCar — 3D Pipeline Test
+
+- Source: KhronosGroup/glTF-Sample-Assets
+- Model: ToyCar
+- Format: GLB
+- License: CC0-1.0 for the model assets
+- Authors: Guido Odendahl and Eric Chadwick
+- Usage: Experimental 3D loading and rendering validation
+- Status: Development sample, not a Toyota Rush model
+
+Source:
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar
+
+The upstream license excludes logos and trademarks.
+Review assets before redistribution.
