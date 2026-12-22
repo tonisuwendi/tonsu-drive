@@ -15,7 +15,7 @@ Features and milestones may change based on hardware testing, feedback, and tech
 - [x] Configure ESLint and Prettier
 - [x] Configure Git hooks and Conventional Commits
 - [x] Configure VS Code formatting
-- [ ] Publish project documentation
+- [x] Publish project documentation
 - [ ] Configure continuous integration
 
 ## Phase 2 — Design Foundation
