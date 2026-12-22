@@ -3,12 +3,20 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import toyCarBytes from './assets/toy-car.glb';
 
+import {
+  getVisibleModelBounds,
+  inspectVehicleModel,
+  type ModelInspection,
+} from './inspectVehicleModel';
+
+import { toyCarDefinition, type VehicleDefinition } from './vehicleManifest';
+
 export type LoadedVehicle = {
   model: THREE.Group;
+  definition: VehicleDefinition;
+  inspection: ModelInspection;
   dispose: () => void;
 };
-
-const TARGET_LENGTH = 3.6;
 
 function disposeObject(root: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>();
@@ -38,32 +46,47 @@ function disposeObject(root: THREE.Object3D) {
   });
 
   textures.forEach(texture => texture.dispose());
+
   geometries.forEach(geometry => geometry.dispose());
+
   materials.forEach(material => material.dispose());
 }
 
-function normalizeModel(model: THREE.Group) {
+function normalizeModel(model: THREE.Group, definition: VehicleDefinition) {
+  // Correct the orientation before measuring.
+  model.rotation.y += definition.rotationY;
+
   model.updateMatrixWorld(true);
 
-  const bounds = new THREE.Box3().setFromObject(model);
+  // Only visible vehicle meshes affect normalization.
+  const bounds = getVisibleModelBounds(model);
+
   const size = bounds.getSize(new THREE.Vector3());
 
   const longestDimension = Math.max(size.x, size.y, size.z);
 
   if (!Number.isFinite(longestDimension) || longestDimension <= 0) {
-    throw new Error('Invalid vehicle model dimensions');
+    throw new Error('Invalid vehicle dimensions');
   }
 
-  const scale = TARGET_LENGTH / longestDimension;
+  const target = definition.targetLongestDimension;
+
+  const scale = target / longestDimension;
+
   model.scale.multiplyScalar(scale);
 
   model.updateMatrixWorld(true);
 
-  const normalizedBounds = new THREE.Box3().setFromObject(model);
+  // Recalculate using the updated scale.
+  const normalizedBounds = getVisibleModelBounds(model);
+
   const center = normalizedBounds.getCenter(new THREE.Vector3());
 
+  // Center horizontally on the showroom platform.
   model.position.x -= center.x;
   model.position.z -= center.z;
+
+  // Place the lowest visible geometry on the floor.
   model.position.y -= normalizedBounds.min.y;
 
   model.updateMatrixWorld(true);
@@ -82,16 +105,22 @@ export function loadVehicleModel(): Promise<LoadedVehicle> {
       bytes,
       '',
       gltf => {
+        const model = gltf.scene;
+        const definition = toyCarDefinition;
+
         try {
-          const model = gltf.scene;
-          normalizeModel(model);
+          const inspection = inspectVehicleModel(model, definition);
+
+          normalizeModel(model, definition);
 
           resolve({
             model,
+            definition,
+            inspection,
             dispose: () => disposeObject(model),
           });
         } catch (error) {
-          disposeObject(gltf.scene);
+          disposeObject(model);
           reject(error);
         }
       },

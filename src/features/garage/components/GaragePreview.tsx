@@ -12,7 +12,7 @@ type GarageMetrics = {
 };
 
 type GarageMessage = {
-  type: 'ready' | 'metrics' | 'error';
+  type: 'ready' | 'metrics' | 'model' | 'error';
   data?: GarageMetrics | string;
 };
 
@@ -35,6 +35,8 @@ export function GaragePreview() {
   const [status, setStatus] = useState('Loading 3D...');
   const [metrics, setMetrics] = useState<GarageMetrics | null>(null);
 
+  const [modelInfo, setModelInfo] = useState('');
+
   const handleMessage = useCallback((event: WebViewMessageEvent) => {
     try {
       const message = JSON.parse(event.nativeEvent.data) as GarageMessage;
@@ -45,6 +47,10 @@ export function GaragePreview() {
 
       if (message.type === 'metrics' && isGarageMetrics(message.data)) {
         setMetrics(message.data);
+      }
+
+      if (message.type === 'model') {
+        setModelInfo(String(message.data ?? ''));
       }
 
       if (message.type === 'error') {
@@ -76,31 +82,35 @@ export function GaragePreview() {
       />
 
       <View pointerEvents="none" style={styles.diagnostics}>
-        <View style={styles.metricsRow}>
-          {metrics ? (
-            <>
-              <AppText variant="caption" style={styles.metric}>
-                {metrics.fps} FPS
-              </AppText>
-
-              <AppText variant="caption" style={styles.metric}>
-                {metrics.cpuRenderMs.toFixed(1)} ms CPU
-              </AppText>
-
-              <AppText variant="caption" style={styles.metric}>
-                {metrics.drawCalls} calls
-              </AppText>
-
-              <AppText variant="caption" style={styles.metric}>
-                DPR {metrics.pixelRatio.toFixed(1)}
-              </AppText>
-            </>
-          ) : (
+        {metrics ? (
+          <View style={styles.metricsRow}>
             <AppText variant="caption" style={styles.metric}>
-              {status}
+              {metrics.fps} FPS
             </AppText>
-          )}
-        </View>
+
+            <AppText variant="caption" style={styles.metric}>
+              {metrics.cpuRenderMs.toFixed(1)} ms CPU
+            </AppText>
+
+            <AppText variant="caption" style={styles.metric}>
+              {metrics.drawCalls} calls
+            </AppText>
+
+            <AppText variant="caption" style={styles.metric}>
+              DPR {metrics.pixelRatio.toFixed(1)}
+            </AppText>
+          </View>
+        ) : (
+          <AppText variant="caption" style={styles.metric}>
+            {status}
+          </AppText>
+        )}
+
+        {modelInfo ? (
+          <AppText variant="caption" style={styles.modelInfo}>
+            {modelInfo}
+          </AppText>
+        ) : null}
       </View>
     </View>
   );
@@ -123,6 +133,7 @@ const styles = StyleSheet.create({
     top: 54,
     left: 12,
     right: 12,
+    gap: 6,
   },
 
   metricsRow: {
@@ -136,5 +147,10 @@ const styles = StyleSheet.create({
     color: '#B9D6F5',
     fontSize: 12,
     fontVariant: ['tabular-nums'],
+  },
+
+  modelInfo: {
+    color: '#7DDEB5',
+    fontSize: 12,
   },
 });

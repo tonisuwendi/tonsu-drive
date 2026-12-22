@@ -230,14 +230,26 @@ function createGarage(canvas: HTMLCanvasElement) {
 
       loadedVehicle = result;
 
-      // Hide the procedural fallback.
+      // Hide the procedural fallback before mounting the GLB.
       car.children.forEach(child => {
         child.visible = false;
       });
 
       car.add(result.model);
 
-      notify('model', 'ToyCar GLB loaded');
+      const { definition, inspection } = result;
+
+      console.log('[Garage] Model loaded:', definition.id);
+      console.log('[Garage] Nodes:', inspection.nodeNames);
+      console.log('[Garage] Hidden nodes:', inspection.hiddenNodeNames);
+      console.log('[Garage] Visible meshes:', inspection.visibleMeshCount);
+
+      notify(
+        'model',
+        `${definition.displayName} · ${
+          inspection.visibleMeshCount
+        } meshes · hidden: ${inspection.hiddenNodeNames.join(', ') || 'none'}`,
+      );
     })
     .catch(error => {
       if (!modelLoadCancelled) {
