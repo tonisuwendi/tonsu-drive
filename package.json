@@ -12,7 +12,10 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "android:orca:screen": "adb -e shell wm size 1280x720 && adb -e shell wm density 160",
+    "android:orca": "npm run android:orca:screen && react-native run-android",
+    "android:orca:reset": "adb -e shell wm size reset && adb -e shell wm density reset"
   },
   "dependencies": {
     "@react-native/new-app-screen": "0.89.1",
