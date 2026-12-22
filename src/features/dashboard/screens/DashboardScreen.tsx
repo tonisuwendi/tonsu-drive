@@ -105,7 +105,7 @@ export function DashboardScreen() {
 
         <View style={styles.footer}>
           <AppText variant="caption" muted>
-            PHASE 2.2 · STATIC DASHBOARD
+            PHASE 2.3 · VEHICLE SCENE PREVIEW
           </AppText>
 
           <AppText variant="caption" muted>
