@@ -17,33 +17,39 @@ import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 export function VehicleStage() {
   const { colors } = useTheme();
 
-  const [sceneWidth, setSceneWidth] = useState(0);
+  const [sceneSize, setSceneSize] = useState({
+    width: 0,
+    height: 0,
+  });
+
   const [previewEnabled, setPreviewEnabled] = useState(false);
+
   const [appActive, setAppActive] = useState(
     AppState.currentState === 'active',
   );
 
-  const skylineProgress = useRef(new Animated.Value(0)).current;
+  const environmentProgress = useRef(new Animated.Value(0)).current;
 
   const roadProgress = useRef(new Animated.Value(0)).current;
 
-  const isAnimating = previewEnabled && appActive && sceneWidth > 0;
+  const isAnimating =
+    previewEnabled && appActive && sceneSize.width > 0 && sceneSize.height > 0;
 
   useEffect(() => {
     if (!isAnimating) {
-      skylineProgress.stopAnimation();
+      environmentProgress.stopAnimation();
       roadProgress.stopAnimation();
 
-      skylineProgress.setValue(0);
+      environmentProgress.setValue(0);
       roadProgress.setValue(0);
 
       return;
     }
 
-    const skylineAnimation = Animated.loop(
-      Animated.timing(skylineProgress, {
+    const environmentAnimation = Animated.loop(
+      Animated.timing(environmentProgress, {
         toValue: 1,
-        duration: 18000,
+        duration: 6500,
         easing: Easing.linear,
         useNativeDriver: true,
         isInteraction: false,
@@ -53,24 +59,24 @@ export function VehicleStage() {
     const roadAnimation = Animated.loop(
       Animated.timing(roadProgress, {
         toValue: 1,
-        duration: 900,
+        duration: 1800,
         easing: Easing.linear,
         useNativeDriver: true,
         isInteraction: false,
       }),
     );
 
-    skylineAnimation.start();
+    environmentAnimation.start();
     roadAnimation.start();
 
     return () => {
-      skylineAnimation.stop();
+      environmentAnimation.stop();
       roadAnimation.stop();
 
-      skylineProgress.setValue(0);
+      environmentProgress.setValue(0);
       roadProgress.setValue(0);
     };
-  }, [isAnimating, skylineProgress, roadProgress]);
+  }, [isAnimating, environmentProgress, roadProgress]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextState => {
@@ -85,16 +91,25 @@ export function VehicleStage() {
       <View
         style={styles.scene}
         onLayout={event => {
-          const nextWidth = Math.round(event.nativeEvent.layout.width);
+          const { width, height } = event.nativeEvent.layout;
 
-          setSceneWidth(current =>
-            current === nextWidth ? current : nextWidth,
+          const nextWidth = Math.round(width);
+          const nextHeight = Math.round(height);
+
+          setSceneSize(current =>
+            current.width === nextWidth && current.height === nextHeight
+              ? current
+              : {
+                  width: nextWidth,
+                  height: nextHeight,
+                },
           );
         }}
       >
         <EnvironmentLayer
-          sceneWidth={sceneWidth}
-          skylineProgress={skylineProgress}
+          sceneWidth={sceneSize.width}
+          sceneHeight={sceneSize.height}
+          skylineProgress={environmentProgress}
           roadProgress={roadProgress}
         />
 
@@ -128,7 +143,7 @@ export function VehicleStage() {
           </AppText>
 
           <AppText variant="caption" style={styles.previewLabel}>
-            {isAnimating ? 'ANIMATED PREVIEW' : 'SCENE IDLE'}
+            {isAnimating ? 'PERSPECTIVE MOTION' : 'SCENE IDLE'}
           </AppText>
         </View>
 
@@ -139,7 +154,7 @@ export function VehicleStage() {
             </AppText>
 
             <AppText variant="caption" style={styles.secondaryText}>
-              2014 · Concept vehicle scene
+              2014 · Perspective scene prototype
             </AppText>
           </View>
 
@@ -149,7 +164,9 @@ export function VehicleStage() {
             accessibilityLabel={
               previewEnabled ? 'Stop motion preview' : 'Start motion preview'
             }
-            onPress={() => setPreviewEnabled(current => !current)}
+            onPress={() => {
+              setPreviewEnabled(current => !current);
+            }}
             style={({ pressed }) => [
               styles.motionButton,
               {
@@ -158,7 +175,12 @@ export function VehicleStage() {
               },
             ]}
           >
-            <AppText variant="label" style={{ color: colors.accentContrast }}>
+            <AppText
+              variant="label"
+              style={{
+                color: colors.accentContrast,
+              }}
+            >
               {previewEnabled ? 'Stop Motion' : 'Start Motion'}
             </AppText>
           </Pressable>
