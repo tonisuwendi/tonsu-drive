@@ -62,7 +62,7 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-test('waits for distinct images, then runs a single 2300 ms departure', async () => {
+test('waits for distinct images, then completes a single departure', async () => {
   await mount();
   await act(async () => {
     departure.onLoad('rush');
@@ -73,7 +73,7 @@ test('waits for distinct images, then runs a single 2300 ms departure', async ()
   await advance(500);
   expect(Animated.timing).not.toHaveBeenCalled();
   await loadAssets();
-  await advance(2200);
+  await advance(departureDuration - 100);
   expect(complete).not.toHaveBeenCalled();
   await advance(200);
   expect(Animated.timing).toHaveBeenCalledTimes(1);

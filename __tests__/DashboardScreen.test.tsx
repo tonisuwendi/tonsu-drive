@@ -41,7 +41,7 @@ test('the preview remains on the road when paused, resumed or switching themes',
         .disabled,
     ).toBe(true);
     await act(() => {
-      jest.advanceTimersByTime(2400);
+      jest.advanceTimersByTime(3000);
     });
     expect(
       tree!.root.findAllByProps({ testID: 'departure-rush' }),

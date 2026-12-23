@@ -2,6 +2,13 @@ import { Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import type { Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
+import {
+  rearCloseOffset,
+  rearCloseScale,
+  rearViewAt,
+  roadEntersAt,
+  roadCamera,
+} from './departureCamera';
 
 const art = {
   dark: {
@@ -18,7 +25,7 @@ const art = {
 
 // The artwork uses a 1440 x 810 stage. The car's contact point lies
 // 92 units below the center of each transparent tile.
-const camera = [350, 520, 740, 970, 1150, 1310, 1460, 1620, 1780, 1910];
+const camera = [350, 520, 740, 970, 1150, 1310, 1460, rearViewAt];
 const columns = 6;
 const rows = 7;
 
@@ -29,7 +36,7 @@ export function DepartureScene({ departure, unit }: Props) {
   const source = art[mode];
   const position = keyframes(
     progress,
-    [350, 690, 960, 1320, 1620, 1810],
+    [350, 690, 960, 1290, 1510, rearViewAt],
     [0.5, 5.5, 13.5, 27.5, 37.5, 41.5],
   );
   const frame = Animated.subtract(position, Animated.modulo(position, 1));
@@ -44,14 +51,30 @@ export function DepartureScene({ departure, unit }: Props) {
       values.map(value => value * unit),
     );
   const transform = [
-    { translateX: pan([0, -5, -25, -54, -64, -55, -34, -13, -2, 0]) },
-    { translateY: pan([73, 70, 61, 54, 60, 79, 104, 127, 138, 141]) },
+    { translateX: pan([0, -5, -24, -47, -52, -37, -16, 0]) },
     {
-      scale: keyframes(
-        progress,
-        camera,
-        [1, 0.995, 0.961, 0.9, 0.845, 0.8, 0.758, 0.721, 0.702, 0.6983],
-      ),
+      translateY: pan([
+        73,
+        72,
+        66,
+        62,
+        71,
+        90,
+        112,
+        141 * rearCloseScale + rearCloseOffset,
+      ]),
+    },
+    {
+      scale: keyframes(progress, camera, [
+        1,
+        0.998,
+        0.993,
+        0.987,
+        0.986,
+        0.99,
+        0.995,
+        0.6983 * rearCloseScale,
+      ]),
     },
   ];
   const plane = { width: 1440 * unit, height: 810 * unit };
@@ -61,7 +84,13 @@ export function DepartureScene({ departure, unit }: Props) {
         needsOffscreenAlphaCompositing
         style={[
           styles.stage,
-          { opacity: keyframes(progress, [80, 340, 1810, 2030], [0, 1, 1, 0]) },
+          {
+            opacity: keyframes(
+              progress,
+              [80, 340, rearViewAt, rearViewAt + 190],
+              [0, 1, 1, 0],
+            ),
+          },
         ]}
       >
         <Animated.Image
@@ -85,12 +114,16 @@ export function DepartureScene({ departure, unit }: Props) {
                 {
                   translateY: keyframes(
                     progress,
-                    [350, 850, 1410],
-                    [0, -10 * unit, -65 * unit],
+                    [350, 850, 1170, 1410],
+                    [0, -10 * unit, -45 * unit, -75 * unit],
                   ),
                 },
                 {
-                  scale: keyframes(progress, [350, 850, 1410], [1, 1.04, 1.18]),
+                  scale: keyframes(
+                    progress,
+                    [350, 850, 1170, 1410],
+                    [1, 1.04, 1.13, 1.2],
+                  ),
                 },
               ],
             },
@@ -108,56 +141,48 @@ export function DepartureScene({ departure, unit }: Props) {
             {
               opacity: keyframes(
                 progress,
-                [670, 930, 1130, 1410],
+                [roadEntersAt, 930, 1130, 1410],
                 [0, 0.14, 0.58, 1],
               ),
-              transform: [
-                {
-                  translateY: keyframes(
-                    progress,
-                    [670, 950, 1300, 1630, 1910],
-                    [87, 74, 37, 6, 0].map(y => y * unit),
-                  ),
-                },
-                {
-                  scale: keyframes(
-                    progress,
-                    [670, 950, 1300, 1630, 1910],
-                    [1.24, 1.2, 1.11, 1.027, 1],
-                  ),
-                },
-              ],
+              transform: roadCamera(progress, unit, 'entrance'),
             },
           ]}
         />
         <Animated.View
           style={[
-            styles.window,
-            { width: tileWidth, height: tileHeight, transform },
+            styles.stage,
+            { transform: roadCamera(progress, unit, 'vehicle') },
           ]}
         >
-          <Animated.Image
-            testID="departure-rush"
-            source={source.rush}
-            resizeMethod="none"
-            resizeMode="stretch"
-            fadeDuration={0}
-            onLoad={() => onLoad('rush')}
-            onError={onError}
-            style={{
-              width: columns * tileWidth,
-              height: rows * tileHeight,
-              transform: [
-                { translateX: Animated.multiply(column, -tileWidth) },
-                {
-                  translateY: Animated.multiply(
-                    rowStart,
-                    -tileHeight / columns,
-                  ),
-                },
-              ],
-            }}
-          />
+          <Animated.View
+            style={[
+              styles.window,
+              { width: tileWidth, height: tileHeight, transform },
+            ]}
+          >
+            <Animated.Image
+              testID="departure-rush"
+              source={source.rush}
+              resizeMethod="none"
+              resizeMode="stretch"
+              fadeDuration={0}
+              onLoad={() => onLoad('rush')}
+              onError={onError}
+              style={{
+                width: columns * tileWidth,
+                height: rows * tileHeight,
+                transform: [
+                  { translateX: Animated.multiply(column, -tileWidth) },
+                  {
+                    translateY: Animated.multiply(
+                      rowStart,
+                      -tileHeight / columns,
+                    ),
+                  },
+                ],
+              }}
+            />
+          </Animated.View>
         </Animated.View>
       </Animated.View>
       {[807, 989].map(x => (

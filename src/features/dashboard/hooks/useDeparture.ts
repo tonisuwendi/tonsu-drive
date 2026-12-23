@@ -9,7 +9,7 @@ import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
 import type { ThemeMode } from '../../../design-system/themes';
 import type { SceneState } from '../state/sceneMachine';
 
-export const departureDuration = 2300;
+export const departureDuration = 2500;
 type Layer = 'lake' | 'asphalt' | 'rush' | 'road';
 
 export function useDeparture(

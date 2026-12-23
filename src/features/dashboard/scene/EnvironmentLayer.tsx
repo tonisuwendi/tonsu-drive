@@ -4,6 +4,7 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import { departureDuration, type Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { DepartureScene } from './DepartureScene';
+import { roadCamera, roadEntersAt } from './departureCamera';
 
 const road = {
   dark: require('../assets/scenes/drive-dark.webp'),
@@ -70,6 +71,10 @@ export const EnvironmentLayer = memo(function RoadScene({
   const imageWidth = (imageHeight * 16) / 9;
   const horizon = height / 2 - imageHeight * 0.065;
   const length = imageHeight * 0.14;
+  const cameraTransform = useMemo(
+    () => roadCamera(departure.progress, imageWidth / 1440),
+    [departure.progress, imageWidth],
+  );
 
   // Retain the same native nodes across the handoff, including when
   // backgrounding forces the clock straight to the last frame.
@@ -77,15 +82,23 @@ export const EnvironmentLayer = memo(function RoadScene({
     const clock = departure.progress;
     // Integrate a linear ramp up to the cruising speed (one loop per
     // 2300 ms). Its final offset stays in place when the loop starts.
-    const rampMs = 900;
+    const rampMs = 650;
+    const rampEnd = roadEntersAt + rampMs;
     const ramp = keyframes(
       clock,
-      samples.map(t => departureDuration - rampMs * (1 - t)),
-      samples.map(t => (rampMs * t * t) / (2 * duration)),
+      [...samples.map(t => roadEntersAt + rampMs * t), departureDuration],
+      [
+        ...samples.map(t => (rampMs * t * t) / (2 * duration)),
+        (rampMs / 2 + departureDuration - rampEnd) / duration,
+      ],
     );
     return {
       roadOpacity: keyframes(clock, [400, 500], [0, 1]),
-      stripeOpacity: keyframes(clock, [1480, 1880, 2200], [0, 0.78, 1]),
+      stripeOpacity: keyframes(
+        clock,
+        [roadEntersAt, 900, 1330, 1700],
+        [0, 0.18, 0.68, 1],
+      ),
       travel: Animated.add(progress, ramp),
     };
   }, [departure.progress, progress]);
@@ -94,7 +107,10 @@ export const EnvironmentLayer = memo(function RoadScene({
     <View style={StyleSheet.absoluteFill}>
       <Animated.Image
         testID="vehicle-image"
-        style={[styles.image, { opacity: roadOpacity }]}
+        style={[
+          styles.image,
+          { opacity: roadOpacity, transform: cameraTransform },
+        ]}
         onLoad={() => departure.onLoad('road')}
         onError={departure.onError}
         source={road[mode]}
@@ -105,7 +121,10 @@ export const EnvironmentLayer = memo(function RoadScene({
         <DepartureScene departure={departure} unit={imageWidth / 1440} />
       )}
       <Animated.View
-        style={[StyleSheet.absoluteFill, { opacity: stripeOpacity }]}
+        style={[
+          StyleSheet.absoluteFill,
+          { opacity: stripeOpacity, transform: cameraTransform },
+        ]}
       >
         {phases.map(offset => {
           const phase = Animated.modulo(Animated.add(travel, offset), 1);
