@@ -1,50 +1,54 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Alert,
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
+import { GlassPanel } from '../dashboard/components/GlassPanel';
+import { HudIcon } from '../dashboard/components/HudIcon';
 import { AppIcon } from './AppIcon';
 import { launchApp } from './applications';
-import { addApp, moveApp, removeApp, type InstalledApp } from './model';
+import { addApp, removeApp, type InstalledApp } from './model';
 import type { useDock } from './useDock';
 export type DockController = ReturnType<typeof useDock>;
+const notices = new Set<(message: string) => void>();
 export function openApplication(app: InstalledApp) {
-  launchApp(app).catch(error =>
-    Alert.alert('Unable to open app', error.message),
-  );
+  Keyboard.dismiss();
+  launchApp(app).catch(error => notices.forEach(show => show(error.message)));
 }
 function Action({
   label,
   onPress,
   disabled = false,
-  accessibilityLabel = label,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  accessibilityLabel?: string;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={styles.action}
+      style={({ pressed }) => [
+        styles.action,
+        {
+          backgroundColor: colors.glassHighlight,
+          opacity: pressed || disabled ? 0.5 : 1,
+        },
+      ]}
     >
-      <AppText style={{ color: disabled ? colors.textMuted : colors.accent }}>
-        {label}
-      </AppText>
+      <AppText style={{ color: colors.accent }}>{label}</AppText>
     </Pressable>
   );
 }
@@ -59,199 +63,364 @@ export function DockScreens({
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
+  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<InstalledApp>();
-  const columns = Math.max(2, Math.floor((width - 64) / 150));
-  const editable = dock.loaded && !dock.busy;
+  const [notice, setNotice] = useState<string>();
+  const [reset, setReset] = useState(false);
+  useEffect(() => {
+    notices.add(setNotice);
+    return () => {
+      notices.delete(setNotice);
+    };
+  }, []);
+  useEffect(() => {
+    setQuery('');
+    setSelected(undefined);
+    setReset(false);
+  }, [screen]);
+  const columns = Math.max(2, Math.floor((width - 64) / 140));
+  const apps = dock.apps.filter(app =>
+    app.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+  const pinned =
+    selected &&
+    dock.pins.some(pin => pin.componentName === selected.componentName);
+  const dismissContext = () => {
+    setSelected(undefined);
+    setNotice(undefined);
+    setReset(false);
+  };
+  const dismiss = () => {
+    Keyboard.dismiss();
+    dismissContext();
+    close();
+  };
+  const contextual = !!(selected || notice || reset);
   return (
     <Modal
-      visible={screen !== null}
+      visible={screen !== null || !!notice}
+      transparent
       animationType="fade"
-      onRequestClose={() => {
-        setSelected(undefined);
-        close();
-      }}
+      statusBarTranslucent
+      onRequestClose={contextual ? dismissContext : dismiss}
       supportedOrientations={['landscape', 'portrait']}
     >
-      <View style={[styles.screen, { backgroundColor: colors.background }]}>
-        <View style={styles.header}>
-          <AppText variant="heading">
-            {screen === 'apps' ? 'All Apps' : 'Tonsu Drive Settings'}
-          </AppText>
-          <Action
-            label="Close"
-            onPress={() => {
-              setSelected(undefined);
-              close();
-            }}
-          />
-        </View>
-        {dock.error && (
-          <View>
-            <AppText accessibilityRole="alert">{dock.error}</AppText>
-            <Action label="Retry" onPress={dock.refresh} disabled={dock.busy} />
-          </View>
-        )}
-        {!dock.loaded && !dock.error && (
-          <AppText>Loading applications…</AppText>
-        )}
-        {screen === 'apps' ? (
-          <>
-            <AppText muted>
-              Long-press an application to add it to the dock.
-            </AppText>
-            {selected && (
-              <View style={styles.header}>
-                <AppText>{selected.label}</AppText>
-                <Action
-                  label={
-                    dock.pins.some(
-                      pin => pin.componentName === selected.componentName,
-                    )
-                      ? 'Already pinned'
-                      : 'Add to Dock'
-                  }
-                  disabled={
-                    !editable ||
-                    dock.pins.some(
-                      pin => pin.componentName === selected.componentName,
-                    )
-                  }
-                  onPress={() => {
-                    dock.update(pins => addApp(pins, selected));
-                    setSelected(undefined);
-                  }}
+      <View style={[styles.screen, { backgroundColor: colors.canvasBase }]}>
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: colors.glassHighlight },
+          ]}
+        />
+        <View
+          importantForAccessibility={
+            contextual ? 'no-hide-descendants' : 'auto'
+          }
+          style={styles.body}
+        >
+          <View style={styles.header}>
+            <View style={styles.title}>
+              <AppText variant="overline" style={{ color: colors.accent }}>
+                TONSU DRIVE
+              </AppText>
+              <AppText variant="heading">
+                {screen === 'apps' ? 'All Apps' : 'Settings'}
+              </AppText>
+              <AppText muted>
+                {screen === 'apps'
+                  ? `${dock.apps.length} applications · Hold an icon for dock options`
+                  : 'Make the drive yours'}
+              </AppText>
+            </View>
+            {screen === 'apps' && (
+              <GlassPanel style={styles.search}>
+                <HudIcon name="apps" size={20} color={colors.accent} />
+                <TextInput
+                  accessibilityLabel="Search applications"
+                  placeholder="Search applications"
+                  placeholderTextColor={colors.textMuted}
+                  value={query}
+                  onChangeText={setQuery}
+                  style={[styles.input, { color: colors.textPrimary }]}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                  onSubmitEditing={Keyboard.dismiss}
                 />
-                <Action label="Cancel" onPress={() => setSelected(undefined)} />
-              </View>
+                {query !== '' && (
+                  <Action label="Clear" onPress={() => setQuery('')} />
+                )}
+              </GlassPanel>
             )}
+            <Action label="Close" onPress={dismiss} />
+          </View>
+          {dock.error && (
+            <GlassPanel style={styles.error}>
+              <AppText accessibilityRole="alert">{dock.error}</AppText>
+              <Action
+                label="Retry"
+                onPress={dock.refresh}
+                disabled={dock.busy}
+              />
+            </GlassPanel>
+          )}
+          {screen === 'apps' ? (
             <FlatList
               key={columns}
               numColumns={columns}
-              data={dock.apps}
+              data={apps}
               keyExtractor={app => app.componentName}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               contentContainerStyle={styles.grid}
               ListEmptyComponent={
-                dock.loaded ? (
-                  <AppText>No launchable applications found.</AppText>
-                ) : undefined
+                <View style={styles.empty}>
+                  <HudIcon name="apps" size={40} color={colors.textMuted} />
+                  <AppText variant="heading">
+                    {query
+                      ? 'No matching apps'
+                      : dock.loaded
+                      ? 'No applications yet'
+                      : 'Loading applications…'}
+                  </AppText>
+                  <AppText muted>
+                    {query
+                      ? 'Try another name.'
+                      : 'Launchable applications appear here.'}
+                  </AppText>
+                </View>
               }
-              renderItem={({ item }) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${item.label}`}
-                  accessibilityHint="Long-press to add to dock"
-                  onPress={() => openApplication(item)}
-                  onLongPress={() => setSelected(item)}
-                  style={[styles.tile, { width: (width - 64) / columns }]}
-                >
-                  <AppIcon app={item} />
-                  <AppText numberOfLines={2} style={styles.label}>
-                    {item.label}
-                  </AppText>
-                  {dock.pins.some(
-                    pin => pin.componentName === item.componentName,
-                  ) && <AppText muted>Pinned</AppText>}
-                </Pressable>
-              )}
-            />
-          </>
-        ) : (
-          <ScrollView>
-            <AppText variant="heading">Dock Customization</AppText>
-            <AppText muted>
-              Use All Apps to add applications. All Apps and Settings always
-              stay in the dock.
-            </AppText>
-            {dock.loaded && dock.pins.length === 0 && (
-              <AppText>No pinned apps. Open All Apps to add one.</AppText>
-            )}
-            {dock.pins.map((pin, index) => {
-              const app = dock.apps.find(
-                item => item.componentName === pin.componentName,
-              );
-              const label = app?.label ?? `${pin.packageName} (unavailable)`;
-              return (
-                <View
-                  key={pin.componentName}
-                  style={[styles.row, { borderBottomColor: colors.border }]}
-                >
-                  {app && <AppIcon app={app} size={36} />}
-                  <AppText style={styles.name}>
-                    {index + 1}. {label}
-                  </AppText>
+              ListFooterComponent={
+                <View style={styles.footer}>
                   <Action
-                    label="Move earlier"
-                    accessibilityLabel={`Move ${label} earlier`}
-                    disabled={!editable || index === 0}
-                    onPress={() =>
-                      dock.update(pins => moveApp(pins, pin.componentName, -1))
-                    }
-                  />
-                  <Action
-                    label="Move later"
-                    accessibilityLabel={`Move ${label} later`}
-                    disabled={!editable || index === dock.pins.length - 1}
-                    onPress={() =>
-                      dock.update(pins => moveApp(pins, pin.componentName, 1))
-                    }
-                  />
-                  <Action
-                    label="Remove"
-                    accessibilityLabel={`Remove ${label}`}
-                    disabled={!editable}
-                    onPress={() =>
-                      dock.update(pins => removeApp(pins, pin.componentName))
-                    }
+                    label="Restore dock defaults"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setReset(true);
+                    }}
+                    disabled={dock.busy}
                   />
                 </View>
-              );
-            })}
-            <Action
-              label="Restore Defaults"
-              disabled={dock.busy}
-              onPress={() =>
-                Alert.alert(
-                  'Restore default dock?',
-                  'Rebuild the dock with currently installed preferred applications.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Restore', onPress: dock.restore },
-                  ],
-                )
               }
+              renderItem={({ item }) => {
+                const isPinned = dock.pins.some(
+                  pin => pin.componentName === item.componentName,
+                );
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${item.label}`}
+                    accessibilityHint="Hold for dock options"
+                    accessibilityState={{ selected: isPinned }}
+                    onPress={() => openApplication(item)}
+                    onLongPress={() => {
+                      Keyboard.dismiss();
+                      setSelected(item);
+                    }}
+                    style={({ pressed }) => [
+                      styles.tile,
+                      {
+                        width: (width - 64) / columns,
+                        backgroundColor: pressed
+                          ? colors.glassHighlight
+                          : 'transparent',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.icon,
+                        {
+                          backgroundColor: colors.glassHighlight,
+                          borderColor: colors.glassBorder,
+                        },
+                      ]}
+                    >
+                      <AppIcon app={item} size={52} />
+                      {isPinned && (
+                        <View
+                          style={[
+                            styles.dot,
+                            { backgroundColor: colors.accent },
+                          ]}
+                        />
+                      )}
+                    </View>
+                    <AppText numberOfLines={2} style={styles.label}>
+                      {item.label}
+                    </AppText>
+                    {isPinned && (
+                      <AppText
+                        variant="caption"
+                        style={{ color: colors.accent }}
+                      >
+                        Pinned
+                      </AppText>
+                    )}
+                  </Pressable>
+                );
+              }}
             />
-          </ScrollView>
+          ) : (
+            <View style={styles.empty}>
+              <HudIcon name="settings" size={48} color={colors.accent} />
+              <AppText variant="heading">Your launcher, your drive</AppText>
+              <AppText muted>
+                More launcher preferences are coming soon.
+              </AppText>
+            </View>
+          )}
+        </View>
+        {contextual && (
+          <View style={styles.overlay} accessibilityViewIsModal>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss menu"
+              onPress={dismissContext}
+              style={[StyleSheet.absoluteFill, styles.scrim]}
+            />
+            <GlassPanel
+              strong
+              style={[styles.menu, { backgroundColor: colors.surfaceElevated }]}
+            >
+              {selected && (
+                <>
+                  <AppIcon app={selected} size={52} />
+                  <AppText variant="heading" numberOfLines={2}>
+                    {selected.label}
+                  </AppText>
+                  <Action
+                    label={pinned ? 'Remove from Dock' : 'Add to Dock'}
+                    disabled={!dock.loaded || dock.busy}
+                    onPress={() => {
+                      const app = selected;
+                      dock.update(pins =>
+                        pinned
+                          ? removeApp(pins, app.componentName)
+                          : addApp(pins, app),
+                      );
+                      dismissContext();
+                    }}
+                  />
+                </>
+              )}
+              {notice && (
+                <>
+                  <AppText variant="heading">Unable to open app</AppText>
+                  <AppText>{notice}</AppText>
+                </>
+              )}
+              {reset && (
+                <>
+                  <AppText variant="heading">Restore default dock?</AppText>
+                  <AppText muted>
+                    Replace your pins with available preferred applications.
+                  </AppText>
+                  <Action
+                    label="Restore Defaults"
+                    disabled={dock.busy}
+                    onPress={() => {
+                      dock.restore();
+                      dismissContext();
+                    }}
+                  />
+                </>
+              )}
+              <Action
+                label={notice ? 'Close message' : 'Cancel'}
+                onPress={dismissContext}
+              />
+            </GlassPanel>
+          </View>
         )}
       </View>
     </Modal>
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 24, paddingTop: 32, gap: 12 },
+  screen: { flex: 1 },
+  body: { flex: 1, padding: 32, gap: 20 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
+    gap: 24,
     flexWrap: 'wrap',
   },
+  title: { flexGrow: 1, gap: 6 },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    minWidth: 240,
+    maxWidth: 420,
+    flex: 1,
+    gap: 12,
+  },
+  input: { flex: 1, height: 52, fontSize: 16 },
   action: {
-    minWidth: 48,
     minHeight: 48,
-    padding: 12,
+    minWidth: 48,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  grid: { paddingVertical: 16 },
-  tile: { minHeight: 130, padding: 12, alignItems: 'center', gap: 8 },
-  label: { textAlign: 'center' },
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  grid: { paddingVertical: 12, flexGrow: 1 },
+  tile: {
+    minHeight: 148,
+    padding: 12,
+    borderRadius: 22,
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
   },
-  name: { flexGrow: 1, flexShrink: 1, minWidth: 100 },
+  icon: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    position: 'absolute',
+    bottom: 4,
+    right: 4,
+  },
+  label: { textAlign: 'center' },
+  empty: {
+    flex: 1,
+    padding: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+  },
+  footer: { alignItems: 'center', padding: 24 },
+  error: {
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  scrim: { backgroundColor: 'rgba(0,8,24,0.72)' },
+  menu: {
+    width: '100%',
+    maxWidth: 400,
+    padding: 28,
+    gap: 20,
+    alignItems: 'center',
+  },
 });

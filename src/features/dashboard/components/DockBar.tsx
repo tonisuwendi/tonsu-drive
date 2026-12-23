@@ -1,14 +1,9 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { AppIcon } from '../../dock/AppIcon';
+import { DockStrip } from '../../dock/DockStrip';
 import { DockScreens, openApplication } from '../../dock/DockScreens';
-import {
-  availablePins,
-  removeApp,
-  systemShortcuts,
-  type InstalledApp,
-} from '../../dock/model';
+import { availablePins, systemShortcuts } from '../../dock/model';
 import { useDock } from '../../dock/useDock';
 import { GlassPanel } from './GlassPanel';
 import { HudIcon } from './HudIcon';
@@ -25,16 +20,6 @@ export function DockBar({
   const [screen, setScreen] = useState<'apps' | 'settings' | null>(null);
   const apps = availablePins(dock.pins, dock.apps);
   const itemStyle = [styles.item, compact && styles.smallItem];
-  function customize(app: InstalledApp) {
-    Alert.alert(app.label, 'Customize dock', [
-      {
-        text: 'Remove from Dock',
-        onPress: () => dock.update(pins => removeApp(pins, app.componentName)),
-      },
-      { text: 'Move', onPress: () => setScreen('settings') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }
   return (
     <>
       <GlassPanel
@@ -45,32 +30,12 @@ export function DockBar({
         ]}
       >
         {apps.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={apps.length > 6}
-            style={[
-              styles.scroll,
-              { width: Math.min(apps.length, 6) * (compact ? 50 : 76) },
-            ]}
-            contentContainerStyle={styles.items}
-          >
-            {apps.map(app => (
-              <Pressable
-                key={app.componentName}
-                accessibilityRole="button"
-                accessibilityLabel={app.label}
-                accessibilityHint="Long-press to remove or move"
-                onPress={() => openApplication(app)}
-                onLongPress={() => customize(app)}
-                style={({ pressed }) => [
-                  ...itemStyle,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon app={app} size={compact ? 38 : 46} />
-              </Pressable>
-            ))}
-          </ScrollView>
+          <DockStrip
+            apps={apps}
+            dock={dock}
+            compact={compact}
+            launch={openApplication}
+          />
         )}
         <View
           style={[

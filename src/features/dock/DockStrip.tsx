@@ -1,0 +1,430 @@
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  Animated,
+  Modal,
+  AppState,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { useTheme } from '../../design-system/ThemeProvider';
+import { AppText } from '../../components/ui/AppText';
+import { AppIcon } from './AppIcon';
+import { moveApp, removeApp, type InstalledApp } from './model';
+import type { DockController } from './DockScreens';
+
+type Props = {
+  apps: InstalledApp[];
+  dock: DockController;
+  compact: boolean;
+  launch: (app: InstalledApp) => void;
+};
+export function DockStrip(props: Props) {
+  const { apps, compact, dock } = props;
+  const { colors } = useTheme();
+  const size = compact ? 50 : 76;
+  const width = Math.min(apps.length, 6) * size;
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offset = useRef(0);
+  const viewport = useRef(width);
+  const positions = useRef(new Map<string, Animated.Value>());
+  const [editing, setEditing] = useState<string>();
+  const [active, setActive] = useState<string>();
+  const [removeTarget, setRemoveTarget] = useState(false);
+  const ghostX = useRef(new Animated.Value(0)).current;
+  const ghostY = useRef(new Animated.Value(0)).current;
+  const latest = useRef(props);
+  latest.current = props;
+  const gesture = useRef({
+    key: '',
+    start: 0,
+    target: 0,
+    dx: 0,
+    dy: 0,
+    base: 0,
+    dragging: false,
+    moved: false,
+    remove: false,
+  });
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const auto = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const value = (key: string) => {
+    if (!positions.current.has(key))
+      positions.current.set(key, new Animated.Value(0));
+    return positions.current.get(key)!;
+  };
+  function arrange() {
+    const g = gesture.current;
+    const list = [...latest.current.apps];
+    const selected = list.splice(g.start, 1)[0];
+    if (!selected) return;
+    list.splice(g.target, 0, selected);
+    list.forEach((app, index) => {
+      if (app.componentName !== g.key)
+        Animated.spring(value(app.componentName), {
+          toValue: index * size,
+          useNativeDriver: true,
+          friction: 9,
+        }).start();
+    });
+  }
+  function updateDrag() {
+    const g = gesture.current;
+    const x = g.start * size + g.dx + offset.current - g.base;
+    value(g.key).setValue(x);
+    const target = Math.max(
+      0,
+      Math.min(latest.current.apps.length - 1, Math.round(x / size)),
+    );
+    if (target !== g.target) {
+      g.target = target;
+      arrange();
+    }
+  }
+  function stop(cancel = true) {
+    clearTimeout(timer.current);
+    clearInterval(auto.current);
+    const g = gesture.current;
+    if (g.dragging && !cancel && g.remove) {
+      latest.current.dock.update(pins => removeApp(pins, g.key));
+    } else if (g.dragging && !cancel && g.start !== g.target) {
+      const key = g.key;
+      const destination = latest.current.apps[g.target]?.componentName;
+      latest.current.dock.update(pins => {
+        const from = pins.findIndex(pin => pin.componentName === key);
+        const to = pins.findIndex(pin => pin.componentName === destination);
+        return moveApp(pins, key, to - from);
+      });
+    }
+    const settled = [...latest.current.apps];
+    if (g.dragging && !cancel && !g.remove) {
+      const selected = settled.splice(g.start, 1)[0];
+      if (selected) settled.splice(g.target, 0, selected);
+    }
+    g.dragging = false;
+    setActive(undefined);
+    setRemoveTarget(false);
+    if (!cancel && g.moved) setEditing(undefined);
+    settled.forEach((app, index) =>
+      Animated.spring(value(app.componentName), {
+        toValue: index * size,
+        useNativeDriver: true,
+        friction: 9,
+      }).start(),
+    );
+  }
+  useEffect(() => {
+    apps.forEach((app, index) =>
+      value(app.componentName).setValue(index * size),
+    );
+    setEditing(undefined);
+    // Stop an interrupted drag when discovery or saved order changes.
+    gesture.current.dragging = false;
+    setActive(undefined);
+    setRemoveTarget(false);
+    clearTimeout(timer.current);
+    clearInterval(auto.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apps.map(app => app.componentName).join('|'), size, dock.error]);
+  useEffect(() => {
+    const animationValues = positions.current;
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        stop();
+        setEditing(undefined);
+      }
+    });
+    return () => {
+      clearTimeout(timer.current);
+      clearInterval(auto.current);
+      sub.remove();
+      animationValues.forEach(position => position.stopAnimation());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function startDrag(app: InstalledApp, index: number) {
+    const g = gesture.current;
+    if (g.dragging || latest.current.dock.busy) return;
+    clearTimeout(timer.current);
+    g.dragging = true;
+    ghostX.setValue(index * size + g.dx - g.base);
+    ghostY.setValue(g.dy);
+    setActive(app.componentName);
+    setEditing(app.componentName);
+    auto.current = setInterval(() => {
+      const current = gesture.current;
+      if (!current.dragging || current.remove) return;
+      const screenX =
+        current.start * size + current.dx + size / 2 - current.base;
+      const delta =
+        screenX < size / 2 ? -8 : screenX > viewport.current - size / 2 ? 8 : 0;
+      const next = Math.max(
+        0,
+        Math.min(
+          latest.current.apps.length * size - viewport.current,
+          offset.current + delta,
+        ),
+      );
+      if (next !== offset.current) {
+        offset.current = next;
+        scroll.current?.scrollTo({ x: next, animated: false });
+        updateDrag();
+      }
+    }, 32);
+  }
+  function responder(app: InstalledApp, index: number) {
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        gesture.current = {
+          key: app.componentName,
+          start: index,
+          target: index,
+          dx: 0,
+          dy: 0,
+          base: offset.current,
+          dragging: false,
+          moved: false,
+          remove: false,
+        };
+        timer.current = setTimeout(() => startDrag(app, index), 350);
+      },
+      onPanResponderMove: (_event, state) => {
+        const g = gesture.current;
+        g.dx = state.dx;
+        g.dy = state.dy;
+        // Upward pull can begin immediately; a slightly moving hold still activates.
+        if (
+          !g.dragging &&
+          state.dy < -18 &&
+          Math.abs(state.dy) > Math.abs(state.dx)
+        )
+          startDrag(app, index);
+        if (g.dragging) {
+          if (Math.abs(state.dx) > 8 || Math.abs(state.dy) > 8) g.moved = true;
+          const removing = state.dy < -70;
+          if (removing !== g.remove) {
+            g.remove = removing;
+            setRemoveTarget(removing);
+            if (removing) {
+              clearInterval(auto.current);
+              g.target = g.start;
+              arrange();
+            }
+          }
+          ghostX.setValue(g.start * size + state.dx - g.base);
+          ghostY.setValue(state.dy);
+          if (!removing && g.moved) updateDrag();
+        } else if (Math.abs(state.dx) > 24 || Math.abs(state.dy) > 24) {
+          g.moved = true;
+          clearTimeout(timer.current);
+          offset.current = Math.max(
+            0,
+            Math.min(apps.length * size - viewport.current, g.base - state.dx),
+          );
+          scroll.current?.scrollTo({ x: offset.current, animated: false });
+        }
+      },
+      onPanResponderRelease: () => {
+        const g = gesture.current;
+        const tap = !g.dragging && !g.moved;
+        stop(false);
+        if (tap) {
+          if (editing) setEditing(undefined);
+          else latest.current.launch(app);
+        }
+      },
+      onPanResponderTerminate: () => {
+        stop();
+        setEditing(undefined);
+      },
+      onPanResponderTerminationRequest: () => false,
+    }).panHandlers;
+  }
+  return (
+    <View style={styles.strip}>
+      {editing && !active && (
+        <Modal
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEditing(undefined)}
+          supportedOrientations={['landscape', 'portrait']}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exit dock editing"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setEditing(undefined)}
+          />
+          <View
+            style={[styles.tools, { backgroundColor: colors.surfaceElevated }]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove from Dock"
+              onPress={() => {
+                dock.update(pins => removeApp(pins, editing));
+                setEditing(undefined);
+              }}
+              style={styles.action}
+            >
+              <AppText>Remove from Dock</AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Done editing dock"
+              onPress={() => setEditing(undefined)}
+              style={styles.action}
+            >
+              <AppText>Done</AppText>
+            </Pressable>
+          </View>
+        </Modal>
+      )}
+      {active &&
+        (() => {
+          const dragged = apps.find(app => app.componentName === active);
+          return dragged ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.ghost,
+                compact ? styles.short : styles.tall,
+                {
+                  width: size,
+                  transform: [{ translateX: ghostX }, { translateY: ghostY }],
+                },
+              ]}
+            >
+              {removeTarget && (
+                <View
+                  style={[
+                    styles.removeLabel,
+                    { backgroundColor: colors.surfaceElevated },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    style={{ color: colors.textPrimary }}
+                  >
+                    Remove
+                  </AppText>
+                </View>
+              )}
+              <AppIcon app={dragged} size={compact ? 38 : 46} />
+            </Animated.View>
+          ) : null;
+        })()}
+      <ScrollView
+        ref={scroll}
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={apps.length > 6}
+        onLayout={event => {
+          viewport.current = event.nativeEvent.layout.width;
+        }}
+        style={[styles.strip, { width }]}
+      >
+        <View
+          style={[
+            compact ? styles.short : styles.tall,
+            { width: apps.length * size },
+          ]}
+        >
+          {apps.map((app, index) => (
+            <Animated.View
+              key={app.componentName}
+              {...responder(app, index)}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={app.label}
+              accessibilityHint="Hold to drag. Swipe to scroll."
+              accessibilityActions={[
+                { name: 'increment', label: 'Move later' },
+                { name: 'decrement', label: 'Move earlier' },
+                { name: 'activate' },
+                { name: 'longpress', label: 'Edit dock' },
+              ]}
+              onAccessibilityAction={event => {
+                if (event.nativeEvent.actionName === 'activate')
+                  latest.current.launch(app);
+                else if (
+                  event.nativeEvent.actionName === 'increment' ||
+                  event.nativeEvent.actionName === 'decrement'
+                )
+                  dock.update(pins =>
+                    moveApp(
+                      pins,
+                      app.componentName,
+                      event.nativeEvent.actionName === 'increment' ? 1 : -1,
+                    ),
+                  );
+                else setEditing(app.componentName);
+              }}
+              style={[
+                styles.icon,
+                compact ? styles.short : styles.tall,
+                active === app.componentName && styles.lifted,
+                active === app.componentName && styles.hidden,
+                {
+                  width: size,
+                  transform: [
+                    { translateX: value(app.componentName) },
+                    { scale: active === app.componentName ? 1.1 : 1 },
+                    { translateY: active === app.componentName ? -3 : 0 },
+                  ],
+                },
+              ]}
+            >
+              <AppIcon app={app} size={compact ? 38 : 46} />
+            </Animated.View>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  strip: { flexGrow: 0, flexShrink: 1 },
+  short: { height: 48 },
+  tall: { height: 60 },
+  lifted: { zIndex: 10, elevation: 8 },
+  hidden: { opacity: 0 },
+  ghost: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 20,
+    elevation: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeLabel: {
+    position: 'absolute',
+    bottom: 58,
+    minWidth: 76,
+    minHeight: 30,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 16,
+  },
+  icon: {
+    position: 'absolute',
+    top: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tools: {
+    position: 'absolute',
+    bottom: 110,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    backgroundColor: '#172946',
+    borderRadius: 24,
+    elevation: 12,
+  },
+  action: { minHeight: 48, padding: 12, justifyContent: 'center' },
+});
