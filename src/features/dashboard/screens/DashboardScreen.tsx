@@ -1,214 +1,224 @@
-import { useMemo } from 'react';
+import { useCallback, useReducer } from 'react';
 import {
   Animated,
   Pressable,
-  ScrollView,
   StatusBar,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { AppText } from '../../../components/ui/AppText';
-import { InfoCard } from '../../../components/ui/InfoCard';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { spacing, touchTarget } from '../../../design-system/tokens';
-import type { ThemeColors } from '../../../design-system/themes';
-
 import { DockBar } from '../components/DockBar';
+import { GlassPanel } from '../components/GlassPanel';
+import { HudIcon } from '../components/HudIcon';
+import { MediaPanel, SceneControls } from '../components/SceneControls';
+import { StartupOverlay } from '../components/StartupOverlay';
 import { VehicleStage } from '../components/VehicleStage';
-import { useStartupAnimation } from '../hooks/useStartupAnimation';
+import { useClock } from '../hooks/useClock';
+import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
+import { initialSceneState, sceneReducer } from '../state/sceneMachine';
+import { hudAt } from '../scene/startupTiming';
+
+const ticks = Array.from({ length: 49 }, (_, i) => i);
+
+function Clock({ compact }: { compact: boolean }) {
+  const clock = useClock();
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.clock, compact && styles.smallClock]}>
+      <AppText
+        variant="display"
+        style={[styles.time, compact && styles.smallTime]}
+        numberOfLines={1}
+        allowFontScaling={false}
+      >
+        {clock.time}
+      </AppText>
+      {!compact && (
+        <View style={styles.scale} accessible={false}>
+          {ticks.map(i => (
+            <View
+              key={i}
+              style={[
+                styles.tick,
+                i % 6 === 0 && styles.majorTick,
+                {
+                  backgroundColor:
+                    i / 48 <= clock.dayProgress
+                      ? colors.accent
+                      : colors.textMuted,
+                },
+              ]}
+            />
+          ))}
+          <View
+            style={[
+              styles.indicator,
+              {
+                left: `${clock.dayProgress * 100}%`,
+                backgroundColor: colors.accent,
+              },
+            ]}
+          />
+        </View>
+      )}
+      <AppText
+        style={[styles.date, compact && styles.smallDate]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
+        {clock.date}
+      </AppText>
+    </View>
+  );
+}
 
 export function DashboardScreen() {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-
   const { colors, mode, toggleTheme } = useTheme();
-  const { progress, isPlaying, skip } = useStartupAnimation();
+  const { progress, isPlaying, skip, replay } = useStartupAnimation();
+  const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
+  const onTransitionComplete = useCallback(
+    () => dispatch({ type: 'TRANSITION_COMPLETED' }),
+    [],
+  );
+  const available = width - insets.left - insets.right;
+  const compact = available < 1050 || height < 540 || available / height < 1.48;
+  const margin = compact ? 16 : Math.round(available * 0.038);
+  // Allow for the horizontal crop of 16:9 art on taller head units.
+  const panelWidth = compact
+    ? Math.round(available * (available / height < 1.48 ? 0.2 : 0.234))
+    : Math.min(264, Math.max(244, Math.round(available * 0.21)));
+  function activate(start: number, offset: number) {
+    const range = [start, start + 155, start + 340];
+    return {
+      opacity: keyframes(progress, range, [0, 0.76, 1]),
+      transform: [
+        { translateY: keyframes(progress, range, [offset, offset * 0.21, 0]) },
+      ],
+    };
+  }
 
-  const isWide = width >= 900;
-
-  const styles = useMemo(() => createStyles(colors, isWide), [colors, isWide]);
-
-  const headerOpacity = progress.interpolate({
-    inputRange: [0, 0.5, 0.77],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const leftOpacity = progress.interpolate({
-    inputRange: [0, 0.56, 0.83],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const rightOpacity = progress.interpolate({
-    inputRange: [0, 0.63, 0.88],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const dockOpacity = progress.interpolate({
-    inputRange: [0, 0.78, 1],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const leftTranslateX = progress.interpolate({
-    inputRange: [0, 0.56, 0.83],
-    outputRange: [-36, -36, 0],
-    extrapolate: 'clamp',
-  });
-
-  const rightTranslateX = progress.interpolate({
-    inputRange: [0, 0.63, 0.88],
-    outputRange: [36, 36, 0],
-    extrapolate: 'clamp',
-  });
-
-  const dockTranslateY = progress.interpolate({
-    inputRange: [0, 0.78, 1],
-    outputRange: [32, 32, 0],
-    extrapolate: 'clamp',
-  });
-
-  const blackoutOpacity = progress.interpolate({
-    inputRange: [0, 0.12, 0.28],
-    outputRange: [1, 0.85, 0],
-    extrapolate: 'clamp',
-  });
+  function changeMotion() {
+    if (scene.phase === 'showroom') dispatch({ type: 'START_DRIVING' });
+    if (scene.phase === 'driving')
+      dispatch({
+        type: scene.motion === 'moving' ? 'STOP_MOTION' : 'RESUME_MOTION',
+      });
+  }
 
   return (
-    <View
-      style={[
-        styles.root,
-        {
-          paddingTop: Math.max(insets.top, spacing.sm),
-          paddingBottom: Math.max(insets.bottom, spacing.sm),
-          paddingLeft: Math.max(insets.left, spacing.lg),
-          paddingRight: Math.max(insets.right, spacing.lg),
-        },
-      ]}
-    >
-      <StatusBar
-        barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
+    <View style={[styles.root, { backgroundColor: colors.canvasBase }]}>
+      <StatusBar hidden />
+      <VehicleStage
+        scene={scene}
+        introProgress={progress}
+        revealing={isPlaying}
+        onTransitionComplete={onTransitionComplete}
       />
-
-      <Animated.View style={[styles.header, { opacity: headerOpacity }]}>
-        <View>
-          <AppText variant="heading">TONSU DRIVE</AppText>
-
-          <AppText variant="caption" muted>
-            Automotive dashboard preview
-          </AppText>
-        </View>
-
-        <AppText
-          variant="label"
-          accessibilityRole="button"
-          accessibilityLabel="Change theme"
-          onPress={toggleTheme}
-          style={[styles.themeToggle, { color: colors.accent }]}
-        >
-          {mode === 'dark' ? 'Light mode' : 'Dark mode'}
-        </AppText>
-      </Animated.View>
-
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.dashboard}>
-          <Animated.View
-            style={[
-              styles.leftRail,
-              {
-                opacity: leftOpacity,
-                transform: [{ translateX: leftTranslateX }],
-              },
-            ]}
-          >
-            <InfoCard title="SYSTEM" subtitle="Tonsu Drive">
-              <AppText variant="caption" muted>
-                Launcher interface preview
-              </AppText>
-            </InfoCard>
-
-            <InfoCard title="CONNECTIVITY" subtitle="Device status">
-              <AppText variant="caption" muted>
-                Native data not connected
-              </AppText>
-            </InfoCard>
-          </Animated.View>
-
-          <View style={styles.stage}>
-            <VehicleStage introProgress={progress} />
-          </View>
-
-          <Animated.View
-            style={[
-              styles.rightRail,
-              {
-                opacity: rightOpacity,
-                transform: [{ translateX: rightTranslateX }],
-              },
-            ]}
-          >
-            <InfoCard title="MEDIA" subtitle="Now Playing">
-              <AppText variant="caption" muted>
-                Media integration pending
-              </AppText>
-            </InfoCard>
-
-            <InfoCard title="NAVIGATION" subtitle="Maps">
-              <AppText variant="caption" muted>
-                Shortcut integration pending
-              </AppText>
-            </InfoCard>
-          </Animated.View>
-        </View>
-
-        <Animated.View
-          style={[
-            styles.dock,
-            {
-              opacity: dockOpacity,
-              transform: [{ translateY: dockTranslateY }],
-            },
-          ]}
-        >
-          <DockBar />
-        </Animated.View>
-
-        <Animated.View style={[styles.footer, { opacity: dockOpacity }]}>
-          <AppText variant="caption" muted>
-            PHASE 2.12A · SCENE STATE FOUNDATION
-          </AppText>
-
-          <AppText variant="caption" muted>
-            TONSU DRIVE / DESIGN SYSTEM
-          </AppText>
-        </Animated.View>
-      </ScrollView>
-
-      {/* Temporary full-screen blackout effect. */}
       <Animated.View
-        pointerEvents={isPlaying ? 'auto' : 'none'}
-        style={[styles.blackout, { opacity: blackoutOpacity }]}
-      />
-
-      {isPlaying ? (
+        importantForAccessibility={isPlaying ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={isPlaying ? 'none' : 'auto'}
+        style={[
+          styles.hud,
+          {
+            left: margin + insets.left,
+            right: margin + insets.right,
+            top: insets.top + (compact ? 12 : 32),
+            bottom: insets.bottom + (compact ? 8 : 22),
+          },
+        ]}
+      >
+        <View style={styles.top}>
+          <Animated.View style={activate(hudAt, -12)}>
+            <Clock compact={compact} />
+          </Animated.View>
+          <Animated.View style={[styles.actions, activate(hudAt + 100, -12)]}>
+            {!compact && (
+              <GlassPanel style={styles.navigation}>
+                <HudIcon name="navigate" color={colors.accent} size={22} />
+                <AppText style={styles.maps}>Google Maps</AppText>
+              </GlassPanel>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Change theme"
+              onPress={toggleTheme}
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <GlassPanel style={styles.theme}>
+                <HudIcon
+                  name={mode === 'dark' ? 'moon' : 'sun'}
+                  color={colors.textPrimary}
+                  size={24}
+                />
+              </GlassPanel>
+            </Pressable>
+          </Animated.View>
+        </View>
+        {available >= 680 && (
+          <Animated.View
+            style={[styles.brandPosition, activate(hudAt + 100, -12)]}
+            pointerEvents="box-none"
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Replay startup intro"
+              disabled={scene.phase !== 'showroom' || isPlaying}
+              onPress={replay}
+              style={({ pressed }) => [styles.brand, pressed && styles.pressed]}
+            >
+              <HudIcon
+                name="mark"
+                color={colors.accent}
+                size={compact ? 30 : 38}
+              />
+              <AppText variant="overline" style={styles.wordmark}>
+                TONSU DRIVE
+              </AppText>
+            </Pressable>
+          </Animated.View>
+        )}
+        <View style={styles.panels}>
+          <Animated.View
+            style={[
+              { width: Math.max(panelWidth, 140) },
+              activate(hudAt + 250, 16),
+            ]}
+          >
+            <SceneControls
+              compact={compact}
+              scene={scene}
+              onPress={changeMotion}
+            />
+          </Animated.View>
+          {available >= 640 && (
+            <Animated.View
+              style={[{ width: panelWidth }, activate(hudAt + 370, 16)]}
+            >
+              <MediaPanel compact={compact} />
+            </Animated.View>
+          )}
+        </View>
+        <Animated.View style={activate(hudAt + 560, 24)}>
+          <DockBar compact={compact} />
+        </Animated.View>
+      </Animated.View>
+      <StartupOverlay progress={progress} isPlaying={isPlaying} />
+      {isPlaying && (
         <Pressable
           testID="skip-startup"
           accessibilityRole="button"
           accessibilityLabel="Skip startup animation"
           onPress={skip}
           style={[
-            styles.skipButton,
+            styles.skip,
             {
-              top: Math.max(insets.top, spacing.sm) + spacing.sm,
+              right: margin + insets.right,
+              bottom: insets.bottom + (compact ? 10 : 32),
             },
           ]}
         >
@@ -216,102 +226,104 @@ export function DashboardScreen() {
             Skip intro
           </AppText>
         </Pressable>
-      ) : null}
+      )}
     </View>
   );
 }
 
-function createStyles(colors: ThemeColors, isWide: boolean) {
-  return StyleSheet.create({
-    root: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
-
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: spacing.md,
-      paddingBottom: spacing.sm,
-    },
-
-    themeToggle: {
-      minHeight: touchTarget.minimum,
-      textAlignVertical: 'center',
-      paddingHorizontal: spacing.md,
-    },
-
-    scroll: {
-      flex: 1,
-    },
-
-    content: {
-      flexGrow: 1,
-      maxWidth: 1500,
-      width: '100%',
-      alignSelf: 'center',
-      paddingBottom: spacing.sm,
-    },
-
-    dashboard: {
-      flexDirection: isWide ? 'row' : 'column',
-      alignItems: 'stretch',
-      gap: spacing.sm,
-      flexGrow: 1,
-    },
-
-    leftRail: {
-      flex: isWide ? 22 : undefined,
-      flexDirection: isWide ? 'column' : 'row',
-      flexWrap: isWide ? 'nowrap' : 'wrap',
-      gap: spacing.sm,
-    },
-
-    stage: {
-      flex: isWide ? 56 : undefined,
-      minWidth: 0,
-      minHeight: 340,
-    },
-
-    rightRail: {
-      flex: isWide ? 22 : undefined,
-      flexDirection: isWide ? 'column' : 'row',
-      flexWrap: isWide ? 'nowrap' : 'wrap',
-      gap: spacing.sm,
-    },
-
-    dock: {
-      marginTop: spacing.sm,
-    },
-
-    footer: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: spacing.sm,
-      marginTop: spacing.sm,
-    },
-
-    blackout: {
-      ...StyleSheet.absoluteFill,
-      backgroundColor: '#03070E',
-    },
-
-    skipButton: {
-      position: 'absolute',
-      right: spacing.lg,
-      minHeight: touchTarget.minimum,
-      justifyContent: 'center',
-      paddingHorizontal: spacing.md,
-      borderRadius: 999,
-      backgroundColor: 'rgba(95, 152, 210, 0.26)',
-      borderWidth: 1,
-      borderColor: 'rgba(160, 205, 255, 0.4)',
-    },
-
-    skipText: {
-      color: '#EAF4FF',
-    },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1, overflow: 'hidden' },
+  hud: { position: 'absolute', justifyContent: 'space-between' },
+  top: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginTop: 6,
+  },
+  brandPosition: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  brand: { alignItems: 'center', minHeight: 48, gap: 3 },
+  wordmark: {
+    letterSpacing: 4,
+    fontSize: 12,
+    fontWeight: '600',
+    paddingLeft: 4,
+  },
+  pressed: { opacity: 0.65 },
+  navigation: {
+    height: 54,
+    paddingHorizontal: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 28,
+  },
+  maps: { fontWeight: '500' },
+  theme: {
+    width: 54,
+    height: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 28,
+  },
+  clock: { width: 244 },
+  smallClock: { width: 180 },
+  time: {
+    fontSize: 94,
+    lineHeight: 102,
+    fontWeight: '200',
+    letterSpacing: -3,
+    marginLeft: -4,
+    fontVariant: ['tabular-nums'],
+  },
+  smallTime: { fontSize: 54, lineHeight: 62, letterSpacing: -1.4 },
+  scale: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 18,
+    justifyContent: 'space-between',
+    width: 218,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  tick: { width: 1, height: 5 },
+  majorTick: { height: 10 },
+  indicator: {
+    position: 'absolute',
+    width: 3,
+    height: 16,
+    borderRadius: 2,
+    marginLeft: -1,
+    boxShadow: '0 0 8px #419BFF',
+  },
+  date: { fontSize: 18, fontWeight: '400', letterSpacing: 0.25 },
+  smallDate: { fontSize: 14, lineHeight: 18 },
+  panels: {
+    position: 'absolute',
+    top: '36%',
+    bottom: '25%',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  skip: {
+    position: 'absolute',
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    borderRadius: 26,
+    backgroundColor: 'rgba(15,28,48,0.68)',
+  },
+  skipText: { color: '#F5F8FF' },
+});

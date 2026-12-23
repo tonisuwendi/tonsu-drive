@@ -1,60 +1,89 @@
-import { useMemo } from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
-
-import { AppText } from '../../../components/ui/AppText';
+import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { radius, spacing, touchTarget } from '../../../design-system/tokens';
+import { GlassPanel } from './GlassPanel';
+import { HudIcon } from './HudIcon';
 
-const dockItems = [
-  { id: 'home', label: 'Home', symbol: '⌂' },
-  { id: 'maps', label: 'Maps', symbol: '⌖' },
-  { id: 'media', label: 'Media', symbol: '♫' },
-  { id: 'apps', label: 'Apps', symbol: '▦' },
-  { id: 'settings', label: 'Settings', symbol: '⚙' },
-] as const;
+const items = ['home', 'maps', 'media', 'youtube', 'apps', 'settings'] as const;
 
-export function DockBar() {
+export function DockBar({ compact }: { compact: boolean }) {
   const { colors } = useTheme();
-
-  const containerStyle = useMemo<ViewStyle>(
-    () => ({
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-    }),
-    [colors],
-  );
-
   return (
-    <View style={[styles.container, containerStyle]}>
-      {dockItems.map(item => (
-        <View key={item.id} style={styles.item}>
-          <AppText variant="heading" style={{ color: colors.accent }}>
-            {item.symbol}
-          </AppText>
-
-          <AppText variant="caption">{item.label}</AppText>
-        </View>
-      ))}
-    </View>
+    <GlassPanel
+      style={[
+        styles.dock,
+        compact && styles.compact,
+        { backgroundColor: colors.dockSurface },
+      ]}
+    >
+      {items.map(name => {
+        const active = name === 'home';
+        return (
+          <View
+            key={name}
+            accessible
+            accessibilityLabel={name}
+            style={[styles.item, compact && styles.smallItem]}
+          >
+            {name === 'apps' && (
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: colors.glassBorder },
+                ]}
+              />
+            )}
+            <View
+              style={[
+                styles.icon,
+                active && styles.selected,
+                compact && styles.smallIcon,
+              ]}
+            >
+              <HudIcon
+                name={name}
+                size={compact ? 22 : 26}
+                color={active ? '#FFFFFF' : colors.textPrimary}
+              />
+            </View>
+          </View>
+        );
+      })}
+    </GlassPanel>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    borderWidth: 1,
-    borderRadius: radius.lg,
+  dock: {
+    alignSelf: 'center',
     flexDirection: 'row',
-    justifyContent: 'space-around',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    gap: spacing.xs,
+    borderRadius: 44,
+    paddingHorizontal: 7,
+    paddingVertical: 8,
   },
+  compact: { paddingVertical: 3, paddingHorizontal: 3 },
   item: {
-    flex: 1,
-    minHeight: touchTarget.comfortable,
-    justifyContent: 'center',
+    width: 72,
+    height: 56,
     alignItems: 'center',
-    gap: spacing.xxs,
+    justifyContent: 'center',
   },
+  smallItem: { width: 48, height: 48 },
+  icon: {
+    height: 54,
+    width: 54,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallIcon: { width: 44, height: 44 },
+  selected: {
+    backgroundColor: '#3976FF',
+    experimental_backgroundImage:
+      'linear-gradient(145deg, #6AC6FF, #3986FF 45%, #3657EE)',
+    boxShadow: '0 1px 14px rgba(60,140,255,0.52)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  divider: { position: 'absolute', left: 0, width: 1, height: 24 },
 });

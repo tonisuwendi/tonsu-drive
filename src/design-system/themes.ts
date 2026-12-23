@@ -10,30 +10,61 @@ export type ThemeColors = {
   accent: string;
   accentContrast: string;
   positive: string;
+  // Automotive HMI / HUD semantic tokens (Phase 2.13B)
+  canvasBase: string;
+  glassSurface: string;
+  glassSurfaceStrong: string;
+  glassBorder: string;
+  glassBorderActive: string;
+  glassHighlight: string;
+  dockSurface: string;
+  scrimTop: string;
+  scrimBottom: string;
+  textMuted: string;
 };
 
 export const themes: Record<ThemeMode, ThemeColors> = {
   dark: {
-    background: '#0B0E13',
-    surface: '#12161E',
-    surfaceElevated: '#1B222C',
-    border: '#29313C',
+    background: '#070B12',
+    surface: '#111826',
+    surfaceElevated: '#1A2436',
+    border: '#263245',
     textPrimary: '#F5F7FA',
-    textSecondary: '#9BA6B5',
-    accent: '#A9CFFF',
-    accentContrast: '#09111D',
+    textSecondary: '#C6D5ED',
+    accent: '#8EC5FF',
+    accentContrast: '#07111F',
     positive: '#7DDEB5',
+    canvasBase: '#060A11',
+    glassSurface: 'rgba(11, 21, 47, 0.48)',
+    glassSurfaceStrong: 'rgba(9, 21, 52, 0.82)',
+    glassBorder: 'rgba(255, 255, 255, 0.24)',
+    glassBorderActive: 'rgba(142, 197, 255, 0.45)',
+    glassHighlight: 'rgba(255, 255, 255, 0.08)',
+    dockSurface: 'rgba(14, 28, 61, 0.64)',
+    scrimTop: 'rgba(5, 9, 16, 0.58)',
+    scrimBottom: 'rgba(5, 9, 16, 0.72)',
+    textMuted: 'rgba(245, 247, 250, 0.55)',
   },
 
   light: {
-    background: '#F3F5F7',
+    background: '#EBF0F6',
     surface: '#FFFFFF',
-    surfaceElevated: '#E8EDF3',
-    border: '#D8DFE7',
-    textPrimary: '#111820',
-    textSecondary: '#586674',
+    surfaceElevated: '#E2E9F2',
+    border: '#CFD8E3',
+    textPrimary: '#101824',
+    textSecondary: '#4E5D70',
     accent: '#185CA9',
     accentContrast: '#FFFFFF',
     positive: '#176E4D',
+    canvasBase: '#DCE4EE',
+    glassSurface: 'rgba(255, 255, 255, 0.74)',
+    glassSurfaceStrong: 'rgba(245, 249, 255, 0.72)',
+    glassBorder: 'rgba(16, 24, 36, 0.11)',
+    glassBorderActive: 'rgba(24, 92, 169, 0.40)',
+    glassHighlight: 'rgba(255, 255, 255, 0.65)',
+    dockSurface: 'rgba(241, 247, 255, 0.72)',
+    scrimTop: 'rgba(235, 240, 246, 0.65)',
+    scrimBottom: 'rgba(235, 240, 246, 0.70)',
+    textMuted: 'rgba(16, 24, 36, 0.55)',
   },
 };

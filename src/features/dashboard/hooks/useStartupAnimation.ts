@@ -1,65 +1,95 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
+import { startupDuration } from '../scene/startupTiming';
 
-// Temporary configuration.
-// Later this will come from the user's launcher settings.
-const STARTUP_ANIMATION_ENABLED = true;
-const STARTUP_DURATION_MS = 2800;
-
-// This flag survives component remounts within the
-// current JavaScript runtime, but not a JS reload.
 let startupPlayedInSession = false;
 
+// One native clock in milliseconds keeps lighting and controls in sync.
+export function keyframes(
+  time: Animated.Value,
+  inputRange: number[],
+  outputRange: number[],
+) {
+  return time.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+}
+
 export function useStartupAnimation() {
-  const shouldPlay = useRef(
-    STARTUP_ANIMATION_ENABLED && !startupPlayedInSession,
+  const autoPlay = useRef(!startupPlayedInSession).current;
+  const [isPlaying, setIsPlaying] = useState(autoPlay);
+  const progress = useRef(
+    new Animated.Value(autoPlay ? 0 : startupDuration),
   ).current;
-
-  const progress = useRef(new Animated.Value(shouldPlay ? 0 : 1)).current;
-
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const reducedMotion = useRef(false);
 
-  const [isPlaying, setIsPlaying] = useState(shouldPlay);
+  const cancel = useCallback(() => {
+    const animation = animationRef.current;
+    animationRef.current = null;
+    animation?.stop();
+  }, []);
 
-  useEffect(() => {
-    if (!shouldPlay) {
+  const skip = useCallback(() => {
+    cancel();
+    progress.setValue(startupDuration);
+    setIsPlaying(false);
+  }, [cancel, progress]);
+
+  const replay = useCallback(() => {
+    if (reducedMotion.current || AppState.currentState === 'background') {
+      skip();
       return;
     }
-
-    startupPlayedInSession = true;
-
+    cancel();
+    progress.setValue(0);
+    setIsPlaying(true);
     const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: STARTUP_DURATION_MS,
-      easing: Easing.inOut(Easing.cubic),
+      toValue: startupDuration,
+      duration: startupDuration,
+      easing: Easing.linear,
       useNativeDriver: true,
       isInteraction: false,
     });
-
     animationRef.current = animation;
-
     animation.start(({ finished }) => {
-      if (finished) {
-        setIsPlaying(false);
-      }
-    });
-
-    return () => {
-      animation.stop();
+      if (animationRef.current !== animation) return;
       animationRef.current = null;
+      if (!finished) progress.setValue(startupDuration);
+      setIsPlaying(false);
+    });
+  }, [cancel, progress, skip]);
+
+  useEffect(() => {
+    let pending = true;
+    function updatePreference(enabled: boolean) {
+      pending = false;
+      reducedMotion.current = enabled;
+      if (enabled && animationRef.current) skip();
+    }
+    const motion = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      updatePreference,
+    );
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(enabled => {
+        if (pending) updatePreference(enabled);
+      })
+      .catch(() => {
+        /* The system preference is optional on older hosts. */
+      });
+    const lifecycle = AppState.addEventListener('change', state => {
+      if (state !== 'active' && animationRef.current) skip();
+    });
+    if (autoPlay) {
+      startupPlayedInSession = true;
+      replay();
+    }
+    return () => {
+      pending = false;
+      motion.remove();
+      lifecycle.remove();
+      cancel();
     };
-  }, [progress, shouldPlay]);
+  }, [autoPlay, cancel, replay, skip]);
 
-  const skip = useCallback(() => {
-    animationRef.current?.stop();
-
-    progress.setValue(1);
-    setIsPlaying(false);
-  }, [progress]);
-
-  return {
-    progress,
-    isPlaying,
-    skip,
-  };
+  return { progress, isPlaying, skip, replay };
 }
