@@ -159,7 +159,7 @@ class SpeedometerView(context: Context) : View(context) {
   }
 
   fun setPreviewStart(start: Double) {
-    preview = if (start > 0) PreviewDrive.forStart(start.toLong()) else null
+    preview = if (BuildConfig.DEBUG && start > 0) PreviewDrive.forStart(start.toLong()) else null
     invalidate()
   }
 
@@ -241,7 +241,7 @@ class SpeedometerView(context: Context) : View(context) {
 
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
     super.onInitializeAccessibilityNodeInfo(info)
-    info.text = if (target == null && preview == null) "Speed unavailable" else "${speedText()} kilometers per hour"
+    info.text = if (target == null && preview == null) "Speed unavailable" else "${speedText()} kilometers per hour${if (simulated || preview != null) ", simulated speed" else ", GPS speed"}"
   }
 
   override fun onDraw(canvas: Canvas) {

@@ -19,7 +19,6 @@
     "build:garage": "esbuild src/features/garage/three/garage.ts --bundle --minify --format=iife --platform=browser --target=es2020 --loader:.glb=binary --outfile=android/app/src/main/assets/garage/garage.js"
   },
   "dependencies": {
-    "@react-native/new-app-screen": "0.89.1",
     "react": "19.3.0",
     "react-native": "0.89.1",
     "react-native-safe-area-context": "^5.5.2",

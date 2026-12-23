@@ -260,7 +260,6 @@ export function DashboardScreen({
               compact={compact}
               ready={!isPlaying}
               phase={scene.phase}
-              reading={null}
               previewStart={previewStart}
             />
           </Animated.View>

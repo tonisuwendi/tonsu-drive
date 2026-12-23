@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { processColor, StyleSheet, View } from 'react-native';
+import { Pressable, processColor, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { NativeGauge } from '../native/dashboardViews';
@@ -15,11 +15,17 @@ export function Speedometer({
   width,
   previewStart,
   starting = false,
+  statusLabel,
+  onResolveStatus,
+  actionLabel,
 }: {
   reading: SpeedReading;
   width: number;
   previewStart?: number;
   starting?: boolean;
+  statusLabel?: string;
+  onResolveStatus?: () => void;
+  actionLabel?: string;
 }) {
   const { mode } = useTheme();
   const current =
@@ -44,10 +50,11 @@ export function Speedometer({
     }),
     [mode],
   );
-  const label =
-    current?.kind === 'simulation' || (!current && previewStart !== undefined)
-      ? 'Simulated speed'
-      : current?.source ?? 'Speed unavailable';
+  const simulated =
+    current?.kind === 'simulation' || (!current && previewStart !== undefined);
+  const label = simulated
+    ? 'Simulated speed'
+    : current?.source ?? statusLabel ?? 'Speed unavailable';
   const size = { width, height: Math.round(width * (190 / 264)) };
   return (
     <View style={styles.instrument}>
@@ -66,23 +73,43 @@ export function Speedometer({
           <AppText variant="caption">km/h</AppText>
         </View>
       )}
-      <AppText
-        variant="caption"
-        style={[
-          styles.source,
-          mode === 'light' ? styles.sourceLight : styles.sourceDark,
-        ]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
+      <Pressable
+        disabled={!onResolveStatus}
+        onPress={onResolveStatus}
+        accessibilityRole={onResolveStatus ? 'button' : undefined}
+        accessibilityLabel={
+          onResolveStatus ? `${label}. ${actionLabel}` : label
+        }
+        style={onResolveStatus ? styles.action : undefined}
       >
-        {starting ? 'Starting drive' : label}
-      </AppText>
+        <AppText
+          variant="caption"
+          style={[
+            styles.source,
+            mode === 'light' ? styles.sourceLight : styles.sourceDark,
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {starting
+            ? simulated
+              ? 'Starting drive · Simulated speed'
+              : 'Starting drive'
+            : label}
+        </AppText>
+        {onResolveStatus && (
+          <AppText variant="caption" style={styles.source}>
+            {actionLabel}
+          </AppText>
+        )}
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   instrument: { alignItems: 'center' },
+  action: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   source: { fontSize: 11, lineHeight: 15, fontWeight: '600' },
   sourceDark: {
     color: '#D0E2F9',

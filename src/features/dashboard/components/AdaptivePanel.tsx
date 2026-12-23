@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -11,12 +11,14 @@ import {
 import { AppText } from '../../../components/ui/AppText';
 import { touchTarget } from '../../../design-system/tokens';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { gpsLabels } from '../../speed/gpsSpeed';
+import { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { dashboardDevice, type DeviceStatus } from '../native/dashboardDevice';
 import type { SceneState } from '../state/sceneMachine';
 import { GlassPanel } from './GlassPanel';
 import { HudIcon } from './HudIcon';
-import { Speedometer, type SpeedReading } from './Speedometer';
+import { Speedometer } from './Speedometer';
 
 const loadStatus = () => dashboardDevice?.getDeviceStatus();
 
@@ -157,7 +159,6 @@ type Props = {
   compact: boolean;
   ready: boolean;
   phase: SceneState['phase'];
-  reading: SpeedReading;
   previewStart?: number;
 };
 
@@ -166,10 +167,13 @@ export function AdaptivePanel({
   compact,
   ready,
   phase,
-  reading,
   previewStart,
 }: Props) {
-  const showSpeedometer = phase !== 'showroom';
+  const [gpsSelected, setGpsSelected] = useState(false);
+  const showSpeedometer = phase !== 'showroom' || gpsSelected;
+  const gps = useGpsSpeed(
+    ready && showSpeedometer && previewStart === undefined,
+  );
   const status = useForegroundRefresh(
     loadStatus,
     ready && !showSpeedometer,
@@ -177,7 +181,6 @@ export function AdaptivePanel({
   );
   const progress = useRef(new Animated.Value(showSpeedometer ? 1 : 0)).current;
   const reducedMotion = useRef(false);
-  const gaugeWidth = width;
   useEffect(() => {
     let active = true;
     const update = (reduced: boolean) => {
@@ -208,80 +211,117 @@ export function AdaptivePanel({
   }, [showSpeedometer, progress]);
 
   return (
-    <View
-      style={[
-        styles.layers,
-        { height: Math.max(148, Math.round(gaugeWidth * (190 / 264)) + 24) },
-      ]}
-    >
-      <Animated.View
-        pointerEvents={showSpeedometer ? 'none' : 'auto'}
-        importantForAccessibility={
-          showSpeedometer ? 'no-hide-descendants' : 'auto'
-        }
+    <View>
+      <View
         style={[
-          styles.layer,
+          styles.layers,
           {
-            opacity: progress.interpolate({
-              inputRange: [0, 0.18, 0.55, 1],
-              outputRange: [1, 1, 0, 0],
-            }),
-            transform: [
-              {
-                translateY: progress.interpolate({
-                  inputRange: [0, 0.55, 1],
-                  outputRange: [0, 12, 12],
-                }),
-              },
-            ],
+            height: Math.max(
+              148,
+              Math.round(width * (190 / 264)) +
+                (showSpeedometer && gps.action ? 64 : 24),
+            ),
           },
         ]}
       >
-        <ShowroomStatus status={status} compact={compact} progress={progress} />
-      </Animated.View>
-      <Animated.View
-        pointerEvents={showSpeedometer ? 'auto' : 'none'}
-        importantForAccessibility={
-          showSpeedometer ? 'auto' : 'no-hide-descendants'
-        }
-        style={[
-          styles.layer,
-          {
-            opacity: progress.interpolate({
-              inputRange: [0, 0.12, 0.52, 1],
-              outputRange: [0, 0, 0.86, 1],
-            }),
-            transform: [
-              {
-                translateY: progress.interpolate({
-                  inputRange: [0, 0.68, 1],
-                  outputRange: [21, -2, 0],
-                }),
-              },
-              {
-                scale: progress.interpolate({
-                  inputRange: [0, 0.72, 1],
-                  outputRange: [0.84, 1.025, 1],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
-        {showSpeedometer && (
-          <Speedometer
-            reading={reading}
-            width={gaugeWidth}
-            previewStart={previewStart}
-            starting={phase === 'transitioning'}
+        <Animated.View
+          pointerEvents={showSpeedometer ? 'none' : 'auto'}
+          importantForAccessibility={
+            showSpeedometer ? 'no-hide-descendants' : 'auto'
+          }
+          style={[
+            styles.layer,
+            {
+              opacity: progress.interpolate({
+                inputRange: [0, 0.18, 0.55, 1],
+                outputRange: [1, 1, 0, 0],
+              }),
+              transform: [
+                {
+                  translateY: progress.interpolate({
+                    inputRange: [0, 0.55, 1],
+                    outputRange: [0, 12, 12],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <ShowroomStatus
+            status={status}
+            compact={compact}
+            progress={progress}
           />
-        )}
-      </Animated.View>
+        </Animated.View>
+        <Animated.View
+          pointerEvents={showSpeedometer ? 'auto' : 'none'}
+          importantForAccessibility={
+            showSpeedometer ? 'auto' : 'no-hide-descendants'
+          }
+          style={[
+            styles.layer,
+            {
+              opacity: progress.interpolate({
+                inputRange: [0, 0.12, 0.52, 1],
+                outputRange: [0, 0, 0.86, 1],
+              }),
+              transform: [
+                {
+                  translateY: progress.interpolate({
+                    inputRange: [0, 0.68, 1],
+                    outputRange: [21, -2, 0],
+                  }),
+                },
+                {
+                  scale: progress.interpolate({
+                    inputRange: [0, 0.72, 1],
+                    outputRange: [0.84, 1.025, 1],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          {showSpeedometer && (
+            <Speedometer
+              reading={previewStart === undefined ? gps.reading : null}
+              statusLabel={gpsLabels[gps.status]}
+              onResolveStatus={
+                previewStart === undefined ? gps.action : undefined
+              }
+              actionLabel={gps.actionLabel}
+              width={width}
+              previewStart={previewStart}
+              starting={phase === 'transitioning'}
+            />
+          )}
+        </Animated.View>
+      </View>
+      {phase === 'showroom' && ready && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            gpsSelected ? 'Show device status' : 'Show GPS speed'
+          }
+          onPress={() => setGpsSelected(selected => !selected)}
+          style={styles.gpsToggle}
+        >
+          <AppText variant="caption">
+            {gpsSelected ? 'Device status' : 'GPS speed'}
+          </AppText>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  gpsToggle: {
+    alignSelf: 'center',
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
   layers: { justifyContent: 'center' },
   layer: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   statusPanel: { borderRadius: 20, overflow: 'hidden', paddingVertical: 4 },

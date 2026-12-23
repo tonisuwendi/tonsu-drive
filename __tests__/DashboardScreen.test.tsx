@@ -121,6 +121,49 @@ test('the normal showroom has device and media status with no preview control', 
   }
 });
 
+test('GPS instrument selection preserves the scene and works across both themes', async () => {
+  let tree: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      tree = create(
+        <SafeAreaInsetsContext.Provider
+          value={{ top: 0, bottom: 24, left: 0, right: 0 }}
+        >
+          <ThemeProvider>
+            <DashboardScreen />
+          </ThemeProvider>
+        </SafeAreaInsetsContext.Provider>,
+      );
+    });
+    await act(async () =>
+      tree!.root.findAllByProps({ testID: 'skip-startup' })[0]?.props.onPress(),
+    );
+    await act(async () =>
+      tree!.root
+        .findByProps({ accessibilityLabel: 'Show GPS speed' })
+        .props.onPress(),
+    );
+    expect(tree!.root.findByType(Speedometer).props.reading).toBeNull();
+    expect(tree!.root.findByProps({ testID: 'showroom-image' })).toBeDefined();
+    await act(async () =>
+      tree!.root
+        .findByProps({ accessibilityLabel: 'Change theme' })
+        .props.onPress(),
+    );
+    expect(tree!.root.findByType(Speedometer).props.reading).toBeNull();
+    expect(tree!.root.findByProps({ testID: 'showroom-image' })).toBeDefined();
+    await act(async () =>
+      tree!.root
+        .findByProps({ accessibilityLabel: 'Show device status' })
+        .props.onPress(),
+    );
+    expect(tree!.root.findAllByType(Speedometer)).toHaveLength(0);
+    expect(JSON.stringify(tree!.toJSON())).toContain('Device status');
+  } finally {
+    await act(() => tree?.unmount());
+  }
+});
+
 test.each<{ reading: SpeedReading; label: string; speed: string }>([
   { reading: null, label: 'Speed unavailable', speed: '– –' },
   {
