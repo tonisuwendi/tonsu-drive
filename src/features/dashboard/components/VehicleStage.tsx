@@ -1,16 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  AppState,
-  Easing,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { revealAt } from '../scene/startupTiming';
-
+import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useDeparture } from '../hooks/useDeparture';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
+import { revealAt } from '../scene/startupTiming';
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 import type { SceneState } from '../state/sceneMachine';
 import { ShowroomScene } from './ShowroomScene';
@@ -30,51 +22,31 @@ export function VehicleStage({
 }: VehicleStageProps) {
   const { mode } = useTheme();
   const { width, height } = useWindowDimensions();
-  const [appActive, setAppActive] = useState(
-    AppState.currentState === 'active',
+  const departure = useDeparture(
+    scene.phase,
+    mode,
+    revealing,
+    onTransitionComplete,
   );
-  const transition = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', state =>
-      setAppActive(state === 'active'),
-    );
-    return () => subscription.remove();
-  }, []);
-  useEffect(() => {
-    if (scene.phase !== 'transitioning') return;
-    transition.setValue(0);
-    const animation = Animated.timing(transition, {
-      toValue: 1,
-      duration: 900,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: true,
-      isInteraction: false,
-    });
-    animation.start(({ finished }) => {
-      if (finished) onTransitionComplete();
-    });
-    return () => animation.stop();
-  }, [scene.phase, onTransitionComplete, transition]);
 
   return (
     <View pointerEvents="none" style={styles.root}>
       {scene.phase !== 'driving' && (
         <ShowroomScene progress={introProgress} revealing={revealing} />
       )}
-      {scene.phase !== 'showroom' && (
-        <Animated.View
-          style={[StyleSheet.absoluteFill, { opacity: transition }]}
-        >
-          <EnvironmentLayer
-            width={width}
-            height={height}
-            moving={
-              appActive &&
-              scene.phase === 'driving' &&
-              scene.motion === 'moving'
-            }
-          />
-        </Animated.View>
+      {/* Decode only the current theme, after the startup overlay unmounts. */}
+      {!revealing && (
+        <EnvironmentLayer
+          width={width}
+          height={height}
+          departure={departure}
+          driving={scene.phase === 'driving'}
+          moving={
+            departure.active &&
+            scene.phase === 'driving' &&
+            scene.motion === 'moving'
+          }
+        />
       )}
       <Animated.View
         style={[

@@ -19,6 +19,11 @@ describe('Dashboard scene state machine', () => {
     });
   });
 
+  test('a double tap cannot restart a departure in progress', () => {
+    const state: SceneState = { phase: 'transitioning' };
+    expect(sceneReducer(state, { type: 'START_DRIVING' })).toBe(state);
+  });
+
   test('enters moving state after transition', () => {
     const transitioning: SceneState = {
       phase: 'transitioning',

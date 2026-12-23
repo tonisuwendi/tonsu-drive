@@ -25,10 +25,27 @@ test('the preview remains on the road when paused, resumed or switching themes',
       );
     });
     await press('Skip startup animation');
-    await press('Start driving preview');
     await act(() => {
-      jest.advanceTimersByTime(1000);
+      for (const testID of [
+        'departure-lake',
+        'departure-asphalt',
+        'departure-rush',
+        'vehicle-image',
+      ]) {
+        tree.root.findByProps({ testID }).props.onLoad();
+      }
     });
+    await press('Start driving preview');
+    expect(
+      tree!.root.findByProps({ testID: 'toggle-driving-motion' }).props
+        .disabled,
+    ).toBe(true);
+    await act(() => {
+      jest.advanceTimersByTime(2400);
+    });
+    expect(
+      tree!.root.findAllByProps({ testID: 'departure-rush' }),
+    ).toHaveLength(0);
     await press('Stop simulated motion');
     await press('Change theme');
     expect(

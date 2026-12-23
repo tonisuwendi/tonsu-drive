@@ -3,26 +3,6 @@
 This document tracks the origin and intended use of
 visual assets distributed with Tonsu Drive.
 
-## Vehicle Concepts
-
-### Toyota Rush Rear Concept
-
-- File: `src/features/dashboard/assets/tonsu-rush-rear-concept.png`
-- Type: PNG with transparency
-- Resolution: 680 × 517
-- Origin: AI-generated concept artwork
-- Purpose: Development preview for the initial vehicle scene
-- Status: Experimental asset; not a verified vehicle replica
-
-This artwork is an interpretation of a rear-view SUV.
-
-It is not an official Toyota asset. Vehicle designs,
-names, logos, and trademarks remain associated with
-their respective rights holders.
-
-Review visual accuracy, rights, and attribution
-requirements before publishing production releases.
-
 ## Asset Guidelines
 
 - Prefer original or appropriately licensed assets.
@@ -51,8 +31,8 @@ Review assets before redistribution.
 
 The dashboard uses four 1440 × 810 WebP scenes in
 `src/features/dashboard/assets/scenes/`. The built-in OpenAI ImageGen tool
-used the existing `showroom/rush-konde.webp` as the vehicle reference for
-`showroom-dark.webp`. That image provided the reference for `drive-dark.webp`.
+used a Toyota Rush reference for `showroom-dark.webp`. That image provided
+the reference for `drive-dark.webp`.
 Each dark scene then served as the input for its daylight counterpart,
 `showroom-light.webp` or `drive-light.webp`. The images were compressed
 with cwebp at quality 92.
@@ -213,3 +193,22 @@ No typography or interface.
 ```
 
 </details>
+
+## Showroom departure
+
+The six WebP files in `src/features/dashboard/assets/departure/` are
+transition layers derived from the approved showroom and driving scenes.
+Each theme has its own set.
+
+- `lake-*` and `asphalt-*` are 1152 × 648 background plates. Adjacent
+  scenery fills the space hidden by the vehicle in the original artwork.
+- `leave-*` holds 42 transparent 480 × 320 frames in six columns and
+  seven rows. The offline composite uses separate 2D layers for the
+  side, hatch, spare tyre, wheels, shadows and reflections. Intermediate
+  viewpoints are approximate. The original scenes remain the endpoints.
+
+The app prepares the active set after the intro and removes the temporary
+layers on entry to Driving. The three decoded images require about 31 MiB
+in RGBA. Android may keep the images in its cache. When changing the
+artwork, check the tyre contact points and lamp alignment against the
+1440 × 810 coordinates in `scene/DepartureScene.tsx`.
