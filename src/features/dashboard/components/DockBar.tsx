@@ -1,69 +1,17 @@
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { touchTarget } from '../../../design-system/tokens';
-import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
-import { dashboardDevice, type AppShortcut } from '../native/dashboardDevice';
+import { AppIcon } from '../../dock/AppIcon';
+import { DockScreens, openApplication } from '../../dock/DockScreens';
+import {
+  availablePins,
+  removeApp,
+  systemShortcuts,
+  type InstalledApp,
+} from '../../dock/model';
+import { useDock } from '../../dock/useDock';
 import { GlassPanel } from './GlassPanel';
-import { HudIcon, type HudIconName } from './HudIcon';
-
-const items = [
-  { name: 'home', label: 'Home' },
-  {
-    name: 'maps',
-    label: 'Google Maps',
-    packageName: 'com.google.android.apps.maps',
-  },
-  { name: 'media', label: 'Music', packageName: null },
-  {
-    name: 'youtube',
-    label: 'YouTube',
-    packageName: 'com.google.android.youtube',
-  },
-  { name: 'apps', label: 'All Apps' },
-  { name: 'settings', label: 'Settings' },
-] as const;
-
-function loadShortcuts() {
-  if (!dashboardDevice) return;
-  const device = dashboardDevice;
-  return Promise.all(
-    items.map(item =>
-      'packageName' in item
-        ? device.getShortcut(item.packageName).catch(() => null)
-        : null,
-    ),
-  );
-}
-
-function ShortcutIcon({
-  name,
-  size,
-  appSize,
-  color,
-  shortcut,
-}: {
-  name: HudIconName;
-  size: number;
-  appSize: number;
-  color: string;
-  shortcut?: AppShortcut | null;
-}) {
-  const [failedUri, setFailedUri] = useState<string>();
-  const uri = shortcut?.iconUri;
-  if (!uri || uri === failedUri) {
-    return <HudIcon name={name} size={size} color={color} />;
-  }
-  return (
-    <Image
-      accessible={false}
-      fadeDuration={0}
-      source={{ uri }}
-      onError={() => setFailedUri(uri)}
-      style={{ width: appSize, height: appSize }}
-    />
-  );
-}
+import { HudIcon } from './HudIcon';
 
 export function DockBar({
   compact,
@@ -73,84 +21,96 @@ export function DockBar({
   ready: boolean;
 }) {
   const { colors } = useTheme();
-  const shortcuts = useForegroundRefresh(loadShortcuts, ready);
-  const size = compact ? 25 : 29;
-
-  async function launch(shortcut: AppShortcut, label: string) {
-    const launched = await dashboardDevice
-      ?.launchShortcut(shortcut.packageName)
-      .catch(() => false);
-    if (!launched)
-      ToastAndroid.show(`${label} is unavailable`, ToastAndroid.SHORT);
+  const dock = useDock(ready);
+  const [screen, setScreen] = useState<'apps' | 'settings' | null>(null);
+  const apps = availablePins(dock.pins, dock.apps);
+  const itemStyle = [styles.item, compact && styles.smallItem];
+  function customize(app: InstalledApp) {
+    Alert.alert(app.label, 'Customize dock', [
+      {
+        text: 'Remove from Dock',
+        onPress: () => dock.update(pins => removeApp(pins, app.componentName)),
+      },
+      { text: 'Move', onPress: () => setScreen('settings') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   }
-
   return (
-    <GlassPanel
-      style={[
-        styles.dock,
-        compact && styles.compact,
-        { backgroundColor: colors.dockSurface },
-      ]}
-    >
-      {items.map(({ name, label }, index) => {
-        const active = name === 'home';
-        const shortcut = shortcuts?.[index];
-        const icon = (
-          <>
-            {name === 'apps' && (
-              <View
-                style={[
-                  styles.divider,
-                  { backgroundColor: colors.glassBorder },
+    <>
+      <GlassPanel
+        style={[
+          styles.dock,
+          compact && styles.compact,
+          { backgroundColor: colors.dockSurface },
+        ]}
+      >
+        {apps.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={apps.length > 6}
+            style={[
+              styles.scroll,
+              { width: Math.min(apps.length, 6) * (compact ? 50 : 76) },
+            ]}
+            contentContainerStyle={styles.items}
+          >
+            {apps.map(app => (
+              <Pressable
+                key={app.componentName}
+                accessibilityRole="button"
+                accessibilityLabel={app.label}
+                accessibilityHint="Long-press to remove or move"
+                onPress={() => openApplication(app)}
+                onLongPress={() => customize(app)}
+                style={({ pressed }) => [
+                  ...itemStyle,
+                  pressed && styles.pressed,
                 ]}
-              />
-            )}
-            <View
-              style={[
-                styles.icon,
-                active && styles.selected,
-                compact && styles.smallIcon,
-              ]}
+              >
+                <AppIcon app={app} size={compact ? 38 : 46} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+        <View
+          style={[
+            styles.system,
+            apps.length > 0 && styles.divider,
+            {
+              borderLeftColor: colors.glassBorder,
+            },
+          ]}
+        >
+          {systemShortcuts.map(item => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={
+                item.id === 'apps' ? 'All Apps' : 'Tonsu Drive Settings'
+              }
+              onPress={() => {
+                dock.refresh();
+                setScreen(item.id);
+              }}
+              style={({ pressed }) => [...itemStyle, pressed && styles.pressed]}
             >
-              <ShortcutIcon
-                name={name === 'youtube' ? 'play' : name}
-                size={size}
-                appSize={compact ? 38 : 46}
-                color={active ? '#FFFFFF' : colors.textPrimary}
-                shortcut={shortcut}
+              <HudIcon
+                name={item.id}
+                size={compact ? 25 : 29}
+                color={colors.textPrimary}
               />
-            </View>
-          </>
-        );
-        const itemStyle = [styles.item, compact && styles.smallItem];
-        return shortcut ? (
-          <Pressable
-            key={name}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={() => launch(shortcut, label)}
-            style={({ pressed }) => [...itemStyle, pressed && styles.pressed]}
-          >
-            {icon}
-          </Pressable>
-        ) : (
-          <View
-            key={name}
-            accessible
-            accessibilityLabel={label}
-            style={itemStyle}
-          >
-            {icon}
-          </View>
-        );
-      })}
-    </GlassPanel>
+            </Pressable>
+          ))}
+        </View>
+      </GlassPanel>
+      <DockScreens screen={screen} close={() => setScreen(null)} dock={dock} />
+    </>
   );
 }
-
 const styles = StyleSheet.create({
   dock: {
     alignSelf: 'center',
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 44,
@@ -158,29 +118,16 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   compact: { paddingVertical: 4, paddingHorizontal: 4 },
+  scroll: { flexGrow: 0, flexShrink: 1, maxWidth: 456 },
+  items: { alignItems: 'center' },
+  system: { flexDirection: 'row', flexShrink: 0, alignItems: 'center' },
   item: {
     width: 76,
     height: 60,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallItem: { width: touchTarget.minimum + 2, height: touchTarget.minimum },
-  icon: {
-    height: 57,
-    width: 57,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smallIcon: { width: 45, height: 45 },
-  selected: {
-    backgroundColor: '#3976FF',
-    experimental_backgroundImage:
-      'linear-gradient(145deg, #6AC6FF, #3986FF 45%, #3657EE)',
-    boxShadow: '0 1px 14px rgba(60,140,255,0.52)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-  },
+  smallItem: { width: 50, height: 48 },
+  divider: { borderLeftWidth: 1 },
   pressed: { opacity: 0.7 },
-  divider: { position: 'absolute', left: 0, width: 1, height: 24 },
 });

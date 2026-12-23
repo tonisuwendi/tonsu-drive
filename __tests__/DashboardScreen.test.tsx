@@ -14,11 +14,11 @@ test('the simulated preview stays on the road across theme changes and has no mo
   const control = (accessibilityLabel: string) =>
     tree.root.findByProps({ accessibilityLabel });
   const press = (label: string) =>
-    act(() => {
+    act(async () => {
       control(label).props.onPress();
     });
   try {
-    await act(() => {
+    await act(async () => {
       tree = create(
         <SafeAreaInsetsContext.Provider
           value={{ top: 0, bottom: 24, left: 0, right: 0 }}
@@ -33,7 +33,7 @@ test('the simulated preview stays on the road across theme changes and has no mo
     expect(JSON.stringify(tree!.toJSON())).toContain('Media preview');
     await press('Play');
     expect(control('Pause playback').props.onPress).toBeDefined();
-    await act(() => {
+    await act(async () => {
       for (const testID of [
         'departure-lake',
         'departure-asphalt',
@@ -54,7 +54,7 @@ test('the simulated preview stays on the road across theme changes and has no mo
     expect(
       tree!.root.findAllByProps({ testID: 'toggle-driving-motion' }),
     ).toHaveLength(0);
-    await act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(3000);
     });
     expect(
@@ -90,7 +90,7 @@ test('the normal showroom has device and media status with no preview control', 
   jest.useFakeTimers();
   let tree: ReactTestRenderer | undefined;
   try {
-    await act(() => {
+    await act(async () => {
       tree = create(
         <SafeAreaInsetsContext.Provider
           value={{ top: 0, bottom: 24, left: 0, right: 0 }}
@@ -101,7 +101,7 @@ test('the normal showroom has device and media status with no preview control', 
         </SafeAreaInsetsContext.Provider>,
       );
     });
-    await act(() => {
+    await act(async () => {
       tree!.root.findAllByProps({ testID: 'skip-startup' })[0]?.props.onPress();
     });
     const rendered = JSON.stringify(tree!.toJSON());
@@ -138,7 +138,7 @@ test.each<{ reading: SpeedReading; label: string; speed: string }>([
   async ({ reading, label, speed }) => {
     let tree: ReactTestRenderer | undefined;
     try {
-      await act(() => {
+      await act(async () => {
         tree = create(
           <ThemeProvider>
             <Speedometer width={220} reading={reading} />
@@ -158,7 +158,7 @@ test('media shows supplied progress and exposes only available playback actions'
   let tree: ReactTestRenderer | undefined;
   const next = jest.fn();
   try {
-    await act(() => {
+    await act(async () => {
       tree = create(
         <ThemeProvider>
           <MediaPanel
