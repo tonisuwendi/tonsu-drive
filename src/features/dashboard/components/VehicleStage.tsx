@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
@@ -13,22 +13,20 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
+import { initialSceneState, sceneReducer } from '../state/sceneMachine';
 import { ShowroomScene } from './ShowroomScene';
 import { VehicleLayer } from './VehicleLayer';
-
-type SceneMode = 'showroom' | 'transitioning' | 'driving';
 
 type VehicleStageProps = {
   introProgress: Animated.Value;
 };
 
-const TRANSITION_DURATION = 900;
+const TRANSITION_DURATION_MS = 900;
 
 export function VehicleStage({ introProgress }: VehicleStageProps) {
   const { colors } = useTheme();
 
-  const [mode, setMode] = useState<SceneMode>('showroom');
-  const [motionEnabled, setMotionEnabled] = useState(false);
+  const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
 
   const [appActive, setAppActive] = useState(
     AppState.currentState === 'active',
@@ -39,49 +37,78 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     height: 0,
   });
 
-  // Transition and driving animations are independent.
   const transitionProgress = useRef(new Animated.Value(0)).current;
 
   const environmentProgress = useRef(new Animated.Value(0)).current;
 
   const roadProgress = useRef(new Animated.Value(0)).current;
 
-  const transitionRef = useRef<Animated.CompositeAnimation | undefined>(
-    undefined,
-  );
+  const transitionRef = useRef<Animated.CompositeAnimation | null>(null);
 
-  // Both scenes exist during transition.
-  const showShowroom = mode !== 'driving';
-  const showDriving = mode !== 'showroom';
+  const showShowroom = scene.phase !== 'driving';
+  const showDriving = scene.phase !== 'showroom';
+
+  const motionEnabled = scene.phase === 'driving' && scene.motion === 'moving';
 
   const isAnimating =
-    showDriving &&
-    motionEnabled &&
-    appActive &&
-    sceneSize.width > 0 &&
-    sceneSize.height > 0;
+    motionEnabled && appActive && sceneSize.width > 0 && sceneSize.height > 0;
 
-  // App lifecycle.
+  // Monitor Android application lifecycle.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextState => {
       setAppActive(nextState === 'active');
     });
 
-    return () => subscription.remove();
-  }, []);
-
-  // Stop any pending transition if this component unmounts.
-  useEffect(() => {
     return () => {
-      transitionRef.current?.stop();
+      subscription.remove();
     };
   }, []);
 
-  // Driving environment animation.
+  // Run the showroom-to-driving transition.
+  useEffect(() => {
+    if (scene.phase !== 'transitioning') {
+      return;
+    }
+
+    transitionProgress.setValue(0);
+
+    const animation = Animated.timing(transitionProgress, {
+      toValue: 1,
+      duration: TRANSITION_DURATION_MS,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+
+    transitionRef.current = animation;
+
+    animation.start(({ finished }) => {
+      if (finished) {
+        dispatch({
+          type: 'TRANSITION_COMPLETED',
+        });
+      }
+    });
+
+    return () => {
+      animation.stop();
+      transitionRef.current = null;
+    };
+  }, [scene.phase, transitionProgress]);
+
+  // Run environment animation only when moving
+  // and the application is active.
   useEffect(() => {
     if (!isAnimating) {
       environmentProgress.stopAnimation();
       roadProgress.stopAnimation();
+
+      // Current prototype restarts the road animation
+      // after Stop/Resume. We'll preserve its position
+      // in a later motion-controller milestone.
+      environmentProgress.setValue(0);
+      roadProgress.setValue(0);
+
       return;
     }
 
@@ -114,43 +141,6 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     };
   }, [isAnimating, environmentProgress, roadProgress]);
 
-  function startDrivingPreview() {
-    if (mode !== 'showroom') {
-      return;
-    }
-
-    // The driving layer is mounted beneath the transition.
-    transitionProgress.setValue(0);
-
-    setMotionEnabled(true);
-    setMode('transitioning');
-
-    const animation = Animated.timing(transitionProgress, {
-      toValue: 1,
-      duration: TRANSITION_DURATION,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: true,
-      isInteraction: false,
-    });
-
-    transitionRef.current = animation;
-
-    animation.start(({ finished }) => {
-      if (finished) {
-        // Permanently unmount showroom for this session.
-        setMode('driving');
-      }
-    });
-  }
-
-  function toggleMotion() {
-    if (mode !== 'driving') {
-      return;
-    }
-
-    setMotionEnabled(current => !current);
-  }
-
   const headerOpacity = introProgress.interpolate({
     inputRange: [0, 0.52, 0.82],
     outputRange: [0, 0, 1],
@@ -181,21 +171,37 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     extrapolate: 'clamp',
   });
 
+  const isTransitioning = scene.phase === 'transitioning';
+
+  const isShowroom = scene.phase === 'showroom';
+
+  const isStopped = scene.phase === 'driving' && scene.motion === 'stopped';
+
+  function startDrivingPreview() {
+    dispatch({ type: 'START_DRIVING' });
+  }
+
+  function toggleMotion() {
+    dispatch({
+      type: isStopped ? 'RESUME_MOTION' : 'STOP_MOTION',
+    });
+  }
+
   return (
     <View style={[styles.root, { borderColor: colors.border }]}>
       <Animated.View style={[styles.header, { opacity: headerOpacity }]}>
         <AppText variant="label" style={styles.eyebrow}>
-          {mode === 'showroom' ? 'RUSH SHOWROOM' : 'CITY DRIVE'}
+          {isShowroom ? 'RUSH SHOWROOM' : 'CITY DRIVE'}
         </AppText>
 
         <AppText variant="caption" style={styles.status}>
-          {mode === 'showroom'
-            ? 'CINEMATIC PREVIEW'
-            : mode === 'transitioning'
+          {isShowroom
+            ? 'SHOWROOM PREVIEW'
+            : isTransitioning
             ? 'ENTERING DRIVE'
-            : motionEnabled
-            ? 'MOTION PREVIEW'
-            : 'STOPPED IDLE'}
+            : isStopped
+            ? 'STOPPED IDLE'
+            : 'MOTION PREVIEW'}
         </AppText>
       </Animated.View>
 
@@ -254,10 +260,10 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
                 </>
               ) : null}
 
-              {mode === 'driving' ? (
-                <View style={styles.drivingCaption}>
+              {scene.phase === 'driving' ? (
+                <View pointerEvents="none" style={styles.drivingCaption}>
                   <AppText variant="label" style={styles.captionText}>
-                    {motionEnabled ? 'DRIVING PREVIEW' : 'VEHICLE STOPPED'}
+                    {isStopped ? 'VEHICLE STOPPED' : 'DRIVING PREVIEW'}
                   </AppText>
                 </View>
               ) : null}
@@ -273,17 +279,17 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
           </AppText>
 
           <AppText variant="caption" style={styles.vehicleMeta}>
-            {mode === 'showroom'
-              ? '2014 · Cinematic showroom'
-              : mode === 'transitioning'
+            {isShowroom
+              ? '2014 · Showroom preview'
+              : isTransitioning
               ? 'Switching to driving view'
-              : motionEnabled
-              ? 'Simulated movement · No GPS'
-              : 'Stopped · Driving scene'}
+              : isStopped
+              ? 'Stopped · Driving scene'
+              : 'Simulated movement · No GPS'}
           </AppText>
         </View>
 
-        {mode === 'showroom' ? (
+        {isShowroom ? (
           <Pressable
             testID="start-driving-preview"
             accessibilityRole="button"
@@ -306,7 +312,7 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
               Preview Drive
             </AppText>
           </Pressable>
-        ) : mode === 'transitioning' ? (
+        ) : isTransitioning ? (
           <View style={[styles.actionButton, styles.disabledButton]}>
             <AppText variant="label" style={styles.disabledText}>
               Switching...
@@ -317,9 +323,7 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
             testID="toggle-driving-motion"
             accessibilityRole="button"
             accessibilityLabel={
-              motionEnabled
-                ? 'Stop simulated motion'
-                : 'Resume simulated motion'
+              isStopped ? 'Resume simulated motion' : 'Stop simulated motion'
             }
             onPress={toggleMotion}
             style={({ pressed }) => [
@@ -336,7 +340,7 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
                 color: colors.accentContrast,
               }}
             >
-              {motionEnabled ? 'Stop Motion' : 'Resume Motion'}
+              {isStopped ? 'Resume Motion' : 'Stop Motion'}
             </AppText>
           </Pressable>
         )}

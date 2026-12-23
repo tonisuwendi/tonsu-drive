@@ -1,0 +1,70 @@
+export type SceneState =
+  | {
+      phase: 'showroom';
+    }
+  | {
+      phase: 'transitioning';
+    }
+  | {
+      phase: 'driving';
+      motion: 'moving' | 'stopped';
+    };
+
+export type SceneAction =
+  | { type: 'START_DRIVING' }
+  | { type: 'TRANSITION_COMPLETED' }
+  | { type: 'STOP_MOTION' }
+  | { type: 'RESUME_MOTION' };
+
+export const initialSceneState: SceneState = {
+  phase: 'showroom',
+};
+
+export function sceneReducer(
+  state: SceneState,
+  action: SceneAction,
+): SceneState {
+  switch (action.type) {
+    case 'START_DRIVING':
+      if (state.phase !== 'showroom') {
+        return state;
+      }
+
+      return {
+        phase: 'transitioning',
+      };
+
+    case 'TRANSITION_COMPLETED':
+      if (state.phase !== 'transitioning') {
+        return state;
+      }
+
+      return {
+        phase: 'driving',
+        motion: 'moving',
+      };
+
+    case 'STOP_MOTION':
+      if (state.phase !== 'driving' || state.motion === 'stopped') {
+        return state;
+      }
+
+      return {
+        phase: 'driving',
+        motion: 'stopped',
+      };
+
+    case 'RESUME_MOTION':
+      if (state.phase !== 'driving' || state.motion === 'moving') {
+        return state;
+      }
+
+      return {
+        phase: 'driving',
+        motion: 'moving',
+      };
+
+    default:
+      return state;
+  }
+}

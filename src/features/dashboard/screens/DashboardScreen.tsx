@@ -184,7 +184,7 @@ export function DashboardScreen() {
 
         <Animated.View style={[styles.footer, { opacity: dockOpacity }]}>
           <AppText variant="caption" muted>
-            PHASE 2.11C · CINEMATIC STARTUP
+            PHASE 2.12A · SCENE STATE FOUNDATION
           </AppText>
 
           <AppText variant="caption" muted>
