@@ -11,6 +11,7 @@ type VehicleStageProps = {
   scene: SceneState;
   introProgress: Animated.Value;
   revealing: boolean;
+  previewStart?: number;
   onTransitionComplete: () => void;
 };
 
@@ -19,6 +20,7 @@ export function VehicleStage({
   introProgress,
   revealing,
   onTransitionComplete,
+  previewStart,
 }: VehicleStageProps) {
   const { mode } = useTheme();
   const { width, height } = useWindowDimensions();
@@ -40,6 +42,7 @@ export function VehicleStage({
           width={width}
           height={height}
           departure={departure}
+          previewStart={previewStart}
           driving={scene.phase === 'driving'}
           moving={
             departure.active &&

@@ -1,27 +1,51 @@
-import { useCallback, useReducer } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
 import {
   Animated,
+  AppState,
   Pressable,
   StatusBar,
   StyleSheet,
+  ToastAndroid,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { AdaptivePanel } from '../components/AdaptivePanel';
 import { DockBar } from '../components/DockBar';
 import { GlassPanel } from '../components/GlassPanel';
 import { HudIcon } from '../components/HudIcon';
-import { MediaPanel, SceneControls } from '../components/SceneControls';
+import { MediaPanel } from '../components/MediaPanel';
 import { StartupOverlay } from '../components/StartupOverlay';
 import { VehicleStage } from '../components/VehicleStage';
 import { useClock } from '../hooks/useClock';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
+import { roadArtwork, showroomArtwork } from '../scene/sceneArtwork';
 import { hudAt } from '../scene/startupTiming';
+import { dashboardDevice } from '../native/dashboardDevice';
 
+const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
+
+async function openMusic() {
+  const device = dashboardDevice;
+  if (!device) return;
+  const shortcut = await device.getShortcut(null).catch(() => null);
+  const opened =
+    shortcut &&
+    (await device.launchShortcut(shortcut.packageName).catch(() => false));
+  if (!opened)
+    ToastAndroid.show('Music app is unavailable', ToastAndroid.SHORT);
+}
 
 function Clock({ compact }: { compact: boolean }) {
   const clock = useClock();
@@ -75,16 +99,25 @@ function Clock({ compact }: { compact: boolean }) {
   );
 }
 
-export function DashboardScreen() {
+export function DashboardScreen({
+  developmentMode = false,
+}: {
+  developmentMode?: boolean;
+}) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors, mode, toggleTheme } = useTheme();
-  const { progress, isPlaying, skip, replay } = useStartupAnimation();
+  const { progress, isPlaying, skip } = useStartupAnimation();
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
-  const onTransitionComplete = useCallback(
-    () => dispatch({ type: 'TRANSITION_COMPLETED' }),
-    [],
-  );
+  const [driveStartedAt, setDriveStartedAt] = useState<number>();
+  const root = useRef<ComponentRef<typeof View>>(null);
+  const [mediaPreview, setMediaPreview] = useState({
+    playing: false,
+    elapsed: 72,
+  });
+  const onTransitionComplete = useCallback(() => {
+    dispatch({ type: 'TRANSITION_COMPLETED' });
+  }, []);
   const available = width - insets.left - insets.right;
   const compact = available < 1050 || height < 540 || available / height < 1.48;
   const margin = compact ? 16 : Math.round(available * 0.038);
@@ -102,22 +135,64 @@ export function DashboardScreen() {
     };
   }
 
-  function changeMotion() {
-    if (scene.phase === 'showroom') dispatch({ type: 'START_DRIVING' });
-    if (scene.phase === 'driving')
-      dispatch({
-        type: scene.motion === 'moving' ? 'STOP_MOTION' : 'RESUME_MOTION',
+  const previewEnabled = __DEV__ && developmentMode;
+  const driving = scene.phase === 'driving';
+  const previewStart =
+    previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
+  const leftWidth = Math.max(panelWidth, 140);
+
+  useEffect(() => {
+    if (!previewEnabled || !mediaPreview.playing) return;
+    const timer = setInterval(() => {
+      if (
+        AppState.currentState === 'background' ||
+        AppState.currentState === 'inactive'
+      )
+        return;
+      setMediaPreview(current => {
+        const elapsed = Math.min(current.elapsed + 1, previewTrackDuration);
+        return { elapsed, playing: elapsed < previewTrackDuration };
       });
-  }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [previewEnabled, mediaPreview.playing]);
+
+  const mediaSession = previewEnabled
+    ? {
+        title: 'Die With A Smile',
+        artist: 'Lady Gaga, Bruno Mars',
+        artworkUri:
+          'https://i.scdn.co/image/ab67616d0000b27382ea2e9e1858aa012c57cd45',
+        playing: mediaPreview.playing,
+        elapsedSeconds: mediaPreview.elapsed,
+        durationSeconds: previewTrackDuration,
+        preview: true,
+        togglePlayback: () =>
+          setMediaPreview(current => ({
+            playing: !current.playing,
+            elapsed:
+              current.elapsed === previewTrackDuration ? 0 : current.elapsed,
+          })),
+      }
+    : undefined;
+  const mediaBackdrop =
+    !isPlaying && scene.phase !== 'transitioning'
+      ? { root, source: driving ? roadArtwork[mode] : showroomArtwork[mode] }
+      : undefined;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.canvasBase }]}>
+    <View
+      ref={root}
+      collapsable={false}
+      style={[styles.root, { backgroundColor: colors.canvasBase }]}
+    >
       <StatusBar hidden />
       <VehicleStage
         scene={scene}
         introProgress={progress}
         revealing={isPlaying}
         onTransitionComplete={onTransitionComplete}
+        previewStart={previewStart}
       />
       <Animated.View
         importantForAccessibility={isPlaying ? 'no-hide-descendants' : 'auto'}
@@ -164,13 +239,7 @@ export function DashboardScreen() {
             style={[styles.brandPosition, activate(hudAt + 100, -12)]}
             pointerEvents="box-none"
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Replay startup intro"
-              disabled={scene.phase !== 'showroom' || isPlaying}
-              onPress={replay}
-              style={({ pressed }) => [styles.brand, pressed && styles.pressed]}
-            >
+            <View style={styles.brand}>
               <HudIcon
                 name="mark"
                 color={colors.accent}
@@ -179,33 +248,62 @@ export function DashboardScreen() {
               <AppText variant="overline" style={styles.wordmark}>
                 TONSU DRIVE
               </AppText>
-            </Pressable>
+            </View>
           </Animated.View>
         )}
         <View style={styles.panels}>
           <Animated.View
-            style={[
-              { width: Math.max(panelWidth, 140) },
-              activate(hudAt + 250, 16),
-            ]}
+            style={[{ width: leftWidth }, activate(hudAt + 250, 16)]}
           >
-            <SceneControls
+            <AdaptivePanel
+              width={leftWidth}
               compact={compact}
-              scene={scene}
-              onPress={changeMotion}
+              ready={!isPlaying}
+              phase={scene.phase}
+              reading={null}
+              previewStart={previewStart}
             />
           </Animated.View>
           {available >= 640 && (
             <Animated.View
-              style={[{ width: panelWidth }, activate(hudAt + 370, 16)]}
+              style={[
+                { width: Math.max(panelWidth, 148) },
+                activate(hudAt + 370, 16),
+              ]}
             >
-              <MediaPanel compact={compact} />
+              <MediaPanel
+                compact={compact}
+                session={mediaSession}
+                backdrop={mediaBackdrop}
+                onOpenMusic={dashboardDevice ? openMusic : undefined}
+              />
             </Animated.View>
           )}
         </View>
         <Animated.View style={activate(hudAt + 560, 24)}>
-          <DockBar compact={compact} />
+          <DockBar compact={compact} ready={!isPlaying} />
         </Animated.View>
+        {previewEnabled && !isPlaying && scene.phase === 'showroom' && (
+          <Pressable
+            testID="start-driving-preview"
+            accessibilityRole="button"
+            accessibilityLabel="Start driving preview"
+            onPress={() => {
+              setDriveStartedAt(Date.now());
+              dispatch({ type: 'START_DRIVING' });
+            }}
+            style={({ pressed }) => [
+              styles.preview,
+              available < 680 && styles.previewNarrow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <GlassPanel style={styles.previewChip}>
+              <HudIcon name="drive" color={colors.accent} size={17} />
+              <AppText variant="caption">Preview Drive</AppText>
+            </GlassPanel>
+          </Pressable>
+        )}
       </Animated.View>
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
       {isPlaying && (
@@ -316,6 +414,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  preview: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  previewNarrow: { left: undefined, bottom: undefined, top: 62, right: 0 },
+  previewChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    minHeight: 34,
+    gap: 6,
   },
   skip: {
     position: 'absolute',

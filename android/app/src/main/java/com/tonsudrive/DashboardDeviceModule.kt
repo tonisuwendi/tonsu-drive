@@ -1,0 +1,169 @@
+package com.tonsudrive
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.provider.Settings
+import android.util.Base64
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import java.io.ByteArrayOutputStream
+
+class DashboardDeviceModule(private val context: ReactApplicationContext) :
+  ReactContextBaseJavaModule(context) {
+
+  override fun getName() = "DashboardDevice"
+
+  @ReactMethod
+  fun getShortcut(packageName: String?, promise: Promise) {
+    val manager = context.packageManager
+    val target = packageName ?: musicPackage(manager)
+    if (target == null || manager.getLaunchIntentForPackage(target) == null) {
+      promise.resolve(null)
+      return
+    }
+    val shortcut = Arguments.createMap()
+    shortcut.putString("packageName", target)
+    try {
+      shortcut.putString("iconUri", iconUri(manager, target))
+    } catch (_: PackageManager.NameNotFoundException) {
+      // The package can disappear between resolution and icon lookup.
+    } catch (_: RuntimeException) {
+      // A resource supplied by an external package may fail to load or draw.
+    }
+    promise.resolve(shortcut)
+  }
+
+  @ReactMethod
+  fun launchShortcut(packageName: String, promise: Promise) {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+    if (intent == null) promise.resolve(false) else launchFirst(promise, intent)
+  }
+
+  @ReactMethod
+  fun openDeviceSettings(section: String, promise: Promise) {
+    when (section) {
+      "wifi" -> {
+        val settings = Intent(Settings.ACTION_WIFI_SETTINGS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          launchFirst(promise, Intent(Settings.Panel.ACTION_WIFI), settings)
+        } else {
+          launchFirst(promise, settings)
+        }
+      }
+      "bluetooth" -> launchFirst(promise, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+      "location" -> launchFirst(promise, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+      else -> promise.resolve(false)
+    }
+  }
+
+  private fun launchFirst(promise: Promise, vararg intents: Intent) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) {
+      promise.resolve(false)
+      return
+    }
+    activity.runOnUiThread {
+      val launched = intents.any { intent ->
+        try {
+          activity.startActivity(intent)
+          true
+        } catch (_: ActivityNotFoundException) {
+          false
+        } catch (_: SecurityException) {
+          false
+        }
+      }
+      promise.resolve(launched)
+    }
+  }
+
+  @ReactMethod
+  fun getDeviceStatus(promise: Promise) {
+    val status = Arguments.createMap()
+    status.putString("wifi", wifiStatus())
+    status.putString("bluetooth", bluetoothStatus())
+    status.putString("location", locationStatus())
+    promise.resolve(status)
+  }
+
+  private fun musicPackage(manager: PackageManager): String? {
+    val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+    val candidates = manager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+      .map { it.activityInfo.packageName }
+      .distinct()
+    val preferred = manager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+      ?.activityInfo?.packageName
+    return preferred?.takeIf { it in candidates } ?: candidates.singleOrNull()
+  }
+
+  private fun iconUri(manager: PackageManager, packageName: String): String? {
+    val icon = manager.getApplicationIcon(packageName)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && manager.isDefaultApplicationIcon(icon)) return null
+    val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+    try {
+      val scale = bitmap.width.toFloat() / maxOf(icon.intrinsicWidth, icon.intrinsicHeight, 1)
+      val width = (icon.intrinsicWidth * scale).toInt().coerceIn(1, bitmap.width)
+      val height = (icon.intrinsicHeight * scale).toInt().coerceIn(1, bitmap.height)
+      val left = (bitmap.width - width) / 2
+      val top = (bitmap.height - height) / 2
+      icon.setBounds(left, top, left + width, top + height)
+      icon.draw(Canvas(bitmap))
+      return ByteArrayOutputStream().use { bytes ->
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) return null
+        "data:image/png;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+      }
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun wifiStatus(): String {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return "Unavailable"
+    val network = manager.activeNetwork ?: return "Not in use"
+    val capabilities = manager.getNetworkCapabilities(network) ?: return "Unavailable"
+    return if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) "In use" else "Not in use"
+  }
+
+  private fun bluetoothStatus(): String {
+    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return "Unavailable"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) return "Permission required"
+    return try {
+      when {
+        !adapter.isEnabled -> "Off"
+        adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED ||
+          adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED ->
+          "Connected"
+        else -> "On"
+      }
+    } catch (_: SecurityException) {
+      "Permission required"
+    }
+  }
+
+  private fun locationStatus(): String {
+    val manager = context.getSystemService(LocationManager::class.java) ?: return "Unavailable"
+    val enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      manager.isLocationEnabled
+    } else {
+      @Suppress("DEPRECATION")
+      manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+        manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    }
+    return if (enabled) "Enabled" else "Off"
+  }
+}

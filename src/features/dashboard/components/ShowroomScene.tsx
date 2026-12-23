@@ -3,10 +3,7 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { revealAt } from '../scene/startupTiming';
 
-const showroom = {
-  dark: require('../assets/scenes/showroom-dark.webp'),
-  light: require('../assets/scenes/showroom-light.webp'),
-};
+import { showroomArtwork } from '../scene/sceneArtwork';
 
 type Props = { progress: Animated.Value; revealing: boolean };
 
@@ -30,7 +27,7 @@ export function ShowroomScene({ progress, revealing }: Props) {
     >
       <Animated.Image
         testID="showroom-image"
-        source={showroom[mode]}
+        source={showroomArtwork[mode]}
         resizeMode="cover"
         fadeDuration={0}
         style={styles.scene}

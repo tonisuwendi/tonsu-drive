@@ -3,6 +3,9 @@ import { Image, StyleSheet } from 'react-native';
 const icons = {
   home: require('../assets/icons/home.png'),
   maps: require('../assets/icons/maps.png'),
+  wifi: require('../assets/icons/wifi.png'),
+  location: require('../assets/icons/location.png'),
+  bluetooth: require('../assets/icons/bluetooth.png'),
   media: require('../assets/icons/media.png'),
   youtube: require('../assets/icons/youtube.png'),
   settings: require('../assets/icons/settings.png'),

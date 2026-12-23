@@ -1,9 +1,14 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { MediaPanel } from '../src/features/dashboard/components/MediaPanel';
+import {
+  Speedometer,
+  type SpeedReading,
+} from '../src/features/dashboard/components/Speedometer';
 import { DashboardScreen } from '../src/features/dashboard/screens/DashboardScreen';
 
-test('the preview remains on the road when paused, resumed or switching themes', async () => {
+test('the simulated preview stays on the road across theme changes and has no motion buttons', async () => {
   jest.useFakeTimers();
   let tree: ReactTestRenderer;
   const control = (accessibilityLabel: string) =>
@@ -19,12 +24,15 @@ test('the preview remains on the road when paused, resumed or switching themes',
           value={{ top: 0, bottom: 24, left: 0, right: 0 }}
         >
           <ThemeProvider>
-            <DashboardScreen />
+            <DashboardScreen developmentMode />
           </ThemeProvider>
         </SafeAreaInsetsContext.Provider>,
       );
     });
     await press('Skip startup animation');
+    expect(JSON.stringify(tree!.toJSON())).toContain('Media preview');
+    await press('Play');
+    expect(control('Pause playback').props.onPress).toBeDefined();
     await act(() => {
       for (const testID of [
         'departure-lake',
@@ -36,26 +44,158 @@ test('the preview remains on the road when paused, resumed or switching themes',
       }
     });
     await press('Start driving preview');
+    expect(JSON.stringify(tree!.toJSON())).toContain('Starting drive');
+    const previewStart = tree!.root.findByType(Speedometer).props.previewStart;
+    expect(previewStart).toEqual(expect.any(Number));
+    expect(tree!.root.findByProps({ testID: 'showroom-image' })).toBeDefined();
     expect(
-      tree!.root.findByProps({ testID: 'toggle-driving-motion' }).props
-        .disabled,
-    ).toBe(true);
+      tree!.root.findAllByProps({ testID: 'start-driving-preview' }),
+    ).toHaveLength(0);
+    expect(
+      tree!.root.findAllByProps({ testID: 'toggle-driving-motion' }),
+    ).toHaveLength(0);
     await act(() => {
       jest.advanceTimersByTime(3000);
     });
     expect(
       tree!.root.findAllByProps({ testID: 'departure-rush' }),
     ).toHaveLength(0);
-    await press('Stop simulated motion');
+    expect(JSON.stringify(tree!.toJSON())).toContain('Simulated speed');
+    expect(tree!.root.findByType(Speedometer).props.previewStart).toBe(
+      previewStart,
+    );
+    expect(
+      tree!.root.findAllByProps({
+        accessibilityLabel: 'Stop simulated motion',
+      }),
+    ).toHaveLength(0);
+    expect(
+      tree!.root.findAllByProps({
+        accessibilityLabel: 'Resume simulated motion',
+      }),
+    ).toHaveLength(0);
     await press('Change theme');
     expect(
       tree!.root.findAllByProps({ testID: 'showroom-image' }),
     ).toHaveLength(0);
     expect(tree!.root.findByProps({ testID: 'vehicle-image' })).toBeDefined();
-    await press('Resume simulated motion');
-    expect(control('Stop simulated motion').props.disabled).toBe(false);
+    expect(JSON.stringify(tree!.toJSON())).toContain('Simulated speed');
   } finally {
     await act(() => tree?.unmount());
     jest.useRealTimers();
+  }
+});
+
+test('the normal showroom has device and media status with no preview control', async () => {
+  jest.useFakeTimers();
+  let tree: ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = create(
+        <SafeAreaInsetsContext.Provider
+          value={{ top: 0, bottom: 24, left: 0, right: 0 }}
+        >
+          <ThemeProvider>
+            <DashboardScreen />
+          </ThemeProvider>
+        </SafeAreaInsetsContext.Provider>,
+      );
+    });
+    await act(() => {
+      tree!.root.findAllByProps({ testID: 'skip-startup' })[0]?.props.onPress();
+    });
+    const rendered = JSON.stringify(tree!.toJSON());
+    expect(rendered).toContain('Device status');
+    expect(rendered).toContain('Nothing playing');
+    expect(rendered).not.toContain('Media preview');
+    expect(
+      tree!.root.findAllByProps({ accessibilityLabel: 'Play' }),
+    ).toHaveLength(0);
+    expect(rendered).not.toContain('Toyota Rush');
+    expect(
+      tree!.root.findAllByProps({ testID: 'start-driving-preview' }),
+    ).toHaveLength(0);
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+  }
+});
+
+test.each<{ reading: SpeedReading; label: string; speed: string }>([
+  { reading: null, label: 'Speed unavailable', speed: '– –' },
+  {
+    reading: { kind: 'verified', kmh: -5, source: 'Test provider' },
+    label: 'Speed unavailable',
+    speed: '– –',
+  },
+  {
+    reading: { kind: 'verified', kmh: 0, source: 'Test provider' },
+    label: 'Test provider',
+    speed: '0',
+  },
+])(
+  'the speedometer shows $label for $reading',
+  async ({ reading, label, speed }) => {
+    let tree: ReactTestRenderer | undefined;
+    try {
+      await act(() => {
+        tree = create(
+          <ThemeProvider>
+            <Speedometer width={220} reading={reading} />
+          </ThemeProvider>,
+        );
+      });
+      const rendered = JSON.stringify(tree!.toJSON());
+      expect(rendered).toContain(`"children":["${speed}"]`);
+      expect(rendered).toContain(`"children":["${label}"]`);
+    } finally {
+      await act(() => tree?.unmount());
+    }
+  },
+);
+
+test('media shows supplied progress and exposes only available playback actions', async () => {
+  let tree: ReactTestRenderer | undefined;
+  const next = jest.fn();
+  try {
+    await act(() => {
+      tree = create(
+        <ThemeProvider>
+          <MediaPanel
+            compact={false}
+            session={{
+              title: 'Track',
+              artist: 'Artist',
+              playing: true,
+              elapsedSeconds: 72,
+              durationSeconds: 180,
+              next,
+            }}
+          />
+        </ThemeProvider>,
+      );
+    });
+    const root = tree!.root;
+    expect(
+      root.findAllByProps({ accessibilityLabel: 'Pause playback' }),
+    ).toHaveLength(0);
+    expect(
+      root.findAllByProps({ accessibilityLabel: 'Previous track' }),
+    ).toHaveLength(0);
+    expect(
+      root.findByProps({ accessibilityLabel: 'Track progress' }).props
+        .accessibilityValue,
+    ).toEqual({
+      min: 0,
+      max: 100,
+      now: 40,
+      text: '1:12 of 3:00',
+    });
+    await act(() =>
+      root.findByProps({ accessibilityLabel: 'Next track' }).props.onPress(),
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => tree?.unmount());
   }
 });

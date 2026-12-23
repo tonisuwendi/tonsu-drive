@@ -3,14 +3,14 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { departureDuration, type Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
+import { NativePreviewRoad } from '../native/dashboardViews';
 import { DepartureScene } from './DepartureScene';
 import { roadCamera, roadEntersAt } from './departureCamera';
 
-const road = {
-  dark: require('../assets/scenes/drive-dark.webp'),
-  light: require('../assets/scenes/drive-light.webp'),
-};
+import { roadArtwork } from './sceneArtwork';
 const duration = 2300;
+const rampMs = 650;
+const handoffPhase = (departureDuration - roadEntersAt - rampMs / 2) / duration;
 
 // Positions follow the road's vanishing point in the 16:9 artwork.
 // Start outside the car silhouette and accelerate towards the camera.
@@ -22,22 +22,25 @@ type Props = {
   driving: boolean;
   departure: Departure;
   moving: boolean;
+  previewStart?: number;
   width: number;
   height: number;
 };
 
 export const EnvironmentLayer = memo(function RoadScene({
   moving,
+  previewStart,
   driving,
   departure,
   width,
   height,
 }: Props) {
   const { mode } = useTheme();
+  const loopOn = moving && !(NativePreviewRoad && previewStart !== undefined);
   const progress = useRef(new Animated.Value(0)).current;
   const pausedAt = useRef(0);
   useEffect(() => {
-    if (!moving) return;
+    if (!loopOn) return;
     const timing = (ms: number) =>
       Animated.timing(progress, {
         toValue: 1,
@@ -65,7 +68,7 @@ export const EnvironmentLayer = memo(function RoadScene({
         pausedAt.current = value;
       });
     };
-  }, [moving, progress]);
+  }, [loopOn, progress]);
 
   const imageHeight = Math.max((width * 9) / 16, height);
   const imageWidth = (imageHeight * 16) / 9;
@@ -82,15 +85,10 @@ export const EnvironmentLayer = memo(function RoadScene({
     const clock = departure.progress;
     // Integrate a linear ramp up to the cruising speed (one loop per
     // 2300 ms). Its final offset stays in place when the loop starts.
-    const rampMs = 650;
-    const rampEnd = roadEntersAt + rampMs;
     const ramp = keyframes(
       clock,
       [...samples.map(t => roadEntersAt + rampMs * t), departureDuration],
-      [
-        ...samples.map(t => (rampMs * t * t) / (2 * duration)),
-        (rampMs / 2 + departureDuration - rampEnd) / duration,
-      ],
+      [...samples.map(t => (rampMs * t * t) / (2 * duration)), handoffPhase],
     );
     return {
       roadOpacity: keyframes(clock, [400, 500], [0, 1]),
@@ -113,7 +111,7 @@ export const EnvironmentLayer = memo(function RoadScene({
         ]}
         onLoad={() => departure.onLoad('road')}
         onError={departure.onError}
-        source={road[mode]}
+        source={roadArtwork[mode]}
         resizeMode="cover"
         fadeDuration={0}
       />
@@ -126,41 +124,49 @@ export const EnvironmentLayer = memo(function RoadScene({
           { opacity: stripeOpacity, transform: cameraTransform },
         ]}
       >
-        {phases.map(offset => {
-          const phase = Animated.modulo(Animated.add(travel, offset), 1);
-          const distance = phase.interpolate({
-            inputRange: samples,
-            outputRange: distances,
-          });
-          const opacity = phase.interpolate({
-            inputRange: [0, 0.12, 0.87, 1],
-            outputRange: [0, 0.48, 0.85, 0],
-          });
-          return [-1, 1].map(side => (
-            <Animated.View
-              key={offset + '-' + side}
-              style={[
-                styles.stripe,
-                {
-                  opacity,
-                  height: length,
-                  top: horizon - length / 2,
-                  transform: [
-                    {
-                      translateX: Animated.multiply(
-                        distance,
-                        side * imageWidth * 1.12,
-                      ),
-                    },
-                    { translateY: Animated.multiply(distance, imageHeight) },
-                    { rotate: side === 1 ? '-63.3deg' : '63.3deg' },
-                    { scale: Animated.multiply(distance, 2.4) },
-                  ],
-                },
-              ]}
-            />
-          ));
-        })}
+        {NativePreviewRoad && previewStart !== undefined ? (
+          <NativePreviewRoad
+            style={StyleSheet.absoluteFill}
+            previewStart={previewStart}
+            importantForAccessibility="no"
+          />
+        ) : (
+          phases.map(offset => {
+            const phase = Animated.modulo(Animated.add(travel, offset), 1);
+            const distance = phase.interpolate({
+              inputRange: samples,
+              outputRange: distances,
+            });
+            const opacity = phase.interpolate({
+              inputRange: [0, 0.12, 0.87, 1],
+              outputRange: [0, 0.48, 0.85, 0],
+            });
+            return [-1, 1].map(side => (
+              <Animated.View
+                key={offset + '-' + side}
+                style={[
+                  styles.stripe,
+                  {
+                    opacity,
+                    height: length,
+                    top: horizon - length / 2,
+                    transform: [
+                      {
+                        translateX: Animated.multiply(
+                          distance,
+                          side * imageWidth * 1.12,
+                        ),
+                      },
+                      { translateY: Animated.multiply(distance, imageHeight) },
+                      { rotate: side === 1 ? '-63.3deg' : '63.3deg' },
+                      { scale: Animated.multiply(distance, 2.4) },
+                    ],
+                  },
+                ]}
+              />
+            ));
+          })
+        )}
       </Animated.View>
     </View>
   );
