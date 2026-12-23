@@ -16,11 +16,13 @@ import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 import { ShowroomScene } from './ShowroomScene';
 import { VehicleLayer } from './VehicleLayer';
 
-type SceneMode = 'showroom' | 'driving';
+type SceneMode = 'showroom' | 'transitioning' | 'driving';
 
 type VehicleStageProps = {
   introProgress: Animated.Value;
 };
+
+const TRANSITION_DURATION = 900;
 
 export function VehicleStage({ introProgress }: VehicleStageProps) {
   const { colors } = useTheme();
@@ -37,17 +39,29 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     height: 0,
   });
 
+  // Transition and driving animations are independent.
+  const transitionProgress = useRef(new Animated.Value(0)).current;
+
   const environmentProgress = useRef(new Animated.Value(0)).current;
 
   const roadProgress = useRef(new Animated.Value(0)).current;
 
+  const transitionRef = useRef<Animated.CompositeAnimation | undefined>(
+    undefined,
+  );
+
+  // Both scenes exist during transition.
+  const showShowroom = mode !== 'driving';
+  const showDriving = mode !== 'showroom';
+
   const isAnimating =
-    mode === 'driving' &&
+    showDriving &&
     motionEnabled &&
     appActive &&
     sceneSize.width > 0 &&
     sceneSize.height > 0;
 
+  // App lifecycle.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextState => {
       setAppActive(nextState === 'active');
@@ -56,14 +70,18 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     return () => subscription.remove();
   }, []);
 
+  // Stop any pending transition if this component unmounts.
+  useEffect(() => {
+    return () => {
+      transitionRef.current?.stop();
+    };
+  }, []);
+
+  // Driving environment animation.
   useEffect(() => {
     if (!isAnimating) {
       environmentProgress.stopAnimation();
       roadProgress.stopAnimation();
-
-      environmentProgress.setValue(0);
-      roadProgress.setValue(0);
-
       return;
     }
 
@@ -97,11 +115,39 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
   }, [isAnimating, environmentProgress, roadProgress]);
 
   function startDrivingPreview() {
-    setMode('driving');
+    if (mode !== 'showroom') {
+      return;
+    }
+
+    // The driving layer is mounted beneath the transition.
+    transitionProgress.setValue(0);
+
     setMotionEnabled(true);
+    setMode('transitioning');
+
+    const animation = Animated.timing(transitionProgress, {
+      toValue: 1,
+      duration: TRANSITION_DURATION,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+
+    transitionRef.current = animation;
+
+    animation.start(({ finished }) => {
+      if (finished) {
+        // Permanently unmount showroom for this session.
+        setMode('driving');
+      }
+    });
   }
 
   function toggleMotion() {
+    if (mode !== 'driving') {
+      return;
+    }
+
     setMotionEnabled(current => !current);
   }
 
@@ -117,6 +163,24 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
     extrapolate: 'clamp',
   });
 
+  const showroomOpacity = transitionProgress.interpolate({
+    inputRange: [0, 0.35, 1],
+    outputRange: [1, 1, 0],
+    extrapolate: 'clamp',
+  });
+
+  const drivingOpacity = transitionProgress.interpolate({
+    inputRange: [0, 0.15, 0.85, 1],
+    outputRange: [0, 0, 1, 1],
+    extrapolate: 'clamp',
+  });
+
+  const drivingTranslateY = transitionProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [24, 0],
+    extrapolate: 'clamp',
+  });
+
   return (
     <View style={[styles.root, { borderColor: colors.border }]}>
       <Animated.View style={[styles.header, { opacity: headerOpacity }]}>
@@ -127,6 +191,8 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
         <AppText variant="caption" style={styles.status}>
           {mode === 'showroom'
             ? 'CINEMATIC PREVIEW'
+            : mode === 'transitioning'
+            ? 'ENTERING DRIVE'
             : motionEnabled
             ? 'MOTION PREVIEW'
             : 'STOPPED IDLE'}
@@ -151,33 +217,53 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
           );
         }}
       >
-        {mode === 'showroom' ? (
-          <ShowroomScene progress={introProgress} />
-        ) : (
-          <View style={styles.drivingScene}>
-            {sceneSize.width > 0 && sceneSize.height > 0 ? (
-              <>
-                <EnvironmentLayer
-                  sceneWidth={sceneSize.width}
-                  sceneHeight={sceneSize.height}
-                  skylineProgress={environmentProgress}
-                  roadProgress={roadProgress}
-                />
+        {showShowroom ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.sceneLayer, { opacity: showroomOpacity }]}
+          >
+            <ShowroomScene progress={introProgress} />
+          </Animated.View>
+        ) : null}
 
-                <VehicleLayer
-                  sceneWidth={sceneSize.width}
-                  sceneHeight={sceneSize.height}
-                />
-              </>
-            ) : null}
+        {showDriving ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.sceneLayer,
+              {
+                opacity: drivingOpacity,
+                transform: [{ translateY: drivingTranslateY }],
+              },
+            ]}
+          >
+            <View style={styles.drivingScene}>
+              {sceneSize.width > 0 && sceneSize.height > 0 ? (
+                <>
+                  <EnvironmentLayer
+                    sceneWidth={sceneSize.width}
+                    sceneHeight={sceneSize.height}
+                    skylineProgress={environmentProgress}
+                    roadProgress={roadProgress}
+                  />
 
-            <View pointerEvents="none" style={styles.drivingCaption}>
-              <AppText variant="label" style={styles.captionText}>
-                {motionEnabled ? 'DRIVING PREVIEW' : 'VEHICLE STOPPED'}
-              </AppText>
+                  <VehicleLayer
+                    sceneWidth={sceneSize.width}
+                    sceneHeight={sceneSize.height}
+                  />
+                </>
+              ) : null}
+
+              {mode === 'driving' ? (
+                <View style={styles.drivingCaption}>
+                  <AppText variant="label" style={styles.captionText}>
+                    {motionEnabled ? 'DRIVING PREVIEW' : 'VEHICLE STOPPED'}
+                  </AppText>
+                </View>
+              ) : null}
             </View>
-          </View>
-        )}
+          </Animated.View>
+        ) : null}
       </View>
 
       <Animated.View style={[styles.footer, { opacity: footerOpacity }]}>
@@ -189,6 +275,8 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
           <AppText variant="caption" style={styles.vehicleMeta}>
             {mode === 'showroom'
               ? '2014 · Cinematic showroom'
+              : mode === 'transitioning'
+              ? 'Switching to driving view'
               : motionEnabled
               ? 'Simulated movement · No GPS'
               : 'Stopped · Driving scene'}
@@ -218,6 +306,12 @@ export function VehicleStage({ introProgress }: VehicleStageProps) {
               Preview Drive
             </AppText>
           </Pressable>
+        ) : mode === 'transitioning' ? (
+          <View style={[styles.actionButton, styles.disabledButton]}>
+            <AppText variant="label" style={styles.disabledText}>
+              Switching...
+            </AppText>
+          </View>
         ) : (
           <Pressable
             testID="toggle-driving-motion"
@@ -286,6 +380,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#08121D',
   },
 
+  sceneLayer: {
+    ...StyleSheet.absoluteFill,
+  },
+
   drivingScene: {
     flex: 1,
     overflow: 'hidden',
@@ -329,5 +427,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+
+  disabledButton: {
+    backgroundColor: '#304158',
+    opacity: 0.8,
+  },
+
+  disabledText: {
+    color: '#C3D2E5',
   },
 });
