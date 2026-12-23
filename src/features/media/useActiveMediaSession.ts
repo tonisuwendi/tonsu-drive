@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import { AppState, NativeEventEmitter } from 'react-native';
+import { activeMedia, type MediaSnapshot } from './activeMedia';
+export function useActiveMediaSession(enabled: boolean) {
+  const [snapshot, setSnapshot] = useState<MediaSnapshot>({
+    status: activeMedia ? 'loading' : 'unavailable',
+  });
+  const [receivedAt, setReceivedAt] = useState(0);
+  const [clock, setClock] = useState(0);
+  const [foreground, setForeground] = useState(
+    AppState.currentState !== 'background' &&
+      AppState.currentState !== 'inactive',
+  );
+  useEffect(() => {
+    if (!activeMedia || !enabled) return;
+    const bridge = activeMedia;
+    let disposed = false;
+    const events = new NativeEventEmitter(bridge).addListener(
+      'ActiveMediaChanged',
+      (event: Object) => {
+        const value = event as MediaSnapshot;
+        if (disposed) return;
+        setSnapshot(value);
+        setReceivedAt(Date.now());
+        setClock(Date.now());
+      },
+    );
+    const update = (active: boolean) => {
+      setForeground(active);
+      if (active) bridge.start();
+      else bridge.stop();
+    };
+    update(
+      AppState.currentState !== 'background' &&
+        AppState.currentState !== 'inactive',
+    );
+    const appState = AppState.addEventListener('change', state =>
+      update(state === 'active'),
+    );
+    return () => {
+      disposed = true;
+      events.remove();
+      appState.remove();
+      bridge.stop();
+    };
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled || !foreground || snapshot.session?.playback !== 'playing')
+      return;
+    const interval = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [enabled, foreground, snapshot.session?.playback]);
+  return { snapshot, elapsedMs: Math.max(0, clock - receivedAt) };
+}

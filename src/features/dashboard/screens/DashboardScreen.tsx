@@ -23,7 +23,7 @@ import { AdaptivePanel } from '../components/AdaptivePanel';
 import { DockBar } from '../components/DockBar';
 import { GlassPanel } from '../components/GlassPanel';
 import { HudIcon } from '../components/HudIcon';
-import { MediaPanel } from '../components/MediaPanel';
+import { ConnectedMediaPanel } from '../../media/ConnectedMediaPanel';
 import { StartupOverlay } from '../components/StartupOverlay';
 import { VehicleStage } from '../components/VehicleStage';
 import { useClock } from '../hooks/useClock';
@@ -271,9 +271,10 @@ export function DashboardScreen({
                 activate(hudAt + 370, 16),
               ]}
             >
-              <MediaPanel
+              <ConnectedMediaPanel
                 compact={compact}
-                session={mediaSession}
+                enabled={!isPlaying}
+                preview={mediaSession}
                 backdrop={mediaBackdrop}
                 onOpenMusic={dashboardDevice ? openMusic : undefined}
               />

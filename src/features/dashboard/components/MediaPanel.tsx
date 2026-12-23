@@ -159,8 +159,14 @@ export function MediaPanel({
   session,
   onOpenMusic,
   backdrop,
+  statusMessage,
+  accessRequired,
+  onEnableMediaAccess,
 }: {
   compact: boolean;
+  statusMessage?: string;
+  accessRequired?: boolean;
+  onEnableMediaAccess?: () => void;
   session?: MediaSession;
   onOpenMusic?: () => void;
   backdrop?: {
@@ -222,77 +228,144 @@ export function MediaPanel({
             />
           </View>
         )}
-        <View style={[styles.cover, compact && styles.compactCover]}>
-          <View style={styles.metadata}>
-            {session?.preview && (
-              <AppText variant="caption" muted style={styles.kickerText}>
-                Media preview
-              </AppText>
-            )}
-            <AppText
-              variant="heading"
-              numberOfLines={2}
-              style={[styles.title, compact && styles.compactTitle]}
-            >
-              {session ? session.title || 'Untitled track' : 'Nothing playing'}
-            </AppText>
-            {!!session?.artist && (
-              <AppText variant="caption" muted numberOfLines={1}>
-                {session.artist}
-              </AppText>
+        {!session && (
+          <View style={[styles.emptyState, compact && styles.emptyCompact]}>
+            <View style={styles.emptyHeader}>
+              <View
+                style={[
+                  styles.emptyIcon,
+                  { backgroundColor: colors.glassHighlight },
+                ]}
+              >
+                <HudIcon name="media" color={colors.accent} size={22} />
+              </View>
+              <View style={styles.emptyCopy}>
+                <AppText
+                  variant="heading"
+                  style={[styles.emptyTitle, compact && styles.compactTitle]}
+                >
+                  {accessRequired ? 'Connect your music' : 'Nothing playing'}
+                </AppText>
+                <AppText
+                  variant="caption"
+                  muted
+                  style={styles.emptyDescription}
+                >
+                  {statusMessage ||
+                    (accessRequired
+                      ? 'Allow access to control playback.'
+                      : 'Choose a music app')}
+                </AppText>
+              </View>
+            </View>
+            {(onEnableMediaAccess || onOpenMusic) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  onEnableMediaAccess ? 'Enable Media Access' : 'Open Music'
+                }
+                onPress={onEnableMediaAccess || onOpenMusic}
+                style={({ pressed }) => [
+                  styles.emptyAction,
+                  {
+                    borderTopColor: colors.glassBorder,
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <AppText
+                  variant="label"
+                  style={[styles.openLabel, { color: colors.accent }]}
+                >
+                  {onEnableMediaAccess ? 'Enable Media Access' : 'Open Music'}
+                </AppText>
+                <HudIcon name="arrow" color={colors.textMuted} size={14} />
+              </Pressable>
             )}
           </View>
-          <View
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-            style={[
-              styles.artworkFrame,
-              compact && styles.artworkFrameCompact,
-              { borderColor: colors.glassBorder },
-            ]}
-          >
+        )}
+        {session && (
+          <View style={[styles.cover, compact && styles.compactCover]}>
+            <View style={styles.metadata}>
+              {session?.preview && (
+                <AppText variant="caption" muted style={styles.kickerText}>
+                  Media preview
+                </AppText>
+              )}
+              <AppText
+                variant="heading"
+                numberOfLines={2}
+                style={[styles.title, compact && styles.compactTitle]}
+              >
+                {session
+                  ? session.title || 'Untitled track'
+                  : accessRequired
+                  ? 'Media access required'
+                  : 'Nothing playing'}
+              </AppText>
+              {!!statusMessage && (
+                <AppText variant="caption" muted>
+                  {statusMessage}
+                </AppText>
+              )}
+              {!!session?.artist && (
+                <AppText variant="caption" muted numberOfLines={1}>
+                  {session.artist}
+                </AppText>
+              )}
+            </View>
             <View
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
               style={[
-                styles.record,
-                dark ? styles.recordDark : styles.recordLight,
-                { borderColor: colors.glassBorderActive },
+                styles.artworkFrame,
+                compact && styles.artworkFrameCompact,
+                { borderColor: colors.glassBorder },
               ]}
             >
               <View
                 style={[
-                  styles.groove,
+                  styles.record,
+                  dark ? styles.recordDark : styles.recordLight,
                   { borderColor: colors.glassBorderActive },
                 ]}
               >
                 <View
                   style={[
-                    styles.recordLabel,
-                    { backgroundColor: colors.glassHighlight },
+                    styles.groove,
+                    { borderColor: colors.glassBorderActive },
                   ]}
                 >
-                  <HudIcon
-                    name="media"
-                    color={colors.accent}
-                    size={compact ? 16 : 23}
-                  />
+                  <View
+                    style={[
+                      styles.recordLabel,
+                      { backgroundColor: colors.glassHighlight },
+                    ]}
+                  >
+                    <HudIcon
+                      name="media"
+                      color={colors.accent}
+                      size={compact ? 16 : 23}
+                    />
+                  </View>
                 </View>
               </View>
+              {session?.artworkUri && (
+                <Image
+                  accessible={false}
+                  source={{ uri: session.artworkUri }}
+                  resizeMethod="resize"
+                  resizeMode="cover"
+                  fadeDuration={0}
+                  style={styles.artwork}
+                />
+              )}
             </View>
-            {session?.artworkUri && (
-              <Image
-                accessible={false}
-                source={{ uri: session.artworkUri }}
-                resizeMode="cover"
-                fadeDuration={0}
-                style={styles.artwork}
-              />
-            )}
           </View>
-        </View>
+        )}
         {(showTransport ||
           (session?.elapsedSeconds !== undefined &&
-            session.durationSeconds !== undefined) ||
-          (!session && onOpenMusic)) && (
+            session.durationSeconds !== undefined)) && (
           <View style={[styles.deck, compact && styles.compactDeck]}>
             {session && (
               <TrackProgress
@@ -337,28 +410,6 @@ export function MediaPanel({
                 />
               </View>
             )}
-            {!session && onOpenMusic && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onOpenMusic}
-                style={({ pressed }) => [
-                  styles.openMusic,
-                  {
-                    borderColor: colors.glassBorder,
-                    backgroundColor: colors.glassHighlight,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppText
-                  variant="label"
-                  style={[styles.openLabel, { color: colors.accent }]}
-                >
-                  Open Music
-                </AppText>
-                <HudIcon name="arrow" color={colors.accent} size={15} />
-              </Pressable>
-            )}
           </View>
         )}
       </GlassPanel>
@@ -367,6 +418,39 @@ export function MediaPanel({
 }
 
 const styles = StyleSheet.create({
+  emptyState: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 4,
+    gap: 14,
+  },
+  emptyCompact: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 2,
+    gap: 10,
+  },
+  emptyHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  emptyIcon: {
+    width: 42,
+    height: 42,
+    flexShrink: 0,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyCopy: { flex: 1, gap: 3 },
+  emptyTitle: { fontSize: 17, lineHeight: 22, letterSpacing: -0.3 },
+  emptyDescription: { fontSize: 12, lineHeight: 18 },
+  emptyAction: {
+    minHeight: 48,
+    paddingHorizontal: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   panel: { borderRadius: 23, overflow: 'hidden' },
   panelDark: {
     backgroundColor: 'rgba(11,19,32,0.78)',
