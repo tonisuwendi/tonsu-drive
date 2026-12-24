@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -24,7 +25,49 @@ import java.io.ByteArrayOutputStream
 class DashboardDeviceModule(private val context: ReactApplicationContext) :
   ReactContextBaseJavaModule(context) {
 
+  private val preferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
   override fun getName() = "DashboardDevice"
+
+  @ReactMethod
+  fun readLauncherPreferences(promise: Promise) {
+    promise.resolve(preferences.all["preferences.v1"] as? String)
+  }
+
+  @ReactMethod
+  fun writeLauncherPreferences(value: String, promise: Promise) {
+    // Native module calls are serialized. Commit before confirming the save to JS.
+    if (preferences.edit().putString("preferences.v1", value).commit()) promise.resolve(null)
+    else promise.reject("SAVE_FAILED", "Unable to save launcher preferences")
+  }
+
+  @ReactMethod
+  fun getLauncherStatus(promise: Promise) {
+    val status = Arguments.createMap()
+    status.putString("version", BuildConfig.VERSION_NAME)
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val manager = context.packageManager
+    val resolved = manager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+    val defaultHome = when {
+      resolved?.activityInfo?.packageName == context.packageName -> "selected"
+      resolved == null -> "unknown"
+      manager.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY).any {
+        it.activityInfo.packageName == resolved.activityInfo.packageName &&
+          it.activityInfo.name == resolved.activityInfo.name
+      } -> "other"
+      else -> "unknown"
+    }
+    status.putString("defaultHome", defaultHome)
+    val location = when {
+      context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED -> "precise"
+      context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED -> "approximate"
+      else -> "denied"
+    }
+    status.putString("location", location)
+    promise.resolve(status)
+  }
 
   @ReactMethod
   fun getShortcut(packageName: String?, promise: Promise) {
@@ -65,6 +108,13 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
       }
       "bluetooth" -> launchFirst(promise, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
       "location" -> launchFirst(promise, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+      "home" -> launchFirst(
+        promise,
+        Intent(Settings.ACTION_HOME_SETTINGS),
+        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+      )
+      "android" -> launchFirst(promise, Intent(Settings.ACTION_SETTINGS))
       else -> promise.resolve(false)
     }
   }

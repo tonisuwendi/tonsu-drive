@@ -4,7 +4,7 @@
 
 - `src/features/dashboard/components/DockBar.tsx`: delegates user pins to DockStrip; retains six visible pins and permanent shortcuts.
 - `src/features/dock/DockStrip.tsx` (new): PanResponder interaction, scrolling, drag preview, springs and edit menu.
-- `src/features/dock/DockScreens.tsx`: themed drawer, local search, custom context/message/reset overlays, minimal Settings placeholder.
+- `src/features/dock/DockScreens.tsx`: themed drawer, local search, custom context/message/reset overlays.
 - `__tests__/DockInteraction.test.tsx` (new): tap versus drag, drop order, cancellation, search and context removal.
 
 The existing application discovery, icons, default selection, native launch validation, video restriction and versioned SharedPreferences architecture remain in use.
@@ -19,7 +19,7 @@ A held icon floats above the dock from the start of dragging, so it remains visi
 
 ## Drawer
 
-A themed full-screen drawer has a branded title, installed count, search and Close. A responsive grid presents authentic 52-point app icons, two-line labels, pressed feedback and pinned indicators. Search filters names locally and case-insensitively without opening the keyboard until focused. Empty/error/loading states are included. Long-press opens a themed Add/Remove context menu. Launch failures and reset confirmation use custom overlays instead of Android Alert. Restore defaults is a footer action in All Apps. Settings is a clean placeholder.
+A themed full-screen drawer has a branded title, installed count, search and Close. A responsive grid presents authentic 52-point app icons, two-line labels, pressed feedback and pinned indicators. Search filters names locally and case-insensitively without opening the keyboard until focused. Empty/error/loading states are included. Long-press opens a themed Add/Remove context menu. Launch failures and reset confirmation use custom overlays instead of Android Alert. Restore defaults is a footer action in All Apps. The dock’s Settings shortcut opens [launcher settings](settings.md).
 
 ## Validation and limits
 

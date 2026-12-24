@@ -9,6 +9,7 @@ export function useAutomaticScene(
   sample: MotionSample | null,
   scene: SceneState,
   dispatch: Dispatch<SceneAction>,
+  stationaryTimeoutMs?: number,
 ) {
   const policy = useRef(new MotionPolicy()).current;
   const evidence = useRef<ReturnType<MotionPolicy['update']> | null>(null);
@@ -23,8 +24,16 @@ export function useAutomaticScene(
     };
   }, [policy]);
   useEffect(() => {
-    evidence.current = policy.update(enabled ? sample : null, monotonicNow());
-  }, [enabled, sample, policy]);
+    policy.reset();
+    evidence.current = null;
+  }, [enabled, policy, stationaryTimeoutMs]);
+  useEffect(() => {
+    evidence.current = policy.update(
+      enabled ? sample : null,
+      monotonicNow(),
+      stationaryTimeoutMs,
+    );
+  }, [enabled, sample, policy, stationaryTimeoutMs]);
   useEffect(() => {
     const result = evidence.current;
     if (!enabled || !sample || sample.validUntil <= monotonicNow() || !result)
@@ -40,5 +49,5 @@ export function useAutomaticScene(
         dispatch({ type: 'RESUME_MOTION' });
       }
     }
-  }, [enabled, sample, scene, dispatch]);
+  }, [enabled, sample, scene, dispatch, stationaryTimeoutMs]);
 }

@@ -23,6 +23,7 @@ type Bridge = {
   start(): void;
   stop(): void;
   refreshSessions(): void;
+  hasNotificationAccess(): Promise<boolean>;
   openAccessSettings(): Promise<boolean>;
   transport(id: string, action: TransportAction): Promise<boolean>;
   addListener(name: string): void;

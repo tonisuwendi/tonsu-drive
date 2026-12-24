@@ -31,7 +31,9 @@ import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
-import { roadArtwork, showroomArtwork } from '../scene/sceneArtwork';
+import { SettingsScreen } from '../../settings/SettingsScreen';
+import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
+import { useVehicle } from '../../settings/useVehicle';
 import { hudAt } from '../scene/startupTiming';
 import { dashboardDevice } from '../native/dashboardDevice';
 
@@ -54,14 +56,26 @@ function Clock({ compact }: { compact: boolean }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.clock, compact && styles.smallClock]}>
-      <AppText
-        variant="display"
-        style={[styles.time, compact && styles.smallTime]}
-        numberOfLines={1}
-        allowFontScaling={false}
-      >
-        {clock.time}
-      </AppText>
+      <View style={styles.timeRow}>
+        <AppText
+          variant="display"
+          style={[
+            styles.time,
+            compact && styles.smallTime,
+            clock.period && styles.timeWithPeriod,
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          allowFontScaling={false}
+        >
+          {clock.time}
+        </AppText>
+        {clock.period && (
+          <AppText style={styles.period} variant="label">
+            {clock.period}
+          </AppText>
+        )}
+      </View>
       {!compact && (
         <View style={styles.scale} accessible={false}>
           {ticks.map(i => (
@@ -109,9 +123,22 @@ export function DashboardScreen({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors, mode, toggleTheme } = useTheme();
-  const { progress, isPlaying, skip } = useStartupAnimation();
+  const { preferences } = useLauncherPreferences();
+  const vehicle = useVehicle();
+  const { progress, isPlaying, skip, replay } = useStartupAnimation(
+    preferences.startupAnimation,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
   const [driveStartedAt, setDriveStartedAt] = useState<number>();
+  const replayIntro = useCallback(() => {
+    closeSettings();
+    setDriveStartedAt(undefined);
+    dispatch({ type: 'RESET_SCENE' });
+    replay();
+  }, [closeSettings, replay]);
   const root = useRef<ComponentRef<typeof View>>(null);
   const [mediaPreview, setMediaPreview] = useState({
     playing: false,
@@ -140,7 +167,22 @@ export function DashboardScreen({
   const previewEnabled = __DEV__ && developmentMode;
   const previewActive = previewEnabled && driveStartedAt !== undefined;
   const gps = useGpsSpeed(!isPlaying && !previewActive);
-  useAutomaticScene(!isPlaying && !previewActive, gps.sample, scene, dispatch);
+  useAutomaticScene(
+    preferences.automaticDriving && !isPlaying && !previewActive,
+    gps.sample,
+    scene,
+    dispatch,
+    preferences.showroomDelaySeconds * 1000,
+  );
+  useEffect(() => {
+    if (
+      !preferences.automaticDriving &&
+      !previewActive &&
+      (scene.phase === 'driving' || scene.phase === 'transitioning')
+    ) {
+      dispatch({ type: 'DISABLE_AUTOMATIC_DRIVING' });
+    }
+  }, [preferences.automaticDriving, previewActive, scene.phase]);
   const driving = scene.phase === 'driving' || scene.phase === 'returning';
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
@@ -182,7 +224,10 @@ export function DashboardScreen({
     : undefined;
   const mediaBackdrop =
     !isPlaying && scene.phase !== 'transitioning' && scene.phase !== 'returning'
-      ? { root, source: driving ? roadArtwork[mode] : showroomArtwork[mode] }
+      ? {
+          root,
+          source: driving ? vehicle.driving[mode] : vehicle.showroom[mode],
+        }
       : undefined;
 
   return (
@@ -287,7 +332,11 @@ export function DashboardScreen({
           )}
         </View>
         <Animated.View style={activate(hudAt + 560, 24)}>
-          <DockBar compact={compact} ready={!isPlaying} />
+          <DockBar
+            compact={compact}
+            ready={!isPlaying}
+            onOpenSettings={openSettings}
+          />
         </Animated.View>
         {previewEnabled && !isPlaying && scene.phase === 'showroom' && (
           <Pressable
@@ -311,6 +360,9 @@ export function DashboardScreen({
           </Pressable>
         )}
       </Animated.View>
+      {settingsOpen && (
+        <SettingsScreen onClose={closeSettings} onReplay={replayIntro} />
+      )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
       {isPlaying && (
         <Pressable
@@ -389,6 +441,9 @@ const styles = StyleSheet.create({
     marginLeft: -4,
     fontVariant: ['tabular-nums'],
   },
+  timeRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  timeWithPeriod: { flexShrink: 1 },
+  period: { flexShrink: 0 },
   smallTime: { fontSize: 54, lineHeight: 62, letterSpacing: -1.4 },
   scale: {
     flexDirection: 'row',

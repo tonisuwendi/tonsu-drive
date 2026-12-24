@@ -1,5 +1,6 @@
 import { Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { useVehicle } from '../../settings/useVehicle';
 import type { Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
 import {
@@ -14,12 +15,10 @@ const art = {
   dark: {
     lake: require('../assets/departure/lake-dark.webp'),
     asphalt: require('../assets/departure/asphalt-dark.webp'),
-    rush: require('../assets/departure/leave-dark.webp'),
   },
   light: {
     lake: require('../assets/departure/lake-light.webp'),
     asphalt: require('../assets/departure/asphalt-light.webp'),
-    rush: require('../assets/departure/leave-light.webp'),
   },
 };
 
@@ -32,6 +31,7 @@ const rows = 7;
 type Props = { departure: Departure; unit: number };
 export function DepartureScene({ departure, unit }: Props) {
   const { mode } = useTheme();
+  const vehicle = useVehicle();
   const { progress, onLoad, onError } = departure;
   const source = art[mode];
   const position = keyframes(
@@ -162,7 +162,7 @@ export function DepartureScene({ departure, unit }: Props) {
           >
             <Animated.Image
               testID="departure-rush"
-              source={source.rush}
+              source={vehicle.departure[mode]}
               resizeMethod="none"
               resizeMode="stretch"
               fadeDuration={0}

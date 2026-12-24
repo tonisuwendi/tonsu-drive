@@ -14,6 +14,8 @@ export type SceneState =
 export type SceneAction =
   | { type: 'RETURN_TO_SHOWROOM' }
   | { type: 'START_DRIVING' }
+  | { type: 'DISABLE_AUTOMATIC_DRIVING' }
+  | { type: 'RESET_SCENE' }
   | { type: 'TRANSITION_COMPLETED' }
   | { type: 'STOP_MOTION' }
   | { type: 'RESUME_MOTION' };
@@ -27,6 +29,13 @@ export function sceneReducer(
   action: SceneAction,
 ): SceneState {
   switch (action.type) {
+    case 'RESET_SCENE':
+      return initialSceneState;
+
+    case 'DISABLE_AUTOMATIC_DRIVING':
+      if (state.phase === 'transitioning') return initialSceneState;
+      return state.phase === 'driving' ? { phase: 'returning' } : state;
+
     case 'START_DRIVING':
       if (state.phase !== 'showroom') {
         return state;

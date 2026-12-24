@@ -2,6 +2,7 @@ import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { atlasOffset, cameraAt, tile, turn } from './rushTurn';
 import { HudIcon } from './HudIcon';
+import { useVehicle } from '../../settings/useVehicle';
 import { approachAt, centerAt, exitAt, revealAt } from '../scene/startupTiming';
 
 type Timeline = { progress: Animated.Value };
@@ -113,6 +114,7 @@ function Headlight({ progress, right }: Timeline & { right: boolean }) {
 
 function ApproachingRush({ progress }: Timeline) {
   const { width, height } = useWindowDimensions();
+  const vehicle = useVehicle();
   const atlas = atlasOffset(progress);
   const path = Array.from({ length: (exitAt - approachAt) / 20 + 1 }, (_, i) =>
     cameraAt(approachAt + 20 * i, width, height),
@@ -158,7 +160,7 @@ function ApproachingRush({ progress }: Timeline) {
         ]}
       >
         <Animated.Image
-          source={require('../assets/startup/rush-turn.webp')}
+          source={vehicle.startup.turn}
           fadeDuration={0}
           resizeMode="stretch"
           resizeMethod="none"

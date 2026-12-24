@@ -13,6 +13,7 @@ import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { GlassPanel } from '../dashboard/components/GlassPanel';
 import { HudIcon } from '../dashboard/components/HudIcon';
+import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { AppIcon } from './AppIcon';
 import { launchApp } from './applications';
 import { addApp, removeApp, type InstalledApp } from './model';
@@ -57,7 +58,7 @@ export function DockScreens({
   close,
   dock,
 }: {
-  screen: 'apps' | 'settings' | null;
+  screen: 'apps' | null;
   close: () => void;
   dock: DockController;
 }) {
@@ -123,13 +124,9 @@ export function DockScreens({
               <AppText variant="overline" style={{ color: colors.accent }}>
                 TONSU DRIVE
               </AppText>
-              <AppText variant="heading">
-                {screen === 'apps' ? 'All Apps' : 'Settings'}
-              </AppText>
+              <AppText variant="heading">All Apps</AppText>
               <AppText muted>
-                {screen === 'apps'
-                  ? `${dock.apps.length} applications · Hold an icon for dock options`
-                  : 'Make the drive yours'}
+                {`${dock.apps.length} applications · Hold an icon for dock options`}
               </AppText>
             </View>
             {screen === 'apps' && (
@@ -152,6 +149,7 @@ export function DockScreens({
                 )}
               </GlassPanel>
             )}
+            {screen === 'apps' && <HeaderClock />}
             <Action label="Close" onPress={dismiss} />
           </View>
           {dock.error && (
@@ -164,7 +162,7 @@ export function DockScreens({
               />
             </GlassPanel>
           )}
-          {screen === 'apps' ? (
+          {screen === 'apps' && (
             <FlatList
               key={columns}
               numColumns={columns}
@@ -261,14 +259,6 @@ export function DockScreens({
                 );
               }}
             />
-          ) : (
-            <View style={styles.empty}>
-              <HudIcon name="settings" size={48} color={colors.accent} />
-              <AppText variant="heading">Your launcher, your drive</AppText>
-              <AppText muted>
-                More launcher preferences are coming soon.
-              </AppText>
-            </View>
           )}
         </View>
         {contextual && (

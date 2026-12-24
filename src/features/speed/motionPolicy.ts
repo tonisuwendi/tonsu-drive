@@ -26,7 +26,11 @@ export class MotionPolicy {
     this.stationarySince = null;
   }
 
-  update(sample: MotionSample | null, now: number) {
+  update(
+    sample: MotionSample | null,
+    now: number,
+    stationaryTimeoutMs = STATIONARY_TIMEOUT_MS,
+  ) {
     if (
       !sample ||
       classifyMotion(sample.kmh) === 'unknown' ||
@@ -61,8 +65,7 @@ export class MotionPolicy {
     return {
       motion,
       confirmed: false,
-      timedOut:
-        sample.receivedAt - this.stationarySince >= STATIONARY_TIMEOUT_MS,
+      timedOut: sample.receivedAt - this.stationarySince >= stationaryTimeoutMs,
     };
   }
 }

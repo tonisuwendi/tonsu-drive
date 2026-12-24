@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
+import type { LauncherPreferences } from '../../settings/preferences';
 
 type ClockSnapshot = {
   time: string;
+  period?: string;
   dayProgress: number;
   date: string;
 };
@@ -30,38 +34,49 @@ const MONTHS = [
   'December',
 ] as const;
 
-function formatNow(now: Date): ClockSnapshot {
-  const hours = String(now.getHours()).padStart(2, '0');
+export function formatClock(
+  now: Date,
+  format: LauncherPreferences['clockFormat'],
+): ClockSnapshot {
+  const hour = now.getHours();
+  const twelveHour = format === '12-hour';
+  const hours = twelveHour
+    ? String(hour % 12 || 12)
+    : String(hour).padStart(2, '0');
   const minutes = String(now.getMinutes()).padStart(2, '0');
-  const day = DAYS[now.getDay()];
-  const month = MONTHS[now.getMonth()];
 
   return {
     time: `${hours}:${minutes}`,
-    dayProgress: (now.getHours() * 60 + now.getMinutes()) / 1440,
-    date: `${day}, ${now.getDate()} ${month}`,
+    period: twelveHour ? (hour < 12 ? 'AM' : 'PM') : undefined,
+    dayProgress: (hour * 60 + now.getMinutes()) / 1440,
+    date: `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`,
   };
 }
 
 export function useClock(): ClockSnapshot {
-  const [clock, setClock] = useState<ClockSnapshot>(() =>
-    formatNow(new Date()),
-  );
-
+  const {
+    preferences: { clockFormat },
+  } = useLauncherPreferences();
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const interval = setInterval(() => {
-      const next = formatNow(new Date());
-      setClock(current =>
-        current.time === next.time && current.date === next.date
+    const refresh = () => {
+      const next = new Date();
+      setNow(current =>
+        Math.floor(current.getTime() / 60_000) ===
+        Math.floor(next.getTime() / 60_000)
           ? current
           : next,
       );
-    }, 15_000);
-
+    };
+    const lifecycle = AppState.addEventListener('change', state => {
+      if (state === 'active') setNow(new Date());
+    });
+    const interval = setInterval(refresh, 15_000);
     return () => {
+      lifecycle.remove();
       clearInterval(interval);
     };
   }, []);
 
-  return clock;
+  return formatClock(now, clockFormat);
 }

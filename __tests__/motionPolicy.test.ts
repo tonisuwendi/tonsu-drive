@@ -50,3 +50,12 @@ test('freshness deadlines cannot establish stationarity without new fixes', () =
   policy.update(sample, 0);
   expect(policy.update(sample, 60000).timedOut).toBe(false);
 });
+
+test.each([30, 180, 300])('waits for the selected %s-second delay', seconds => {
+  const policy = new MotionPolicy();
+  const delay = seconds * 1000;
+  for (let now = 0; now < delay; now += 1000) {
+    expect(policy.update(fix(0, now), now, delay).timedOut).toBe(false);
+  }
+  expect(policy.update(fix(0, delay), delay, delay).timedOut).toBe(true);
+});

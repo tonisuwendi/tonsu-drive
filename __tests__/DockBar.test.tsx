@@ -6,6 +6,7 @@ import { useDock } from '../src/features/dock/useDock';
 jest.mock('../src/features/dock/useDock');
 test('empty dock keeps working permanent shortcuts and has no Home button', async () => {
   const refresh = jest.fn();
+  const onOpenSettings = jest.fn();
   jest.mocked(useDock).mockReturnValue({
     apps: [],
     pins: [],
@@ -21,7 +22,7 @@ test('empty dock keeps working permanent shortcuts and has no Home button', asyn
     await act(async () => {
       tree = create(
         <ThemeProvider>
-          <DockBar compact={false} ready />
+          <DockBar compact={false} ready onOpenSettings={onOpenSettings} />
         </ThemeProvider>,
       );
     });
@@ -42,8 +43,9 @@ test('empty dock keeps working permanent shortcuts and has no Home button', asyn
         .findByProps({ accessibilityLabel: 'Tonsu Drive Settings' })
         .props.onPress();
     });
-    expect(tree!.root.findByType(DockScreens).props.screen).toBe('settings');
-    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(tree!.root.findByType(DockScreens).props.screen).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => tree?.unmount());
   }

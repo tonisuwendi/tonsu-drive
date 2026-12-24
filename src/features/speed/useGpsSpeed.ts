@@ -10,6 +10,7 @@ import type { SpeedReading } from '../dashboard/components/Speedometer';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { gpsSpeed, type GpsEvent, type GpsStatus } from './gpsSpeed';
 import type { MotionSample } from './motionPolicy';
+import { requestPreciseLocation } from './locationPermission';
 
 type State = {
   status: GpsStatus;
@@ -104,15 +105,8 @@ export function useGpsSpeed(enabled: boolean) {
         if (blocked) {
           await Linking.openSettings();
         } else {
-          // Android 12+ requires coarse and fine to be requested together.
-          const result = await PermissionsAndroid.requestMultiple([
-            PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-            PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-          ]);
-          setBlocked(
-            result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
-              PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
-          );
+          const result = await requestPreciseLocation();
+          setBlocked(result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
         }
       } else if (state.status === 'disabled') {
         await dashboardDevice?.openDeviceSettings('location');

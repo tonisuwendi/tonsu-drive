@@ -11,9 +11,20 @@ export type AppShortcut = {
   iconUri?: string;
 };
 
+export type LauncherStatus = {
+  location: 'precise' | 'approximate' | 'denied';
+  defaultHome: 'selected' | 'other' | 'unknown';
+  version: string;
+};
+
 type DashboardDevice = {
+  readLauncherPreferences(): Promise<string | null>;
+  writeLauncherPreferences(value: string): Promise<void>;
+  getLauncherStatus(): Promise<LauncherStatus>;
   getDeviceStatus(): Promise<DeviceStatus>;
-  openDeviceSettings(section: keyof DeviceStatus): Promise<boolean>;
+  openDeviceSettings(
+    section: keyof DeviceStatus | 'android' | 'home',
+  ): Promise<boolean>;
   getShortcut(packageName: string | null): Promise<AppShortcut | null>;
   launchShortcut(packageName: string): Promise<boolean>;
 };

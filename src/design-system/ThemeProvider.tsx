@@ -2,11 +2,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type PropsWithChildren,
 } from 'react';
+import { AppState } from 'react-native';
 
+import {
+  LauncherPreferencesProvider,
+  useLauncherPreferences,
+} from '../features/settings/LauncherPreferencesProvider';
+import { resolveTheme } from '../features/settings/preferences';
 import { themes, type ThemeColors, type ThemeMode } from './themes';
 
 type ThemeContextValue = {
@@ -18,13 +25,40 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: PropsWithChildren) {
-  const [mode, setMode] = useState<ThemeMode>('dark');
+  return (
+    <LauncherPreferencesProvider>
+      <LauncherTheme>{children}</LauncherTheme>
+    </LauncherPreferencesProvider>
+  );
+}
 
+function LauncherTheme({ children }: PropsWithChildren) {
+  const {
+    preferences: { theme },
+    setPreference,
+  } = useLauncherPreferences();
+  const [, setAutoMode] = useState(() => resolveTheme('auto', new Date()));
+  useEffect(() => {
+    if (theme !== 'auto') return;
+    const refresh = () => setAutoMode(resolveTheme('auto', new Date()));
+    refresh();
+    const timer = setInterval(refresh, 15_000);
+    const lifecycle = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      clearInterval(timer);
+      lifecycle.remove();
+    };
+  }, [theme]);
+
+  // Resolve a newly selected Auto mode immediately, even after a long manual session.
+  const mode = resolveTheme(theme, new Date());
   const toggleTheme = useCallback(() => {
-    setMode(current => (current === 'dark' ? 'light' : 'dark'));
-  }, []);
+    setPreference('theme', mode === 'dark' ? 'light' : 'dark');
+  }, [mode, setPreference]);
 
-  const value = useMemo<ThemeContextValue>(
+  const value = useMemo(
     () => ({
       mode,
       colors: themes[mode],

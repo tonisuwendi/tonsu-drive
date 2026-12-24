@@ -42,6 +42,7 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
   @ReactMethod fun start() { handler.post { observing = true; MediaAccessService.changes.add(serviceChange); refresh() } }
   @ReactMethod fun stop() { handler.post { observing = false; detach(); MediaAccessService.changes.remove(serviceChange); revision++ } }
   @ReactMethod fun refreshSessions() { handler.post { if (observing) refresh() } }
+  @ReactMethod fun hasNotificationAccess(promise: Promise) { promise.resolve(authorized()) }
   @ReactMethod fun openAccessSettings(promise: Promise) {
     handler.post {
       try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); promise.resolve(true) }

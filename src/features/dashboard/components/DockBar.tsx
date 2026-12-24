@@ -11,13 +11,15 @@ import { HudIcon } from './HudIcon';
 export function DockBar({
   compact,
   ready,
+  onOpenSettings,
 }: {
   compact: boolean;
   ready: boolean;
+  onOpenSettings: () => void;
 }) {
   const { colors } = useTheme();
   const dock = useDock(ready);
-  const [screen, setScreen] = useState<'apps' | 'settings' | null>(null);
+  const [screen, setScreen] = useState<'apps' | null>(null);
   const apps = availablePins(dock.pins, dock.apps);
   const itemStyle = [styles.item, compact && styles.smallItem];
   return (
@@ -53,10 +55,14 @@ export function DockBar({
               accessibilityLabel={
                 item.id === 'apps' ? 'All Apps' : 'Tonsu Drive Settings'
               }
-              onPress={() => {
-                dock.refresh();
-                setScreen(item.id);
-              }}
+              onPress={
+                item.id === 'settings'
+                  ? onOpenSettings
+                  : () => {
+                      dock.refresh();
+                      setScreen('apps');
+                    }
+              }
               style={({ pressed }) => [...itemStyle, pressed && styles.pressed]}
             >
               <HudIcon

@@ -5,6 +5,7 @@ export function useForegroundRefresh<T>(
   load: () => Promise<T> | undefined,
   enabled: boolean,
   intervalMs?: number,
+  refreshKey?: number,
 ) {
   const [value, setValue] = useState<T>();
   useEffect(() => {
@@ -44,6 +45,6 @@ export function useForegroundRefresh<T>(
       clearInterval(timer);
       subscription.remove();
     };
-  }, [enabled, intervalMs, load]);
+  }, [enabled, intervalMs, load, refreshKey]);
   return value;
 }

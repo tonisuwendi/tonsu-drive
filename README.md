@@ -31,7 +31,7 @@ Our principles:
 - [ ] Application dock and shortcuts
 - [ ] Music and media controls
 - [ ] Garage and vehicle skins
-- [ ] Local settings and preferences
+- [x] Local settings and preferences ([Settings guide](docs/settings.md))
 - [ ] Lightweight startup animations
 - [ ] Support for compatible Android head units
 

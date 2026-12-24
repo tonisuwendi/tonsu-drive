@@ -1,13 +1,13 @@
 import { memo, useMemo, useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { useVehicle } from '../../settings/useVehicle';
 import { departureDuration, type Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { NativePreviewRoad } from '../native/dashboardViews';
 import { DepartureScene } from './DepartureScene';
 import { roadCamera, roadEntersAt } from './departureCamera';
 
-import { roadArtwork } from './sceneArtwork';
 const duration = 2300;
 const rampMs = 650;
 const handoffPhase = (departureDuration - roadEntersAt - rampMs / 2) / duration;
@@ -36,6 +36,7 @@ export const EnvironmentLayer = memo(function RoadScene({
   height,
 }: Props) {
   const { mode } = useTheme();
+  const vehicle = useVehicle();
   const loopOn = moving && !(NativePreviewRoad && previewStart !== undefined);
   const progress = useRef(new Animated.Value(0)).current;
   const pausedAt = useRef(0);
@@ -111,7 +112,7 @@ export const EnvironmentLayer = memo(function RoadScene({
         ]}
         onLoad={() => departure.onLoad('road')}
         onError={departure.onError}
-        source={roadArtwork[mode]}
+        source={vehicle.driving[mode]}
         resizeMode="cover"
         fadeDuration={0}
       />

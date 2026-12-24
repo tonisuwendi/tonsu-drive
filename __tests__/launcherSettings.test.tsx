@@ -1,0 +1,319 @@
+import { Animated, Linking, Modal, PermissionsAndroid } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import {
+  SafeAreaInsetsContext,
+  SafeAreaProvider,
+} from 'react-native-safe-area-context';
+import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { formatClock } from '../src/features/dashboard/hooks/useClock';
+import { dashboardDevice } from '../src/features/dashboard/native/dashboardDevice';
+import { DashboardScreen } from '../src/features/dashboard/screens/DashboardScreen';
+import { VehicleStage } from '../src/features/dashboard/components/VehicleStage';
+import { useGpsSpeed } from '../src/features/speed/useGpsSpeed';
+import { monotonicNow } from '../src/features/speed/monotonicTime';
+import { activeMedia } from '../src/features/media/activeMedia';
+import {
+  decodePreferences,
+  defaultPreferences,
+  encodePreferences,
+  resolveTheme,
+} from '../src/features/settings/preferences';
+
+jest.mock('../src/features/dashboard/native/dashboardDevice', () => ({
+  dashboardDevice: {
+    readLauncherPreferences: jest.fn(),
+    writeLauncherPreferences: jest.fn(),
+    getLauncherStatus: jest.fn(),
+    getDeviceStatus: jest.fn().mockResolvedValue(undefined),
+    openDeviceSettings: jest.fn().mockResolvedValue(true),
+  },
+}));
+
+jest.mock('../src/features/media/activeMedia', () => ({
+  activeMedia: {
+    hasNotificationAccess: jest.fn().mockResolvedValue(true),
+    openAccessSettings: jest.fn().mockResolvedValue(true),
+    start: jest.fn(),
+    stop: jest.fn(),
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
+  },
+}));
+
+jest.mock('../src/features/speed/useGpsSpeed');
+const gps = jest.mocked(useGpsSpeed);
+const read = jest.mocked(dashboardDevice!.readLauncherPreferences);
+const write = jest.mocked(dashboardDevice!.writeLauncherPreferences);
+const launcherStatus = jest.mocked(dashboardDevice!.getLauncherStatus);
+
+const app = () => (
+  <SafeAreaProvider
+    initialMetrics={{
+      frame: { x: 0, y: 0, width: 1280, height: 720 },
+      insets: { top: 0, bottom: 0, left: 0, right: 0 },
+    }}
+  >
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 0, bottom: 0, left: 0, right: 0 }}
+    >
+      <ThemeProvider>
+        <DashboardScreen />
+      </ThemeProvider>
+    </SafeAreaInsetsContext.Provider>
+  </SafeAreaProvider>
+);
+
+let tree: ReactTestRenderer;
+function button(label: string) {
+  return tree.root.findAll(
+    node =>
+      node.props.accessibilityLabel === label &&
+      typeof node.props.onPress === 'function',
+  )[0];
+}
+const press = (label: string) => act(async () => button(label).props.onPress());
+const toggle = (label: string, value: boolean) =>
+  act(async () =>
+    tree.root
+      .findAll(
+        node =>
+          node.props.accessibilityLabel === label &&
+          typeof node.props.onValueChange === 'function',
+      )[0]
+      .props.onValueChange(value),
+  );
+
+const unavailable: ReturnType<typeof useGpsSpeed> = {
+  status: 'unavailable',
+  reading: null,
+  sample: null,
+  action: undefined,
+  actionLabel: 'Enable precise location',
+};
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  const timing = Animated.timing;
+  jest
+    .spyOn(Animated, 'timing')
+    .mockImplementation((value, config) =>
+      timing(value, { ...config, useNativeDriver: false }),
+    );
+  gps.mockReturnValue(unavailable);
+  read.mockResolvedValue(
+    encodePreferences({ ...defaultPreferences, startupAnimation: false }),
+  );
+  write.mockResolvedValue();
+  launcherStatus.mockResolvedValue({
+    location: 'denied',
+    defaultHome: 'other',
+    version: '1.0',
+  });
+});
+
+afterEach(async () => {
+  await act(async () => tree?.unmount());
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+test('hydrates before showing the dashboard and persists settings from the dock across remounts', async () => {
+  let finishRead!: (raw: string) => void;
+  read.mockReturnValueOnce(
+    new Promise(resolve => {
+      finishRead = resolve;
+    }),
+  );
+  await act(async () => {
+    tree = create(app());
+  });
+  expect(tree.root.findAllByType(DashboardScreen)).toHaveLength(0);
+  await act(async () =>
+    finishRead(
+      encodePreferences({
+        ...defaultPreferences,
+        startupAnimation: false,
+        theme: 'light',
+      }),
+    ),
+  );
+  expect(tree.root.findByType(VehicleStage).props.revealing).toBe(false);
+
+  await press('Tonsu Drive Settings');
+  expect(JSON.stringify(tree.toJSON())).toContain('Toyota Rush');
+  await press('Appearance');
+  expect(button('Light').props.accessibilityState.checked).toBe(true);
+  await press('Dark');
+  await press('12-hour');
+  await press('Startup & Driving');
+  await toggle('Automatic driving mode', false);
+  await press('30 seconds');
+  expect(button('30 seconds').props.accessibilityState.checked).toBe(true);
+  const saved = write.mock.lastCall![0];
+  expect(decodePreferences(saved)).toEqual({
+    ...defaultPreferences,
+    startupAnimation: false,
+    theme: 'dark',
+    clockFormat: '12-hour',
+    automaticDriving: false,
+    showroomDelaySeconds: 30,
+  });
+  expect(gps).toHaveBeenLastCalledWith(true);
+  const settingsModal = tree.root
+    .findAllByType(Modal)
+    .find(node => node.props.visible)!;
+  await act(async () => settingsModal.props.onRequestClose());
+  expect(button('Appearance')).toBeUndefined();
+
+  read.mockResolvedValue(saved);
+  await act(async () => tree.unmount());
+  await act(async () => {
+    tree = create(app());
+  });
+  await press('Tonsu Drive Settings');
+  await press('Appearance');
+  expect(button('12-hour').props.accessibilityState.checked).toBe(true);
+  expect(button('Dark').props.accessibilityState.checked).toBe(true);
+  await press('Startup & Driving');
+  expect(button('30 seconds').props.accessibilityState.checked).toBe(true);
+  await press('Replay animation');
+  expect(tree.root.findByType(VehicleStage).props.revealing).toBe(true);
+  expect(button('Appearance')).toBeUndefined();
+  expect(decodePreferences(write.mock.lastCall![0]).startupAnimation).toBe(
+    false,
+  );
+});
+
+test('disabling automatic driving returns to showroom and still accepts GPS speed', async () => {
+  await act(async () => {
+    tree = create(app());
+  });
+  const stage = tree.root.findByType(VehicleStage);
+  const feedGps = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+      const receivedAt = monotonicNow();
+      gps.mockReturnValue({
+        ...unavailable,
+        status: 'available',
+        sample: { kmh: 4, receivedAt, validUntil: receivedAt + 3000 },
+        reading: { kind: 'verified', kmh: 4, source: 'GPS speed' },
+      });
+      tree.update(app());
+    });
+  };
+  for (let second = 0; second < 3; second++) await feedGps();
+  expect(stage.props.scene.phase).toBe('transitioning');
+  await act(async () => jest.advanceTimersByTime(1600));
+  expect(stage.props.scene.phase).toBe('driving');
+  await press('Tonsu Drive Settings');
+  await press('Startup & Driving');
+  await toggle('Automatic driving mode', false);
+  expect(stage.props.scene.phase).toBe('returning');
+  await act(async () => jest.advanceTimersByTime(1000));
+  expect(stage.props.scene.phase).toBe('showroom');
+  for (let second = 0; second < 3; second++) await feedGps();
+  expect(stage.props.scene.phase).toBe('showroom');
+  expect(gps).toHaveBeenLastCalledWith(true);
+});
+
+test('system and about actions use Android status, settings intents and project links', async () => {
+  const request = jest
+    .spyOn(PermissionsAndroid, 'requestMultiple')
+    .mockResolvedValue(
+      Object.fromEntries(
+        Object.values(PermissionsAndroid.PERMISSIONS).map(permission => [
+          permission,
+          PermissionsAndroid.RESULTS.GRANTED,
+        ]),
+      ) as Awaited<ReturnType<typeof PermissionsAndroid.requestMultiple>>,
+    );
+  const link = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  await act(async () => {
+    tree = create(app());
+  });
+  await press('Tonsu Drive Settings');
+  await press('System');
+  expect(JSON.stringify(tree.toJSON())).toContain('Permission not granted');
+  expect(JSON.stringify(tree.toJSON())).toContain(
+    'Notification access allowed',
+  );
+  expect(JSON.stringify(tree.toJSON())).toContain(
+    'Another launcher is the default',
+  );
+  jest.mocked(activeMedia!.hasNotificationAccess).mockResolvedValueOnce(false);
+  await act(async () => jest.advanceTimersByTime(2000));
+  expect(JSON.stringify(tree.toJSON())).toContain(
+    'Notification access not granted',
+  );
+  launcherStatus.mockResolvedValue({
+    location: 'precise',
+    defaultHome: 'other',
+    version: '1.0',
+  });
+  await press('Allow precise location');
+  expect(request).toHaveBeenCalledWith([
+    PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+    PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+  ]);
+  expect(JSON.stringify(tree.toJSON())).toContain('Precise location allowed');
+  await press('Notification access');
+  await press('Choose home app');
+  await press('Open Android Settings');
+  expect(activeMedia!.openAccessSettings).toHaveBeenCalledTimes(1);
+  expect(dashboardDevice!.openDeviceSettings).toHaveBeenNthCalledWith(
+    1,
+    'home',
+  );
+  expect(dashboardDevice!.openDeviceSettings).toHaveBeenNthCalledWith(
+    2,
+    'android',
+  );
+  await press('About');
+  expect(JSON.stringify(tree.toJSON())).toContain('Version 1.0');
+  await press('Open GitHub repository');
+  await press('Read license');
+  expect(link.mock.calls).toEqual([
+    ['https://github.com/tonisuwendi/tonsu-drive'],
+    ['https://github.com/tonisuwendi/tonsu-drive/blob/HEAD/LICENSE'],
+  ]);
+});
+
+test('partial, malformed and unsupported preferences fall back to valid defaults', () => {
+  expect(decodePreferences('broken')).toEqual(defaultPreferences);
+  expect(decodePreferences('{"version":2,"theme":"light"}')).toEqual(
+    defaultPreferences,
+  );
+  expect(
+    decodePreferences(
+      '{"version":1,"theme":"auto","startupAnimation":false,"clockFormat":12,"showroomDelaySeconds":13,"vehicle":"missing"}',
+    ),
+  ).toEqual({
+    ...defaultPreferences,
+    theme: 'auto',
+    startupAnimation: false,
+  });
+});
+
+test('local Auto theme boundaries and 12-hour formatting handle midnight and noon', () => {
+  const at = (hour: number) => new Date(2026, 0, 1, hour, 5);
+  expect([5, 6, 17, 18].map(hour => resolveTheme('auto', at(hour)))).toEqual([
+    'dark',
+    'light',
+    'light',
+    'dark',
+  ]);
+  expect(formatClock(at(0), '12-hour')).toMatchObject({
+    time: '12:05',
+    period: 'AM',
+  });
+  expect(formatClock(at(12), '12-hour')).toMatchObject({
+    time: '12:05',
+    period: 'PM',
+  });
+  expect(formatClock(at(18), '24-hour')).toMatchObject({
+    time: '18:05',
+    period: undefined,
+  });
+});

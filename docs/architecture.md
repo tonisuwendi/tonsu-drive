@@ -121,7 +121,10 @@ Responsible for local preferences, including:
 - Vehicle skin selection
 - Startup animation preferences
 
-The persistence library has not yet been selected.
+A typed preferences provider hydrates a versioned snapshot from Android
+SharedPreferences before the theme and dashboard mount. The launcher shares
+the snapshot across the dashboard, app drawer, and [Settings](settings.md).
+The dashboard continues to own startup and scene lifecycles.
 
 ### Native Integration
 

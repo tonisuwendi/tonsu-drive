@@ -1,24 +1,26 @@
 # Automatic GPS scene switching
 
-Normal cold launch retains the existing intro and initial Showroom. After the intro, the dashboard owns one foreground GPS subscription, shared with the instrument even when the device status panel is selected. Instrument selection does not start or stop GPS.
+Cold launch starts in the Showroom and plays the intro when enabled in [Settings](settings.md). After the intro, the dashboard owns one foreground GPS subscription, shared with the instrument even when the device status panel is selected. Instrument selection does not start or stop GPS.
 
 ## Policy and state transitions
 
 - `SHOWROOM` → existing departure → `DRIVING`: validated real GPS speed ≥ **3 km/h** over **2 seconds** of consecutive fresh movement evidence. A single spike cannot start Driving.
 - `DRIVING` → `STOPPED_WAITING`: a validated speed below **3 km/h** stops road motion; the Driving layout and speedometer remain visible. This is represented by `phase: driving, motion: stopped`.
 - Any validated speed ≥ **3 km/h** immediately cancels stationary evidence. Road motion resumes after the same movement confirmation window to avoid jitter.
-- **60 seconds** of continuous fresh stationary samples → `returning` → `showroom`. The return uses a 700 ms fade of the existing Showroom artwork over the stopped road. Reduced motion skips the fade.
+- **30 seconds, 1 minute (default), 3 minutes, or 5 minutes** of continuous fresh stationary samples → `returning` → `showroom`. The return uses a 700 ms fade of the existing Showroom artwork over the stopped road. Reduced motion skips the fade.
 - Confirmed movement after returning uses the same departure again. Transition guards prevent overlapping departures or returns. Movement arriving during a return is retained as evidence and evaluated after completion.
 
 The final request clarification takes precedence over the earlier 5/2 km/h thresholds. There is one exact 3 km/h boundary; temporal confirmation provides noise protection without raising it.
 
 `motionPolicy.ts` contains classification, continuity, and named configuration constants (`MOVEMENT_THRESHOLD_KMH`, `MOVEMENT_CONFIRMATION_MS`, `STATIONARY_TIMEOUT_MS`). `useAutomaticScene.ts` maps policy evidence to the existing reducer. Scene presentation remains in `VehicleStage` and `useDeparture`; startup, media, dock, and theme state stay mounted.
 
+The Settings switch disables GPS scene decisions and returns the dashboard to Showroom. The speedometer still uses GPS. Changing the return delay starts a new evidence window.
+
 ## Freshness, timers, and lifecycle
 
 The existing Kotlin GPS provider still validates location age, ordering, horizontal accuracy, and speed accuracy. No new provider or dependency is introduced. `useGpsSpeed` publishes each accepted fix, including unchanged speeds, with a monotonic receipt time and freshness deadline. Mock/emulator fixes remain labeled simulated and are excluded from automatic scene evidence.
 
-Stationary time is established only by incoming fresh samples whose validity intervals overlap. There is no scene countdown timer or polling loop: only a new valid stationary fix can establish that 60 seconds have elapsed. Returning may therefore occur on the first fix after the timeout rather than exactly at a wall-clock deadline. The existing GPS expiry timer is replaced on every fix and cleared on cleanup.
+Stationary time is established only by incoming fresh samples whose validity intervals overlap. There is no scene countdown timer or polling loop: only a new valid stationary fix can establish that the selected delay has elapsed. Returning may therefore occur on the first fix after the timeout rather than exactly at a wall-clock deadline. The existing GPS expiry timer is replaced on every fix and cleared on cleanup.
 
 Unavailable, invalid, expired, or interrupted evidence resets the stationary and movement confirmation windows. The current scene is preserved. Background/inactive lifecycle changes also reset evidence, and the GPS provider clears its reading and stops. Resume requires fresh evidence; time spent in another app never counts as stopped time.
 

@@ -3,12 +3,13 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { revealAt } from '../scene/startupTiming';
 
-import { showroomArtwork } from '../scene/sceneArtwork';
+import { useVehicle } from '../../settings/useVehicle';
 
 type Props = { progress: Animated.Value; revealing: boolean };
 
 export function ShowroomScene({ progress, revealing }: Props) {
   const { mode } = useTheme();
+  const vehicle = useVehicle();
   // The cutout and artwork share the same 16:9 crop and camera transform.
   const scale = keyframes(
     progress,
@@ -27,14 +28,14 @@ export function ShowroomScene({ progress, revealing }: Props) {
     >
       <Animated.Image
         testID="showroom-image"
-        source={showroomArtwork[mode]}
+        source={vehicle.showroom[mode]}
         resizeMode="cover"
         fadeDuration={0}
         style={styles.scene}
       />
       {revealing && (
         <Animated.Image
-          source={require('../assets/startup/showroom-mask.webp')}
+          source={vehicle.startup.mask}
           resizeMode="cover"
           fadeDuration={0}
           style={[

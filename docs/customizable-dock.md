@@ -9,7 +9,7 @@ The existing floating glass dock now contains user pins followed by permanent Al
 - `preferences.ts`: versioned JSON validation and serialization; persists only identities, never icon blobs.
 - `useDock.ts`: loads on dashboard readiness and foreground return, serializes discovery and edits, initializes defaults once, and saves before publishing state. Failed saves preserve the previous visible configuration.
 - `AppIcon.tsx`: authentic icon rendering with a neutral fallback for broken resources.
-- `DockScreens.tsx`: responsive All Apps drawer and minimal Settings / Dock Customization modal.
+- `DockScreens.tsx`: responsive All Apps drawer. The Settings button opens [launcher settings](settings.md).
 - `src/features/dashboard/components/DockBar.tsx`: glass dock renderer and long-press menu.
 - `android/app/src/main/java/com/tonsudrive/LauncherAppsModule.kt`: PackageManager discovery, icon rasterization, component launching and private SharedPreferences storage. Icon discovery and disk writes run on a worker thread.
 - `DashboardPackage.kt`: registers the new bridge alongside the existing device module.
@@ -27,14 +27,14 @@ Android documents the launcher discovery pattern in [Intents and intent filters]
 
 ## Storage
 
-Private SharedPreferences `dock`, key `configuration.v1`, stores `{ version: 1, pins: [{ kind: 'app', packageName, componentName }] }`. A missing preference initializes defaults; an empty saved array stays empty. Saved customization is never automatically rebuilt when new apps appear or USB connects. Unknown/corrupt configuration produces an error and is preserved until an explicit Restore Defaults. Missing components remain saved and are listed as unavailable in Settings; they are hidden from the dock and reappear if the same target becomes available again.
+Private SharedPreferences `dock`, key `configuration.v1`, stores `{ version: 1, pins: [{ kind: 'app', packageName, componentName }] }`. A missing preference initializes defaults; an empty saved array stays empty. Saved customization is never automatically rebuilt when new apps appear or USB connects. Unknown/corrupt configuration produces an error and is preserved until an explicit Restore Defaults. Missing components remain saved and hidden from the dock until the same target becomes available again.
 
 ## Interactions
 
 - Open All Apps, long-press an application, then choose Add to Dock. Pinned applications display Pinned and cannot be duplicated.
 - Tap an app in either drawer or dock to launch it.
-- Long-press a pin for Remove from Dock or Move. Move opens Dock Customization.
-- Open Tonsu Drive Settings to move pins earlier/later using accessible buttons, remove unavailable pins or Restore Defaults against a fresh discovery snapshot.
+- Move a pin by holding and dragging it. Drag it upward to remove it, or hold and release it to open its removal menu.
+- Restore dock defaults from the All Apps footer. See [Dock gestures](dock-interactions.md) for details.
 - Closing a modal keeps dashboard state. External launch/return does not remount the dashboard or deliberately replay startup.
 
 ## Safety and limitations
