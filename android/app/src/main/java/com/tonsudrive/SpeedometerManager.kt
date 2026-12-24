@@ -10,6 +10,12 @@ class SpeedometerManager : SimpleViewManager<SpeedometerView>() {
 
   override fun createViewInstance(context: ThemedReactContext) = SpeedometerView(context)
 
+  @ReactProp(name = "instrumentStyle")
+  fun setInstrumentStyle(view: SpeedometerView, style: String?) = view.setInstrumentStyle(style)
+
+  @ReactProp(name = "illustration")
+  fun setIllustration(view: SpeedometerView, illustration: Boolean) = view.setIllustration(illustration)
+
   @ReactProp(name = "reading")
   fun setReading(view: SpeedometerView, reading: ReadableMap?) {
     view.setReading(

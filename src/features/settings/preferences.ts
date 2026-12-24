@@ -1,4 +1,16 @@
-import type { ThemeMode } from '../../design-system/themes';
+import {
+  accentOptions,
+  type AccentColor,
+  type ThemeMode,
+} from '../../design-system/themes';
+import {
+  dashboardLayouts,
+  dockIconSizes,
+  speedometerStyles,
+  type DashboardLayout,
+  type DockIconSize,
+  type SpeedometerStyle,
+} from '../dashboard/personalization';
 import {
   defaultVehicle,
   vehicles,
@@ -15,7 +27,23 @@ export const themeOptions = ['light', 'dark', 'auto'] as const;
 export const clockFormats = ['12-hour', '24-hour'] as const;
 export const showroomDelays = [30, 60, 180, 300] as const;
 
-export type LauncherPreferences = {
+type DashboardPreferences = {
+  dashboardLayout: DashboardLayout;
+  speedometerStyle: SpeedometerStyle;
+  accentColor: AccentColor;
+  dockIconSize: DockIconSize;
+  dockLabelsVisible: boolean;
+};
+
+export const defaultDashboardPreferences: DashboardPreferences = {
+  dashboardLayout: 'signature',
+  speedometerStyle: 'modern-arc',
+  accentColor: 'blue',
+  dockIconSize: 'standard',
+  dockLabelsVisible: false,
+};
+
+export type LauncherPreferences = DashboardPreferences & {
   vehicle: VehicleId;
   theme: (typeof themeOptions)[number];
   clockFormat: (typeof clockFormats)[number];
@@ -25,6 +53,7 @@ export type LauncherPreferences = {
 };
 
 export const defaultPreferences: LauncherPreferences = {
+  ...defaultDashboardPreferences,
   vehicle: defaultVehicle,
   theme: 'dark',
   clockFormat: '24-hour',
@@ -67,6 +96,31 @@ export function decodeLauncherSnapshot(raw: string | null): {
   return {
     setup: decodeSetup(saved.setup),
     preferences: {
+      dashboardLayout: option(
+        dashboardLayouts.map(item => item.value),
+        saved.dashboardLayout,
+        defaultDashboardPreferences.dashboardLayout,
+      ),
+      speedometerStyle: option(
+        speedometerStyles.map(item => item.value),
+        saved.speedometerStyle,
+        defaultDashboardPreferences.speedometerStyle,
+      ),
+      accentColor: option(
+        accentOptions.map(item => item.value),
+        saved.accentColor,
+        defaultDashboardPreferences.accentColor,
+      ),
+      dockIconSize: option(
+        dockIconSizes.map(item => item.value),
+        saved.dockIconSize,
+        defaultDashboardPreferences.dockIconSize,
+      ),
+      dockLabelsVisible: option(
+        [true, false],
+        saved.dockLabelsVisible,
+        defaultDashboardPreferences.dockLabelsVisible,
+      ),
       vehicle: option(
         vehicles.map(vehicle => vehicle.id),
         saved.vehicle,

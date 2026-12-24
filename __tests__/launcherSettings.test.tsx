@@ -8,12 +8,18 @@ import { ThemeProvider } from '../src/design-system/ThemeProvider';
 import { formatClock } from '../src/features/dashboard/hooks/useClock';
 import { dashboardDevice } from '../src/features/dashboard/native/dashboardDevice';
 import { DashboardScreen } from '../src/features/dashboard/screens/DashboardScreen';
+import { MediaPanel } from '../src/features/dashboard/components/MediaPanel';
+import {
+  Speedometer,
+  SpeedometerFace,
+} from '../src/features/dashboard/components/Speedometer';
 import { VehicleStage } from '../src/features/dashboard/components/VehicleStage';
 import { useGpsSpeed } from '../src/features/speed/useGpsSpeed';
 import { monotonicNow } from '../src/features/speed/monotonicTime';
 import { activeMedia } from '../src/features/media/activeMedia';
 import {
   decodePreferences,
+  decodeLauncherSnapshot,
   defaultPreferences,
   encodePreferences,
   resolveTheme,
@@ -208,6 +214,15 @@ test('disabling automatic driving returns to showroom and still accepts GPS spee
   await act(async () => jest.advanceTimersByTime(1600));
   expect(stage.props.scene.phase).toBe('driving');
   await press('Tonsu Drive Settings');
+  await press('Dashboard');
+  await press('Media Focus');
+  await press('Digital');
+  expect(stage.props.scene.phase).toBe('driving');
+  expect(
+    tree.root
+      .findAllByType(SpeedometerFace)
+      .find(face => !face.props.illustration)?.props.instrumentStyle,
+  ).toBe('digital');
   await press('Startup & Driving');
   await toggle('Automatic driving mode', false);
   expect(stage.props.scene.phase).toBe('returning');
@@ -316,4 +331,94 @@ test('local Auto theme boundaries and 12-hour formatting handle midnight and noo
     time: '18:05',
     period: undefined,
   });
+});
+
+test('dashboard previews and appearance update the live composition and reset only personalization', async () => {
+  const existing = {
+    ...defaultPreferences,
+    theme: 'light',
+    clockFormat: '12-hour',
+    startupAnimation: false,
+    automaticDriving: false,
+    showroomDelaySeconds: 180,
+  } as const;
+  read.mockResolvedValue(encodePreferences(existing));
+  await act(async () => {
+    tree = create(app());
+  });
+  const stage = tree.root.findByType(VehicleStage);
+  const mediaStarts = jest.mocked(activeMedia!.start).mock.calls.length;
+  await press('Tonsu Drive Settings');
+  await press('Dashboard');
+  expect(button('Signature').props.accessibilityState.checked).toBe(true);
+  expect(button('Modern Arc').props.accessibilityState.checked).toBe(true);
+  expect(jest.mocked(activeMedia!.start)).toHaveBeenCalledTimes(mediaStarts);
+  await press('Media Focus');
+  await press('Analog');
+  expect(tree.root.findByType(MediaPanel).props.featured).toBe(true);
+  await press('Minimal');
+  expect(tree.root.findAllByType(MediaPanel)).toHaveLength(0);
+  expect(tree.root.findByType(Speedometer).props.reading).toBeNull();
+  expect(stage.props.scene.phase).toBe('showroom');
+  await press('Appearance');
+  await press('Violet');
+  await press('Large');
+  await press('Show');
+
+  const customized = write.mock.lastCall![0];
+  expect(decodeLauncherSnapshot(customized)).toEqual({
+    setup: 'complete',
+    preferences: {
+      ...existing,
+      dashboardLayout: 'minimal',
+      speedometerStyle: 'analog',
+      accentColor: 'violet',
+      dockIconSize: 'large',
+      dockLabelsVisible: true,
+    },
+  });
+  expect(tree.root.findByType(SpeedometerFace).props.instrumentStyle).toBe(
+    'analog',
+  );
+
+  read.mockResolvedValue(customized);
+  await act(async () => tree.unmount());
+  await act(async () => {
+    tree = create(app());
+  });
+  expect(tree.root.findAllByType(MediaPanel)).toHaveLength(0);
+  expect(tree.root.findByType(SpeedometerFace).props.instrumentStyle).toBe(
+    'analog',
+  );
+  await press('Tonsu Drive Settings');
+  await press('Dashboard');
+  const beforeReset = write.mock.calls.length;
+  await press('Reset dashboard personalization');
+  await press('Cancel reset');
+  expect(write).toHaveBeenCalledTimes(beforeReset);
+  await press('Reset dashboard personalization');
+  await press('Confirm reset');
+  expect(write).toHaveBeenCalledTimes(beforeReset + 1);
+  expect(decodeLauncherSnapshot(write.mock.lastCall![0])).toEqual({
+    setup: 'complete',
+    preferences: existing,
+  });
+});
+
+test('old snapshots and invalid personalization values use the original appearance', () => {
+  const legacy = { version: 1, theme: 'light', setup: 'complete' };
+  const expected = { ...defaultPreferences, theme: 'light' };
+  expect(decodePreferences(JSON.stringify(legacy))).toEqual(expected);
+  expect(
+    decodePreferences(
+      JSON.stringify({
+        ...legacy,
+        dashboardLayout: 'driving',
+        speedometerStyle: 'retro',
+        accentColor: 'orange',
+        dockIconSize: 44,
+        dockLabelsVisible: 'yes',
+      }),
+    ),
+  ).toEqual(expected);
 });

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { AppText } from '../../components/ui/AppText';
+import { dockAppearance } from './appearance';
 import { AppIcon } from './AppIcon';
 import { moveApp, removeApp, type InstalledApp } from './model';
 import type { DockController } from './DockScreens';
@@ -19,12 +20,22 @@ type Props = {
   apps: InstalledApp[];
   dock: DockController;
   compact: boolean;
+  appearance?: ReturnType<typeof dockAppearance>;
   launch: (app: InstalledApp) => void;
 };
 export function DockStrip(props: Props) {
   const { apps, compact, dock } = props;
   const { colors } = useTheme();
-  const size = compact ? 50 : 76;
+  const {
+    width: size,
+    height,
+    icon,
+    showLabels,
+    labelGap,
+  } = props.appearance ??
+  dockAppearance('standard', compact, false, Infinity, apps.length);
+  const metrics = useRef({ size });
+  metrics.current.size = size;
   const width = Math.min(apps.length, 6) * size;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
@@ -109,7 +120,7 @@ export function DockStrip(props: Props) {
     if (!cancel && g.moved) setEditing(undefined);
     settled.forEach((app, index) =>
       Animated.spring(value(app.componentName), {
-        toValue: index * size,
+        toValue: index * metrics.current.size,
         useNativeDriver: true,
         friction: 9,
       }).start(),
@@ -291,7 +302,7 @@ export function DockStrip(props: Props) {
               pointerEvents="none"
               style={[
                 styles.ghost,
-                compact ? styles.short : styles.tall,
+                { height },
                 {
                   width: size,
                   transform: [{ translateX: ghostX }, { translateY: ghostY }],
@@ -302,7 +313,10 @@ export function DockStrip(props: Props) {
                 <View
                   style={[
                     styles.removeLabel,
-                    { backgroundColor: colors.surfaceElevated },
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      bottom: height + 3,
+                    },
                   ]}
                 >
                   <AppText
@@ -313,7 +327,7 @@ export function DockStrip(props: Props) {
                   </AppText>
                 </View>
               )}
-              <AppIcon app={dragged} size={compact ? 38 : 46} />
+              <AppIcon app={dragged} size={icon} />
             </Animated.View>
           ) : null;
         })()}
@@ -324,15 +338,18 @@ export function DockStrip(props: Props) {
         showsHorizontalScrollIndicator={apps.length > 6}
         onLayout={event => {
           viewport.current = event.nativeEvent.layout.width;
+          const next = Math.min(
+            offset.current,
+            Math.max(0, apps.length * size - viewport.current),
+          );
+          if (next !== offset.current) {
+            offset.current = next;
+            scroll.current?.scrollTo({ x: next, animated: false });
+          }
         }}
         style={[styles.strip, { width }]}
       >
-        <View
-          style={[
-            compact ? styles.short : styles.tall,
-            { width: apps.length * size },
-          ]}
-        >
+        <View style={[{ height }, { width: apps.length * size }]}>
           {apps.map((app, index) => (
             <Animated.View
               key={app.componentName}
@@ -365,7 +382,7 @@ export function DockStrip(props: Props) {
               }}
               style={[
                 styles.icon,
-                compact ? styles.short : styles.tall,
+                { height, rowGap: labelGap },
                 active === app.componentName && styles.lifted,
                 active === app.componentName && styles.hidden,
                 {
@@ -378,7 +395,16 @@ export function DockStrip(props: Props) {
                 },
               ]}
             >
-              <AppIcon app={app} size={compact ? 38 : 46} />
+              <AppIcon app={app} size={icon} />
+              {showLabels && (
+                <AppText
+                  variant="caption"
+                  style={styles.label}
+                  numberOfLines={1}
+                >
+                  {app.label}
+                </AppText>
+              )}
             </Animated.View>
           ))}
         </View>
@@ -388,8 +414,13 @@ export function DockStrip(props: Props) {
 }
 const styles = StyleSheet.create({
   strip: { flexGrow: 0, flexShrink: 1 },
-  short: { height: 48 },
-  tall: { height: 60 },
+  label: {
+    fontSize: 11,
+    lineHeight: 16,
+    maxWidth: '100%',
+    paddingHorizontal: 3,
+    textAlign: 'center',
+  },
   lifted: { zIndex: 10, elevation: 8 },
   hidden: { opacity: 0 },
   ghost: {
@@ -403,7 +434,6 @@ const styles = StyleSheet.create({
   },
   removeLabel: {
     position: 'absolute',
-    bottom: 58,
     minWidth: 76,
     minHeight: 30,
     paddingHorizontal: 12,

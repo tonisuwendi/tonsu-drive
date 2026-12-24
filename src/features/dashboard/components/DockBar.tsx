@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AppText } from '../../../components/ui/AppText';
+import { dockAppearance } from '../../dock/appearance';
+import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { DockStrip } from '../../dock/DockStrip';
 import { DockScreens, openApplication } from '../../dock/DockScreens';
@@ -10,18 +13,36 @@ import { HudIcon } from './HudIcon';
 
 export function DockBar({
   compact,
+  availableWidth,
   ready,
   onOpenSettings,
 }: {
   compact: boolean;
+  availableWidth?: number;
   ready: boolean;
   onOpenSettings: () => void;
 }) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const { preferences } = useLauncherPreferences();
   const dock = useDock(ready);
   const [screen, setScreen] = useState<'apps' | null>(null);
   const apps = availablePins(dock.pins, dock.apps);
-  const itemStyle = [styles.item, compact && styles.smallItem];
+  const appearance = dockAppearance(
+    preferences.dockIconSize,
+    compact,
+    preferences.dockLabelsVisible,
+    availableWidth ?? width,
+    apps.length + systemShortcuts.length,
+  );
+  const itemStyle = [
+    styles.item,
+    {
+      width: appearance.width,
+      height: appearance.height,
+      rowGap: appearance.labelGap,
+    },
+  ];
   return (
     <>
       <GlassPanel
@@ -36,6 +57,7 @@ export function DockBar({
             apps={apps}
             dock={dock}
             compact={compact}
+            appearance={appearance}
             launch={openApplication}
           />
         )}
@@ -65,11 +87,28 @@ export function DockBar({
               }
               style={({ pressed }) => [...itemStyle, pressed && styles.pressed]}
             >
-              <HudIcon
-                name={item.id}
-                size={compact ? 25 : 29}
-                color={colors.textPrimary}
-              />
+              <View
+                style={[
+                  styles.icon,
+                  appearance.showLabels && { height: appearance.icon },
+                ]}
+              >
+                <HudIcon
+                  name={item.id}
+                  size={appearance.systemIcon}
+                  color={colors.textPrimary}
+                />
+              </View>
+              {appearance.showLabels && (
+                <AppText
+                  variant="caption"
+                  style={styles.label}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {item.id === 'apps' ? 'All Apps' : 'Settings'}
+                </AppText>
+              )}
             </Pressable>
           ))}
         </View>
@@ -89,16 +128,18 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   compact: { paddingVertical: 4, paddingHorizontal: 4 },
-  scroll: { flexGrow: 0, flexShrink: 1, maxWidth: 456 },
-  items: { alignItems: 'center' },
   system: { flexDirection: 'row', flexShrink: 0, alignItems: 'center' },
   item: {
-    width: 76,
-    height: 60,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallItem: { width: 50, height: 48 },
+  icon: { justifyContent: 'center' },
+  label: {
+    fontSize: 11,
+    lineHeight: 16,
+    maxWidth: '100%',
+    paddingHorizontal: 2,
+  },
   divider: { borderLeftWidth: 1 },
   pressed: { opacity: 0.7 },
 });

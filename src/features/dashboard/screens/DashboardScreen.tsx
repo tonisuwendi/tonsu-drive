@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { themes } from '../../../design-system/themes';
 import { AdaptivePanel } from '../components/AdaptivePanel';
 import { DockBar } from '../components/DockBar';
 import { GlassPanel } from '../components/GlassPanel';
@@ -36,6 +37,8 @@ import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvid
 import { useVehicle } from '../../settings/useVehicle';
 import { hudAt } from '../scene/startupTiming';
 import { dashboardDevice } from '../native/dashboardDevice';
+
+import { dashboardComposition } from '../personalization';
 
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
@@ -99,6 +102,7 @@ function Clock({ compact }: { compact: boolean }) {
               {
                 left: `${clock.dayProgress * 100}%`,
                 backgroundColor: colors.accent,
+                boxShadow: `0 0 8px ${colors.accent}`,
               },
             ]}
           />
@@ -153,12 +157,18 @@ export function DashboardScreen({
     dispatch({ type: 'TRANSITION_COMPLETED' });
   }, []);
   const available = width - insets.left - insets.right;
-  const compact = available < 1050 || height < 540 || available / height < 1.48;
-  const margin = compact ? 16 : Math.round(available * 0.038);
-  // Allow for the horizontal crop of 16:9 art on taller head units.
-  const panelWidth = compact
-    ? Math.round(available * (available / height < 1.48 ? 0.2 : 0.234))
-    : Math.min(264, Math.max(244, Math.round(available * 0.21)));
+  const layout = preferences.dashboardLayout;
+  const minimal = layout === 'minimal';
+  const {
+    compact,
+    margin,
+    speedWidth,
+    mediaWidth,
+    featureMedia,
+    showDeviceStatus,
+  } = dashboardComposition(layout, available, height);
+  const condensedHeader = compact || layout !== 'signature';
+  const short = height < 480;
   function activate(start: number, offset: number) {
     const range = [start, start + 155, start + 340];
     return {
@@ -191,7 +201,6 @@ export function DashboardScreen({
   const driving = scene.phase === 'driving' || scene.phase === 'returning';
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
-  const leftWidth = Math.max(panelWidth, 140);
 
   useEffect(() => {
     if (!previewEnabled || !mediaPreview.playing) return;
@@ -235,6 +244,30 @@ export function DashboardScreen({
         }
       : undefined;
 
+  const drivePreview = previewEnabled &&
+    !isPlaying &&
+    scene.phase === 'showroom' && (
+      <Pressable
+        testID="start-driving-preview"
+        accessibilityRole="button"
+        accessibilityLabel="Start driving preview"
+        onPress={() => {
+          setDriveStartedAt(Date.now());
+          dispatch({ type: 'START_DRIVING' });
+        }}
+        style={({ pressed }) => [
+          styles.preview,
+          available >= 840 && styles.previewWide,
+          pressed && styles.pressed,
+        ]}
+      >
+        <GlassPanel style={styles.previewChip}>
+          <HudIcon name="drive" color={colors.accent} size={17} />
+          <AppText variant="caption">Preview Drive</AppText>
+        </GlassPanel>
+      </Pressable>
+    );
+
   return (
     <View
       ref={root}
@@ -250,8 +283,8 @@ export function DashboardScreen({
         previewStart={previewStart}
       />
       <Animated.View
+        pointerEvents={isPlaying ? 'none' : 'box-none'}
         importantForAccessibility={isPlaying ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isPlaying ? 'none' : 'auto'}
         style={[
           styles.hud,
           {
@@ -264,15 +297,16 @@ export function DashboardScreen({
       >
         <View style={styles.top}>
           <Animated.View style={activate(hudAt, -12)}>
-            <Clock compact={compact} />
+            <Clock compact={condensedHeader} />
           </Animated.View>
           <Animated.View style={[styles.actions, activate(hudAt + 100, -12)]}>
-            {!compact && (
+            {!condensedHeader && (
               <GlassPanel style={styles.navigation}>
                 <HudIcon name="navigate" color={colors.accent} size={22} />
                 <AppText style={styles.maps}>Google Maps</AppText>
               </GlassPanel>
             )}
+            {available < 840 && drivePreview}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change theme"
@@ -289,7 +323,7 @@ export function DashboardScreen({
             </Pressable>
           </Animated.View>
         </View>
-        {available >= 680 && (
+        {!minimal && available >= 680 && (
           <Animated.View
             style={[styles.brandPosition, activate(hudAt + 100, -12)]}
             pointerEvents="box-none"
@@ -297,7 +331,7 @@ export function DashboardScreen({
             <View style={styles.brand}>
               <HudIcon
                 name="mark"
-                color={colors.accent}
+                color={themes[mode].accent}
                 size={compact ? 30 : 38}
               />
               <AppText variant="overline" style={styles.wordmark}>
@@ -306,28 +340,34 @@ export function DashboardScreen({
             </View>
           </Animated.View>
         )}
-        <View style={styles.panels}>
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.panels,
+            minimal && styles.minimalPanels,
+            short && styles.shortPanels,
+          ]}
+        >
           <Animated.View
-            style={[{ width: leftWidth }, activate(hudAt + 250, 16)]}
+            style={[{ width: speedWidth }, activate(hudAt + 250, 16)]}
           >
             <AdaptivePanel
-              width={leftWidth}
+              width={speedWidth}
               compact={compact}
+              showDeviceStatus={showDeviceStatus}
               ready={!isPlaying}
               phase={scene.phase}
               gps={gps}
               previewStart={previewStart}
             />
           </Animated.View>
-          {available >= 640 && (
+          {mediaWidth > 0 && (
             <Animated.View
-              style={[
-                { width: Math.max(panelWidth, 148) },
-                activate(hudAt + 370, 16),
-              ]}
+              style={[{ width: mediaWidth }, activate(hudAt + 370, 16)]}
             >
               <ConnectedMediaPanel
                 compact={compact}
+                featured={featureMedia}
                 enabled={!isPlaying}
                 preview={mediaSession}
                 backdrop={mediaBackdrop}
@@ -339,37 +379,19 @@ export function DashboardScreen({
         <Animated.View style={activate(hudAt + 560, 24)}>
           <DockBar
             compact={compact}
+            availableWidth={available - margin * 2}
             ready={!isPlaying}
             onOpenSettings={openSettings}
           />
         </Animated.View>
-        {previewEnabled && !isPlaying && scene.phase === 'showroom' && (
-          <Pressable
-            testID="start-driving-preview"
-            accessibilityRole="button"
-            accessibilityLabel="Start driving preview"
-            onPress={() => {
-              setDriveStartedAt(Date.now());
-              dispatch({ type: 'START_DRIVING' });
-            }}
-            style={({ pressed }) => [
-              styles.preview,
-              available < 680 && styles.previewNarrow,
-              pressed && styles.pressed,
-            ]}
-          >
-            <GlassPanel style={styles.previewChip}>
-              <HudIcon name="drive" color={colors.accent} size={17} />
-              <AppText variant="caption">Preview Drive</AppText>
-            </GlassPanel>
-          </Pressable>
-        )}
+        {available >= 840 && drivePreview}
       </Animated.View>
       {settingsOpen && (
         <SettingsScreen
           onClose={closeSettings}
           onReplay={replayIntro}
           onRunSetup={onRunSetup}
+          driving={driving}
         />
       )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
@@ -471,7 +493,6 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 2,
     marginLeft: -1,
-    boxShadow: '0 0 8px #419BFF',
   },
   date: { fontSize: 18, fontWeight: '400', letterSpacing: 0.25 },
   smallDate: { fontSize: 14, lineHeight: 18 },
@@ -485,14 +506,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  minimalPanels: { top: '47%', bottom: '20%' },
+  shortPanels: { top: 105, bottom: 98 },
   preview: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
     minHeight: 48,
     justifyContent: 'center',
   },
-  previewNarrow: { left: undefined, bottom: undefined, top: 62, right: 0 },
+  previewWide: { position: 'absolute', left: 0, bottom: 0 },
   previewChip: {
     flexDirection: 'row',
     alignItems: 'center',

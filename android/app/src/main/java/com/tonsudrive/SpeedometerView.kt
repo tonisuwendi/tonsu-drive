@@ -29,6 +29,9 @@ private const val RADIUS_X = 109f
 private const val RADIUS_Y = 85f
 private const val START = 144f
 private const val SWEEP = 241f
+private const val DIAL_Y = 95f
+private const val DIAL_START = 135f
+private const val DIAL_SWEEP = 270f
 private const val TICKS = 32
 private const val RIBBON_STEPS = 96
 
@@ -76,6 +79,17 @@ class SpeedometerView(context: Context) : View(context) {
       CENTER_Y + y * (RADIUS_Y - 14),
     )
   }
+  private val dialTicks = Array(TICKS + 1) { index ->
+    val radians = Math.toRadians(DIAL_START + DIAL_SWEEP * index.toDouble() / TICKS)
+    val x = cos(radians).toFloat()
+    val y = sin(radians).toFloat()
+    val inner = if (index % 4 == 0) 72f else 77f
+    floatArrayOf(
+      CENTER_X + x * inner, DIAL_Y + y * inner,
+      CENTER_X + x * 82f, DIAL_Y + y * 82f,
+      CENTER_X + x * 62f, DIAL_Y + y * 62f + 3f,
+    )
+  }
   private val values = Array(MAX_SPEED + 1) { it.toString() }
   private val digits = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
   private val labels = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -113,7 +127,8 @@ class SpeedometerView(context: Context) : View(context) {
   private var target: Float? = null
   private var rawTarget: Double? = null
   private var simulated = false
-  private var overflowText: String? = null
+  private var instrumentStyle = "modern-arc"
+  private var illustration = false
   private var from = 0f
   private var startMs = 0L
   private var durationMs = 0f
@@ -154,8 +169,24 @@ class SpeedometerView(context: Context) : View(context) {
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    entrance = 0f
-    boot.start()
+    if (!illustration) {
+      entrance = 0f
+      boot.start()
+    }
+  }
+
+  fun setInstrumentStyle(style: String?) {
+    instrumentStyle = style ?: "modern-arc"
+    invalidate()
+  }
+
+  fun setIllustration(value: Boolean) {
+    illustration = value
+    if (value) {
+      boot.cancel()
+      entrance = 1f
+      settle()
+    }
   }
 
   fun setPreviewStart(start: Double) {
@@ -166,17 +197,16 @@ class SpeedometerView(context: Context) : View(context) {
   fun setReading(kmh: Double?, simulation: Boolean) {
     val valid = kmh?.takeIf { it.isFinite() && it >= 0 }
     if (rawTarget == valid && simulated == simulation) return
-    val next = valid?.coerceAtMost(MAX_SPEED.toDouble())?.toFloat()
+    val next = valid?.toFloat()
     val sameSource = target != null && simulated == simulation
     removeCallbacks(frame)
     target = next
     rawTarget = valid
     simulated = simulation
-    overflowText = valid?.takeIf { !simulation && it > MAX_SPEED }?.roundToInt()?.toString()
 
     // Fabric can set the first props before attaching the view. Android queues
     // postOnAnimation in that case, and the first visible frame starts the clock.
-    val canAnimate = (!isAttachedToWindow || (isShown && windowVisibility == VISIBLE)) &&
+    val canAnimate = !illustration && (!isAttachedToWindow || (isShown && windowVisibility == VISIBLE)) &&
       (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
     if (next == null || !canAnimate || (!sameSource && !simulation)) {
       settle()
@@ -184,17 +214,15 @@ class SpeedometerView(context: Context) : View(context) {
     }
     if (!sameSource) displayed = 0f
     val delta = abs(next - displayed)
-    // Small measured changes can settle within 80 ms. Show a stop, a large
-    // change or a value outside the dial range at once.
-    if (delta == 0f || (!simulation && (delta > 3f || next == 0f || overflowText != null))) {
+    if (delta == 0f) {
       settle()
       return
     }
     from = displayed
     startMs = 0L
-    // Smoothstep peaks at 1.5x the average rate. Budget enough time for
-    // successive integers during preview on typical head-unit refresh rates.
-    durationMs = if (simulation) maxOf(120f, delta * 65f) else 80f
+    // Let measured changes settle promptly while keeping the number and indicator in sync.
+    durationMs = if (simulation) maxOf(120f, delta * 65f)
+      else (80f + delta * 7f).coerceAtMost(320f)
     invalidate()
     postOnAnimation(frame)
   }
@@ -232,11 +260,9 @@ class SpeedometerView(context: Context) : View(context) {
   }
 
   private fun speedText(): String {
-    if (preview != null) return values[previewSample.kmh.roundToInt()]
-    if (target == null) return "– –"
-    // Beyond the dial, keep the measured number while the arc stays at full scale.
-    overflowText?.let { return it }
-    return values[displayed.roundToInt().coerceIn(0, MAX_SPEED)]
+    if (preview == null && target == null) return "– –"
+    val speed = (if (preview != null) previewSample.kmh else displayed).roundToInt()
+    return values.getOrNull(speed) ?: speed.toString()
   }
 
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -256,11 +282,20 @@ class SpeedometerView(context: Context) : View(context) {
     canvas.translate((width - 264 * scale) / 2, (height - 190 * scale) / 2)
     canvas.scale(scale, scale)
 
-    val sweep = SWEEP * ease(entrance, 0.10f, 0.84f)
     val hasReading = drive != null || target != null
-    val speedSweep = if (hasReading) {
-      SWEEP * (if (drive != null) previewSample.kmh else displayed) / MAX_SPEED
-    } else 0f
+    val speed = if (drive != null) previewSample.kmh else displayed
+    val fraction = (speed / MAX_SPEED).coerceIn(0f, 1f)
+    when (instrumentStyle) {
+      "digital" -> drawDigital(canvas, fraction)
+      "analog" -> drawAnalog(canvas, fraction, hasReading)
+      else -> drawModernArc(canvas, fraction, hasReading, drive != null)
+    }
+    canvas.restore()
+  }
+
+  private fun drawModernArc(canvas: Canvas, fraction: Float, hasReading: Boolean, drivingPreview: Boolean) {
+    val sweep = SWEEP * ease(entrance, 0.10f, 0.84f)
+    val speedSweep = if (hasReading) SWEEP * fraction else 0f
     val litSweep = minOf(speedSweep, sweep)
 
     paint.style = Paint.Style.FILL
@@ -324,7 +359,7 @@ class SpeedometerView(context: Context) : View(context) {
       paint.strokeWidth = 1.55f
       canvas.drawArc(outerEdge, START, litSweep, false, paint)
 
-      if (drive != null && previewSample.kmh > 0f) {
+      if (drivingPreview && previewSample.kmh > 0f) {
         // Move the reflection by simulated distance, keeping it inside the
         // active ribbon so it cannot be mistaken for the speed pointer.
         val phase = ((previewSample.distance / 124.0) % 1.0).toFloat()
@@ -391,7 +426,78 @@ class SpeedometerView(context: Context) : View(context) {
     paint.strokeWidth = 1f
     canvas.drawLine(CENTER_X - 55f, 142f, CENTER_X - 27f, 142f, paint)
     canvas.drawLine(CENTER_X + 27f, 142f, CENTER_X + 55f, 142f, paint)
-    canvas.restore()
+  }
+
+  private fun drawDigital(canvas: Canvas, fraction: Float) {
+    paint.style = Paint.Style.FILL
+    paint.color = textShadow
+    canvas.drawRoundRect(20f, 17f, 244f, 173f, 26f, 26f, paint)
+    drawReadout(canvas, 101f, 80f, 125f)
+
+    paint.style = Paint.Style.STROKE
+    paint.strokeCap = Paint.Cap.ROUND
+    paint.strokeWidth = 5f
+    paint.color = track
+    paint.alpha = 100
+    canvas.drawLine(43f, 146f, 221f, 146f, paint)
+    if (fraction > 0f) {
+      paint.color = accent
+      canvas.drawLine(43f, 146f, 43f + 178f * fraction, 146f, paint)
+    }
+  }
+
+  private fun drawAnalog(canvas: Canvas, fraction: Float, hasReading: Boolean) {
+    paint.style = Paint.Style.FILL
+    paint.color = textShadow
+    canvas.drawCircle(CENTER_X, DIAL_Y, 92f, paint)
+    paint.style = Paint.Style.STROKE
+    paint.color = track
+    paint.alpha = 120
+    paint.strokeWidth = 1.5f
+    canvas.drawCircle(CENTER_X, DIAL_Y, 90.5f, paint)
+    paint.strokeCap = Paint.Cap.BUTT
+    for (index in dialTicks.indices) {
+      val marks = dialTicks[index]
+      val major = index % 4 == 0
+      paint.style = Paint.Style.STROKE
+      paint.color = if (hasReading && index <= fraction * TICKS) accent else secondary
+      paint.alpha = if (major) 255 else 145
+      paint.strokeWidth = if (major) 2f else 1f
+      canvas.drawLine(marks[0], marks[1], marks[2], marks[3], paint)
+      if (index % 8 == 0) {
+        paint.style = Paint.Style.FILL
+        paint.typeface = labels
+        paint.textSize = 10f
+        paint.color = secondary
+        canvas.drawText(scaleLabels[index / 8], marks[4], marks[5], paint)
+      }
+    }
+    if (hasReading) {
+      canvas.save()
+      canvas.rotate(DIAL_START + DIAL_SWEEP * fraction, CENTER_X, DIAL_Y)
+      paint.style = Paint.Style.STROKE
+      paint.strokeCap = Paint.Cap.ROUND
+      paint.strokeWidth = 2.6f
+      paint.color = accent
+      canvas.drawLine(CENTER_X - 8f, DIAL_Y, CENTER_X + 55f, DIAL_Y, paint)
+      canvas.restore()
+      paint.style = Paint.Style.FILL
+      canvas.drawCircle(CENTER_X, DIAL_Y, 4f, paint)
+    }
+    drawReadout(canvas, 143f, 48f, 162f)
+  }
+
+  private fun drawReadout(canvas: Canvas, baseline: Float, size: Float, unitBaseline: Float) {
+    val speed = speedText()
+    paint.style = Paint.Style.FILL
+    paint.color = foreground
+    paint.typeface = digits
+    paint.textSize = if (speed.length > 3) size * 3 / speed.length else size
+    canvas.drawText(speed, CENTER_X, baseline, paint)
+    paint.color = secondary
+    paint.typeface = labels
+    paint.textSize = 13f
+    canvas.drawText("km/h", CENTER_X, unitBaseline, paint)
   }
 
   private fun traceRibbon(sweep: Float) {

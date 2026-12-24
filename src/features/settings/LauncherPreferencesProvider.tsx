@@ -14,6 +14,7 @@ import type { SetupProgress } from '../onboarding/progress';
 import {
   decodeLauncherSnapshot,
   defaultPreferences,
+  defaultDashboardPreferences,
   encodePreferences,
   type LauncherPreferences,
 } from './preferences';
@@ -25,6 +26,7 @@ type PreferenceState = LauncherSnapshot & {
     key: K,
     value: LauncherPreferences[K],
   ) => void;
+  resetDashboardPersonalization: () => void;
   saveSetup: (setup: SetupProgress) => Promise<boolean>;
   savingSetup: boolean;
   storageError?: 'load' | 'save';
@@ -102,17 +104,12 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
     [save, storageError],
   );
 
-  const setPreference = useCallback<PreferenceState['setPreference']>(
-    (key, value) => {
-      if (
-        setupPending.current ||
-        storageError === 'load' ||
-        latest.current.preferences[key] === value
-      )
-        return;
+  const updatePreferences = useCallback(
+    (changes: Partial<LauncherPreferences>) => {
+      if (setupPending.current || storageError === 'load') return;
       const next = {
         ...latest.current,
-        preferences: { ...latest.current.preferences, [key]: value },
+        preferences: { ...latest.current.preferences, ...changes },
       };
       latest.current = next;
       setSnapshot(next);
@@ -120,6 +117,18 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
     },
     [save, storageError],
   );
+
+  const setPreference = useCallback<PreferenceState['setPreference']>(
+    (key, value) => {
+      if (latest.current.preferences[key] !== value)
+        updatePreferences({ [key]: value });
+    },
+    [updatePreferences],
+  );
+
+  const resetDashboardPersonalization = useCallback(() => {
+    updatePreferences(defaultDashboardPreferences);
+  }, [updatePreferences]);
 
   const retrySave = useCallback(() => {
     if (!setupPending.current && storageError === 'save') save(latest.current);
@@ -134,6 +143,7 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
       snapshot && {
         ...snapshot,
         setPreference,
+        resetDashboardPersonalization,
         saveSetup,
         savingSetup,
         storageError,
@@ -143,6 +153,7 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
     [
       snapshot,
       setPreference,
+      resetDashboardPersonalization,
       saveSetup,
       savingSetup,
       storageError,

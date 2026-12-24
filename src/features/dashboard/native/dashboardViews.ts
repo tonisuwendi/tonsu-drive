@@ -5,9 +5,13 @@ import {
   type ViewProps,
 } from 'react-native';
 
+import type { SpeedometerStyle } from '../personalization';
+
 type NativeGaugeProps = ViewProps & {
   reading: { kind: 'verified' | 'simulation'; kmh: number } | null;
   previewStart?: number;
+  instrumentStyle: SpeedometerStyle;
+  illustration?: boolean;
   palette: Record<string, number | null | undefined>;
 };
 

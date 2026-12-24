@@ -125,17 +125,19 @@ function TrackControl({
   icon,
   label,
   preview,
+  featured,
 }: {
   action?: () => void;
   icon: HudIconName;
   label: string;
   preview?: boolean;
+  featured: boolean;
 }) {
   const { colors } = useTheme();
   if (!action) {
     return (
       <View
-        style={styles.control}
+        style={[styles.control, featured && styles.featuredControl]}
         importantForAccessibility="no-hide-descendants"
       >
         {preview && <HudIcon name={icon} color={colors.textMuted} size={21} />}
@@ -147,15 +149,24 @@ function TrackControl({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={action}
-      style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.control,
+        featured && styles.featuredControl,
+        pressed && styles.pressed,
+      ]}
     >
-      <HudIcon name={icon} color={colors.textPrimary} size={21} />
+      <HudIcon
+        name={icon}
+        color={colors.textPrimary}
+        size={featured ? 25 : 21}
+      />
     </Pressable>
   );
 }
 
 export function MediaPanel({
   compact,
+  featured = false,
   session,
   onOpenMusic,
   backdrop,
@@ -164,6 +175,7 @@ export function MediaPanel({
   onEnableMediaAccess,
 }: {
   compact: boolean;
+  featured?: boolean;
   statusMessage?: string;
   accessRequired?: boolean;
   onEnableMediaAccess?: () => void;
@@ -177,6 +189,7 @@ export function MediaPanel({
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width, height } = useWindowDimensions();
+  const featuredFull = featured && !compact;
   const surfaceRef = useRef<ComponentRef<typeof View>>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number }>();
   const root = backdrop?.root;
@@ -229,7 +242,13 @@ export function MediaPanel({
           </View>
         )}
         {!session && (
-          <View style={[styles.emptyState, compact && styles.emptyCompact]}>
+          <View
+            style={[
+              styles.emptyState,
+              compact && styles.emptyCompact,
+              featuredFull && styles.featuredEmpty,
+            ]}
+          >
             <View style={styles.emptyHeader}>
               <View
                 style={[
@@ -285,7 +304,13 @@ export function MediaPanel({
           </View>
         )}
         {session && (
-          <View style={[styles.cover, compact && styles.compactCover]}>
+          <View
+            style={[
+              styles.cover,
+              compact && styles.compactCover,
+              featuredFull && styles.featuredCover,
+            ]}
+          >
             <View style={styles.metadata}>
               {session?.preview && (
                 <AppText variant="caption" muted style={styles.kickerText}>
@@ -295,7 +320,14 @@ export function MediaPanel({
               <AppText
                 variant="heading"
                 numberOfLines={2}
-                style={[styles.title, compact && styles.compactTitle]}
+                style={[
+                  styles.title,
+                  compact && styles.compactTitle,
+                  featured &&
+                    (compact
+                      ? styles.featuredTitleCompact
+                      : styles.featuredTitle),
+                ]}
               >
                 {session
                   ? session.title || 'Untitled track'
@@ -309,7 +341,11 @@ export function MediaPanel({
                 </AppText>
               )}
               {!!session?.artist && (
-                <AppText variant="caption" muted numberOfLines={1}>
+                <AppText
+                  variant={featuredFull ? 'label' : 'caption'}
+                  muted
+                  numberOfLines={1}
+                >
                   {session.artist}
                 </AppText>
               )}
@@ -320,6 +356,10 @@ export function MediaPanel({
               style={[
                 styles.artworkFrame,
                 compact && styles.artworkFrameCompact,
+                featured &&
+                  (compact
+                    ? styles.featuredArtworkCompact
+                    : styles.featuredArtwork),
                 { borderColor: colors.glassBorder },
               ]}
             >
@@ -366,7 +406,13 @@ export function MediaPanel({
         {(showTransport ||
           (session?.elapsedSeconds !== undefined &&
             session.durationSeconds !== undefined)) && (
-          <View style={[styles.deck, compact && styles.compactDeck]}>
+          <View
+            style={[
+              styles.deck,
+              compact && styles.compactDeck,
+              featuredFull && styles.featuredDeck,
+            ]}
+          >
             {session && (
               <TrackProgress
                 elapsed={session.elapsedSeconds}
@@ -380,6 +426,7 @@ export function MediaPanel({
                 <TrackControl
                   action={session.previous}
                   preview={session.preview}
+                  featured={featuredFull}
                   icon="prev"
                   label="Previous track"
                 />
@@ -392,19 +439,25 @@ export function MediaPanel({
                     onPress={session.togglePlayback}
                     style={({ pressed }) => [
                       styles.transportButton,
+                      featured && styles.featuredPlay,
+                      featuredFull && styles.featuredPlayFull,
+                      featured && { backgroundColor: colors.accent },
                       pressed && styles.pressed,
                     ]}
                   >
                     <HudIcon
                       name={session.playing ? 'pause' : 'play'}
-                      color={colors.textPrimary}
-                      size={compact ? 24 : 29}
+                      color={
+                        featured ? colors.accentContrast : colors.textPrimary
+                      }
+                      size={featuredFull ? 34 : compact ? 24 : 29}
                     />
                   </Pressable>
                 )}
                 <TrackControl
                   action={session.next}
                   preview={session.preview}
+                  featured={featuredFull}
                   icon="next"
                   label="Next track"
                 />
@@ -575,16 +628,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  openMusic: {
-    alignSelf: 'flex-start',
-    minHeight: touchTarget.minimum,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    gap: 7,
-    alignItems: 'center',
-  },
+  featuredEmpty: { padding: 22, paddingBottom: 8, gap: 18 },
+  featuredCover: { padding: 18, gap: 16 },
+  featuredArtwork: { width: 126, height: 126, borderRadius: 15 },
+  featuredArtworkCompact: { width: 74, height: 74, borderRadius: 10 },
+  featuredTitle: { fontSize: 26, lineHeight: 30 },
+  featuredTitleCompact: { fontSize: 18, lineHeight: 21 },
+  featuredDeck: { paddingHorizontal: 18, paddingBottom: 14, gap: 10 },
+  featuredControl: { width: 56, height: 56 },
+  featuredPlay: { borderRadius: 30 },
+  featuredPlayFull: { minWidth: 66, minHeight: 60 },
   openLabel: { fontSize: 13 },
   pressed: { opacity: 0.72 },
 });

@@ -14,9 +14,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
+import { accentOptions, resolveThemeColors } from '../../design-system/themes';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { HudIcon, type HudIconName } from '../dashboard/components/HudIcon';
+import { dockIconSizes } from '../dashboard/personalization';
 import { getVehicle, vehicles } from '../dashboard/scene/sceneArtwork';
 import { useLauncherPreferences } from './LauncherPreferencesProvider';
 import { clockFormats, showroomDelays, themeOptions } from './preferences';
@@ -27,11 +29,13 @@ import {
   SwitchRow,
   Options,
 } from './SettingsControls';
+import { DashboardSettings } from './DashboardSettings';
 import { SystemSettings } from './SystemSettings';
 import { useApplicationVersion } from './useLauncherSystem';
 
 const categories = [
   { id: 'vehicle', name: 'Vehicle', icon: 'car' },
+  { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
   { id: 'appearance', name: 'Appearance', icon: 'sun' },
   { id: 'startup', name: 'Startup & Driving', icon: 'drive' },
   { id: 'system', name: 'System', icon: 'settings' },
@@ -91,6 +95,7 @@ function VehicleSettings() {
 }
 
 function AppearanceSettings() {
+  const { mode } = useTheme();
   const { preferences, setPreference } = useLauncherPreferences();
   return (
     <SettingsGroup>
@@ -105,6 +110,30 @@ function AppearanceSettings() {
         options={clockChoices}
         value={preferences.clockFormat}
         onChange={value => setPreference('clockFormat', value)}
+      />
+      <Options
+        label="Accent color"
+        value={preferences.accentColor}
+        options={accentOptions.map(option => ({
+          ...option,
+          swatch: resolveThemeColors(mode, option.value).accent,
+        }))}
+        onChange={value => setPreference('accentColor', value)}
+      />
+      <Options
+        label="Dock icon size"
+        options={dockIconSizes}
+        value={preferences.dockIconSize}
+        onChange={value => setPreference('dockIconSize', value)}
+      />
+      <Options
+        label="Application labels"
+        options={[
+          { value: 'show', label: 'Show' },
+          { value: 'hide', label: 'Hide' },
+        ]}
+        value={preferences.dockLabelsVisible ? 'show' : 'hide'}
+        onChange={value => setPreference('dockLabelsVisible', value === 'show')}
       />
     </SettingsGroup>
   );
@@ -185,10 +214,12 @@ export function SettingsScreen({
   onClose,
   onReplay,
   onRunSetup,
+  driving = false,
 }: {
   onClose: () => void;
   onReplay: () => void;
   onRunSetup?: () => void;
+  driving?: boolean;
 }) {
   const { colors } = useTheme();
   const { storageError, retrySave } = useLauncherPreferences();
@@ -364,6 +395,9 @@ export function SettingsScreen({
               contentContainerStyle={styles.content}
             >
               {category.id === 'vehicle' && <VehicleSettings />}
+              {category.id === 'dashboard' && (
+                <DashboardSettings driving={driving} />
+              )}
               {category.id === 'appearance' && <AppearanceSettings />}
               {category.id === 'startup' && (
                 <StartupSettings onReplay={onReplay} />

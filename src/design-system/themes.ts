@@ -68,3 +68,41 @@ export const themes: Record<ThemeMode, ThemeColors> = {
     textMuted: 'rgba(16, 24, 36, 0.55)',
   },
 };
+
+export const accentOptions = [
+  { value: 'blue', label: 'Tonsu Drive Blue' },
+  { value: 'cyan', label: 'Cyan' },
+  { value: 'emerald', label: 'Emerald' },
+  { value: 'amber', label: 'Amber' },
+  { value: 'red', label: 'Red' },
+  { value: 'violet', label: 'Violet' },
+  { value: 'monochrome', label: 'Monochrome' },
+] as const;
+
+export type AccentColor = (typeof accentOptions)[number]['value'];
+
+const accentPalette: Record<
+  Exclude<AccentColor, 'blue'>,
+  Record<ThemeMode, string>
+> = {
+  cyan: { light: '#006272', dark: '#64E3F3' },
+  emerald: { light: '#086649', dark: '#65E5AC' },
+  amber: { light: '#805100', dark: '#FFD078' },
+  red: { light: '#A32A3D', dark: '#FF9A9F' },
+  violet: { light: '#6543A7', dark: '#C8ADFF' },
+  monochrome: { light: '#384454', dark: '#E1E7EF' },
+};
+
+export function resolveThemeColors(
+  mode: ThemeMode,
+  selected: AccentColor,
+): ThemeColors {
+  const base = themes[mode];
+  if (selected === 'blue') return base;
+  const accent = accentPalette[selected][mode];
+  return {
+    ...base,
+    accent,
+    glassBorderActive: accent + (mode === 'dark' ? '73' : '66'),
+  };
+}

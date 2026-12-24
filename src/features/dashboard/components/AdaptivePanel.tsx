@@ -158,6 +158,7 @@ type Props = {
   width: number;
   compact: boolean;
   ready: boolean;
+  showDeviceStatus?: boolean;
   phase: SceneState['phase'];
   previewStart?: number;
   gps: ReturnType<typeof useGpsSpeed>;
@@ -167,12 +168,14 @@ export function AdaptivePanel({
   width,
   compact,
   ready,
+  showDeviceStatus = true,
   phase,
   previewStart,
   gps,
 }: Props) {
   const [gpsSelected, setGpsSelected] = useState(false);
-  const showSpeedometer = phase !== 'showroom' || gpsSelected;
+  const showSpeedometer =
+    !showDeviceStatus || phase !== 'showroom' || gpsSelected;
   const status = useForegroundRefresh(
     loadStatus,
     ready && !showSpeedometer,
@@ -223,35 +226,37 @@ export function AdaptivePanel({
           },
         ]}
       >
-        <Animated.View
-          pointerEvents={showSpeedometer ? 'none' : 'auto'}
-          importantForAccessibility={
-            showSpeedometer ? 'no-hide-descendants' : 'auto'
-          }
-          style={[
-            styles.layer,
-            {
-              opacity: progress.interpolate({
-                inputRange: [0, 0.18, 0.55, 1],
-                outputRange: [1, 1, 0, 0],
-              }),
-              transform: [
-                {
-                  translateY: progress.interpolate({
-                    inputRange: [0, 0.55, 1],
-                    outputRange: [0, 12, 12],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <ShowroomStatus
-            status={status}
-            compact={compact}
-            progress={progress}
-          />
-        </Animated.View>
+        {showDeviceStatus && (
+          <Animated.View
+            pointerEvents={showSpeedometer ? 'none' : 'auto'}
+            importantForAccessibility={
+              showSpeedometer ? 'no-hide-descendants' : 'auto'
+            }
+            style={[
+              styles.layer,
+              {
+                opacity: progress.interpolate({
+                  inputRange: [0, 0.18, 0.55, 1],
+                  outputRange: [1, 1, 0, 0],
+                }),
+                transform: [
+                  {
+                    translateY: progress.interpolate({
+                      inputRange: [0, 0.55, 1],
+                      outputRange: [0, 12, 12],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <ShowroomStatus
+              status={status}
+              compact={compact}
+              progress={progress}
+            />
+          </Animated.View>
+        )}
         <Animated.View
           pointerEvents={showSpeedometer ? 'auto' : 'none'}
           importantForAccessibility={
@@ -259,7 +264,7 @@ export function AdaptivePanel({
           }
           style={[
             styles.layer,
-            {
+            showDeviceStatus && {
               opacity: progress.interpolate({
                 inputRange: [0, 0.12, 0.52, 1],
                 outputRange: [0, 0, 0.86, 1],
@@ -282,21 +287,16 @@ export function AdaptivePanel({
           ]}
         >
           {showSpeedometer && (
-            <Speedometer
-              reading={previewStart === undefined ? gps.reading : null}
-              statusLabel={gpsLabels[gps.status]}
-              onResolveStatus={
-                previewStart === undefined ? gps.action : undefined
-              }
-              actionLabel={gps.actionLabel}
+            <DashboardSpeed
               width={width}
+              phase={phase}
               previewStart={previewStart}
-              starting={phase === 'transitioning'}
+              gps={gps}
             />
           )}
         </Animated.View>
       </View>
-      {phase === 'showroom' && ready && (
+      {showDeviceStatus && phase === 'showroom' && ready && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -311,6 +311,25 @@ export function AdaptivePanel({
         </Pressable>
       )}
     </View>
+  );
+}
+
+function DashboardSpeed({
+  width,
+  phase,
+  previewStart,
+  gps,
+}: Pick<Props, 'width' | 'phase' | 'previewStart' | 'gps'>) {
+  return (
+    <Speedometer
+      reading={previewStart === undefined ? gps.reading : null}
+      statusLabel={gpsLabels[gps.status]}
+      onResolveStatus={previewStart === undefined ? gps.action : undefined}
+      actionLabel={gps.actionLabel}
+      width={width}
+      previewStart={previewStart}
+      starting={phase === 'transitioning'}
+    />
   );
 }
 

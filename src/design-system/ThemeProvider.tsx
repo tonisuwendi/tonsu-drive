@@ -14,7 +14,7 @@ import {
   useLauncherPreferences,
 } from '../features/settings/LauncherPreferencesProvider';
 import { resolveTheme } from '../features/settings/preferences';
-import { themes, type ThemeColors, type ThemeMode } from './themes';
+import { resolveThemeColors, type ThemeColors, type ThemeMode } from './themes';
 
 type ThemeContextValue = {
   mode: ThemeMode;
@@ -34,7 +34,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
 function LauncherTheme({ children }: PropsWithChildren) {
   const {
-    preferences: { theme },
+    preferences: { theme, accentColor },
     setPreference,
   } = useLauncherPreferences();
   const [, setAutoMode] = useState(() => resolveTheme('auto', new Date()));
@@ -61,10 +61,10 @@ function LauncherTheme({ children }: PropsWithChildren) {
   const value = useMemo(
     () => ({
       mode,
-      colors: themes[mode],
+      colors: resolveThemeColors(mode, accentColor),
       toggleTheme,
     }),
-    [mode, toggleTheme],
+    [mode, accentColor, toggleTheme],
   );
 
   return (

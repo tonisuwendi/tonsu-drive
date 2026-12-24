@@ -89,7 +89,7 @@ export function Options<T extends string | number>({
   onChange,
 }: {
   label: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; swatch?: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -121,6 +121,19 @@ export function Options<T extends string | number>({
                 },
               ]}
             >
+              {option.swatch && (
+                <View
+                  style={[
+                    styles.swatch,
+                    {
+                      backgroundColor: option.swatch,
+                      borderColor: checked
+                        ? colors.accentContrast
+                        : colors.border,
+                    },
+                  ]}
+                />
+              )}
               <AppText
                 variant="label"
                 style={{
@@ -180,7 +193,10 @@ const styles = StyleSheet.create({
   switch: { minHeight: touchTarget.comfortable, minWidth: 64 },
   optionGroup: { paddingVertical: spacing.md, gap: spacing.sm },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  swatch: { width: 18, height: 18, borderRadius: 9, borderWidth: 1 },
   option: {
+    flexDirection: 'row',
+    gap: spacing.xs,
     minHeight: touchTarget.comfortable,
     minWidth: 104,
     paddingHorizontal: spacing.md,
