@@ -1,0 +1,27 @@
+# Launcher settings
+
+Open **Tonsu Drive Settings** from the dashboard dock. Use **Dashboard** or Android Back to return. The settings screen uses the launcher theme and clock format, as does All Apps.
+
+| Category          | Controls                                                                                                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vehicle           | Preview and select an installed skin. Toyota Rush is the default and the only bundled skin.                                                                                            |
+| Appearance        | Light, Dark, or Auto. Auto uses local time and selects Light from 06:00 until 18:00. Choose a 12-hour or 24-hour clock. The dashboard’s theme shortcut sets the opposite manual theme. |
+| Startup & Driving | Turn the startup animation on or off, replay it on demand, toggle GPS-based scene switching, and set the return delay to 30 seconds, 1 minute, 3 minutes, or 5 minutes.                |
+| System            | Check precise or approximate location permission, notification listener authorization, and Android’s resolved default home app. Open Android Settings or choose **Run setup again**.   |
+| About             | View the version of the installed Android build and open the GitHub repository or MIT license.                                                                                         |
+
+## Defaults and storage
+
+Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation enabled, automatic driving enabled, and a one-minute return delay. The launcher waits for Android SharedPreferences before opening [first-time setup](onboarding.md) or the dashboard. It validates a versioned snapshot field by field and falls back to defaults for unsupported values or unreadable data. Writes save the entire snapshot to the private `launcher` store under `preferences.v1`. The dock continues to store its pins independently.
+
+`src/features/dashboard/scene/sceneArtwork.ts` registers vehicle identifiers and their existing showroom, road, departure, and startup artwork. Add a vehicle definition with matching assets to make it available in Settings. The current startup and departure layouts expect the existing camera and atlas geometry.
+
+## Driving and lifecycle
+
+The startup preference applies to a fresh launcher session. Replay closes Settings and starts the existing intro from the showroom. Foregrounding the launcher keeps the current session. GPS remains available for the speedometer when automatic driving is disabled. Disabling automatic driving returns the dashboard to the showroom. The development-only Drive Preview uses its own simulation, and a GPS outage clears movement evidence. See [Automatic GPS scene switching](automatic-scene-switching.md).
+
+System status refreshes after you return from Android Settings. GPS requires precise location access. Notification access reflects the listener authorization, which can be granted even while Android is reconnecting the media service. Home selection tries Android's Home app page, then Default apps, then the main Settings screen when a vendor does not expose the dedicated activity. A vendor-specific launcher may require its own selection screen.
+
+## Verification
+
+Use a landscape emulator or head unit at 1280 × 720 to check each category, both themes, Android Back, and the Dashboard shortcut. Change the clock, theme, startup switch, and driving preferences, then force-stop and relaunch to verify restoration. Open system settings, change a permission or home app, and return to check that the status updates. Verify real GPS transitions on hardware with a reliable fix.

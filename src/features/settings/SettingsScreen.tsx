@@ -1,0 +1,475 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Image,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppText } from '../../components/ui/AppText';
+import { radius, spacing, touchTarget } from '../../design-system/tokens';
+import { accentOptions, resolveThemeColors } from '../../design-system/themes';
+import { useTheme } from '../../design-system/ThemeProvider';
+import { HeaderClock } from '../dashboard/components/HeaderClock';
+import { HudIcon, type HudIconName } from '../dashboard/components/HudIcon';
+import { dockIconSizes } from '../dashboard/personalization';
+import { getVehicle, vehicles } from '../dashboard/scene/sceneArtwork';
+import { useLauncherPreferences } from './LauncherPreferencesProvider';
+import { clockFormats, showroomDelays, themeOptions } from './preferences';
+import {
+  SettingsAction,
+  SettingsGroup,
+  SettingsRow,
+  SwitchRow,
+  Options,
+} from './SettingsControls';
+import { DashboardSettings } from './DashboardSettings';
+import { SystemSettings } from './SystemSettings';
+import { useApplicationVersion } from './useLauncherSystem';
+
+const categories = [
+  { id: 'vehicle', name: 'Vehicle', icon: 'car' },
+  { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
+  { id: 'appearance', name: 'Appearance', icon: 'sun' },
+  { id: 'startup', name: 'Startup & Driving', icon: 'drive' },
+  { id: 'system', name: 'System', icon: 'settings' },
+  { id: 'about', name: 'About', icon: 'mark' },
+] as const satisfies readonly { id: string; name: string; icon: HudIconName }[];
+
+const themeChoices = themeOptions.map(value => ({
+  value,
+  label: value[0].toUpperCase() + value.slice(1),
+}));
+const clockChoices = clockFormats.map(value => ({ value, label: value }));
+const delayChoices = showroomDelays.map(value => ({
+  value,
+  label:
+    value === 30
+      ? '30 seconds'
+      : value === 60
+      ? '1 minute'
+      : `${value / 60} minutes`,
+}));
+
+function VehicleSettings() {
+  const { mode, colors } = useTheme();
+  const { height } = useWindowDimensions();
+  const previewHeight = Math.min(365, Math.max(132, height - 240));
+  const { preferences, setPreference } = useLauncherPreferences();
+  const vehicle = getVehicle(preferences.vehicle);
+  return (
+    <View style={styles.vehicle}>
+      <View
+        style={[
+          styles.vehicleFrame,
+          {
+            height: previewHeight,
+            maxWidth: (previewHeight * 16) / 9,
+            backgroundColor: colors.canvasBase,
+          },
+        ]}
+      >
+        <Image
+          accessibilityLabel={`${vehicle.name} in the showroom`}
+          accessible
+          fadeDuration={0}
+          resizeMode="contain"
+          source={vehicle.showroom[mode]}
+          style={styles.vehicleImage}
+        />
+      </View>
+      <Options
+        label="Vehicle skin"
+        options={vehicles.map(skin => ({ value: skin.id, label: skin.name }))}
+        value={preferences.vehicle}
+        onChange={value => setPreference('vehicle', value)}
+      />
+    </View>
+  );
+}
+
+function AppearanceSettings() {
+  const { mode } = useTheme();
+  const { preferences, setPreference } = useLauncherPreferences();
+  return (
+    <SettingsGroup>
+      <Options
+        label="Theme"
+        options={themeChoices}
+        value={preferences.theme}
+        onChange={value => setPreference('theme', value)}
+      />
+      <Options
+        label="Clock format"
+        options={clockChoices}
+        value={preferences.clockFormat}
+        onChange={value => setPreference('clockFormat', value)}
+      />
+      <Options
+        label="Accent color"
+        value={preferences.accentColor}
+        options={accentOptions.map(option => ({
+          ...option,
+          swatch: resolveThemeColors(mode, option.value).accent,
+        }))}
+        onChange={value => setPreference('accentColor', value)}
+      />
+      <Options
+        label="Dock icon size"
+        options={dockIconSizes}
+        value={preferences.dockIconSize}
+        onChange={value => setPreference('dockIconSize', value)}
+      />
+      <Options
+        label="Application labels"
+        options={[
+          { value: 'show', label: 'Show' },
+          { value: 'hide', label: 'Hide' },
+        ]}
+        value={preferences.dockLabelsVisible ? 'show' : 'hide'}
+        onChange={value => setPreference('dockLabelsVisible', value === 'show')}
+      />
+    </SettingsGroup>
+  );
+}
+
+function StartupSettings({ onReplay }: { onReplay: () => void }) {
+  const { preferences, setPreference } = useLauncherPreferences();
+  return (
+    <SettingsGroup>
+      <SwitchRow
+        label="Startup animation"
+        value={preferences.startupAnimation}
+        onChange={value => setPreference('startupAnimation', value)}
+      />
+      <SettingsRow title="Startup preview">
+        <SettingsAction label="Replay animation" onPress={onReplay} />
+      </SettingsRow>
+      <SwitchRow
+        label="Automatic driving mode"
+        value={preferences.automaticDriving}
+        onChange={value => setPreference('automaticDriving', value)}
+      />
+      <Options
+        label="Return to showroom delay"
+        options={delayChoices}
+        value={preferences.showroomDelaySeconds}
+        onChange={value => setPreference('showroomDelaySeconds', value)}
+      />
+    </SettingsGroup>
+  );
+}
+
+const repository = 'https://github.com/tonisuwendi/tonsu-drive';
+function AboutSettings() {
+  const version = useApplicationVersion();
+  const [error, setError] = useState<string>();
+
+  async function openLink(url: string) {
+    setError(undefined);
+    try {
+      await Linking.openURL(url);
+    } catch {
+      setError('Unable to open the link.');
+    }
+  }
+
+  return (
+    <View style={styles.about}>
+      <View style={styles.aboutCopy}>
+        <AppText variant="heading">Tonsu Drive</AppText>
+        <AppText muted>
+          {version ? `Version ${version}` : 'Version unavailable'}
+        </AppText>
+        <AppText>Open-source Android launcher for in-car head units.</AppText>
+      </View>
+      <SettingsGroup>
+        <SettingsRow title="Source code">
+          <SettingsAction
+            link
+            label="Open GitHub repository"
+            onPress={() => openLink(repository)}
+          />
+        </SettingsRow>
+        <SettingsRow title="License" detail="MIT · Tonsu Drive contributors">
+          <SettingsAction
+            link
+            label="Read license"
+            onPress={() => openLink(`${repository}/blob/HEAD/LICENSE`)}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      {error && <AppText accessibilityRole="alert">{error}</AppText>}
+    </View>
+  );
+}
+
+export function SettingsScreen({
+  onClose,
+  onReplay,
+  onRunSetup,
+  driving = false,
+}: {
+  onClose: () => void;
+  onReplay: () => void;
+  onRunSetup?: () => void;
+  driving?: boolean;
+}) {
+  const { colors } = useTheme();
+  const { storageError, retrySave } = useLauncherPreferences();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 1000 || height < 600;
+  const [category, setCategory] = useState<(typeof categories)[number]>(
+    categories[0],
+  );
+  const opacity = useRef(new Animated.Value(1)).current;
+  const contentAnimation = useRef<Animated.CompositeAnimation | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  useEffect(() => {
+    let pending = true;
+    const listener = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      enabled => {
+        pending = false;
+        setReducedMotion(enabled);
+      },
+    );
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(enabled => {
+        if (pending) setReducedMotion(enabled);
+      })
+      .catch(() => {});
+    return () => {
+      pending = false;
+      listener.remove();
+      contentAnimation.current?.stop();
+    };
+  }, []);
+
+  function select(next: typeof category) {
+    if (category === next) return;
+    setCategory(next);
+    contentAnimation.current?.stop();
+    opacity.setValue(reducedMotion ? 1 : 0.55);
+    if (reducedMotion) return;
+    const animation = Animated.timing(opacity, {
+      toValue: 1,
+      duration: 160,
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    contentAnimation.current = animation;
+    animation.start();
+  }
+
+  return (
+    <Modal
+      visible
+      animationType={reducedMotion ? 'none' : 'fade'}
+      presentationStyle="fullScreen"
+      statusBarTranslucent
+      navigationBarTranslucent
+      supportedOrientations={['landscape', 'portrait']}
+      onRequestClose={onClose}
+    >
+      <SafeAreaView
+        style={[styles.screen, { backgroundColor: colors.canvasBase }]}
+      >
+        <View
+          style={[
+            styles.rail,
+            {
+              width: Math.max(150, Math.min(280, Math.round(width * 0.23))),
+              padding: compact ? spacing.sm : spacing.lg,
+              backgroundColor: colors.surface,
+            },
+          ]}
+        >
+          <AppText
+            variant="heading"
+            accessibilityRole="header"
+            style={styles.railHeading}
+          >
+            Settings
+          </AppText>
+          <ScrollView
+            contentContainerStyle={styles.navigation}
+            showsVerticalScrollIndicator={false}
+          >
+            {categories.map(item => {
+              const selected = item === category;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityLabel={item.name}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => select(item)}
+                  style={({ pressed }) => [
+                    styles.navItem,
+                    {
+                      backgroundColor:
+                        selected || pressed
+                          ? colors.surfaceElevated
+                          : 'transparent',
+                    },
+                  ]}
+                >
+                  {selected && (
+                    <View
+                      style={[
+                        styles.selection,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    />
+                  )}
+                  <HudIcon
+                    name={item.icon}
+                    size={22}
+                    color={selected ? colors.accent : colors.textSecondary}
+                  />
+                  <AppText
+                    variant="label"
+                    style={[
+                      styles.navLabel,
+                      { color: selected ? colors.accent : colors.textPrimary },
+                    ]}
+                  >
+                    {item.name}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onClose}
+            style={({ pressed }) => [
+              styles.back,
+              pressed && { backgroundColor: colors.surfaceElevated },
+            ]}
+          >
+            <HudIcon name="home" size={22} color={colors.accent} />
+            <AppText variant="label">Dashboard</AppText>
+          </Pressable>
+        </View>
+
+        <View
+          style={[
+            styles.main,
+            { paddingHorizontal: compact ? spacing.md : spacing.xxl },
+          ]}
+        >
+          <View style={[styles.header, compact && styles.compactHeader]}>
+            <AppText
+              variant={compact ? 'heading' : 'display'}
+              accessibilityRole="header"
+              style={styles.categoryTitle}
+            >
+              {category.name}
+            </AppText>
+            <HeaderClock />
+          </View>
+          {storageError && (
+            <SettingsRow
+              title={
+                storageError === 'save'
+                  ? 'Unable to save preferences.'
+                  : 'Unable to load saved preferences.'
+              }
+            >
+              {storageError === 'save' && (
+                <SettingsAction label="Retry save" onPress={retrySave} />
+              )}
+            </SettingsRow>
+          )}
+          <Animated.View style={[styles.main, { opacity }]}>
+            <ScrollView
+              key={category.id}
+              contentContainerStyle={styles.content}
+            >
+              {category.id === 'vehicle' && <VehicleSettings />}
+              {category.id === 'dashboard' && (
+                <DashboardSettings driving={driving} />
+              )}
+              {category.id === 'appearance' && <AppearanceSettings />}
+              {category.id === 'startup' && (
+                <StartupSettings onReplay={onReplay} />
+              )}
+              {category.id === 'system' && (
+                <SystemSettings onRunSetup={onRunSetup} />
+              )}
+              {category.id === 'about' && <AboutSettings />}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, flexDirection: 'row' },
+  rail: { gap: spacing.md },
+  railHeading: { paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
+  navigation: { gap: spacing.xxs, paddingVertical: spacing.xs },
+  navItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: touchTarget.comfortable,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
+  navLabel: { flexShrink: 1, fontSize: 16 },
+  selection: {
+    position: 'absolute',
+    width: 3,
+    left: 0,
+    top: 12,
+    bottom: 12,
+    borderRadius: 2,
+  },
+  back: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: touchTarget.comfortable,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  main: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.md,
+  },
+  compactHeader: { paddingTop: spacing.md, paddingBottom: spacing.xs },
+  categoryTitle: { flexShrink: 1 },
+  content: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
+    maxWidth: 900,
+    width: '100%',
+  },
+  vehicle: { maxWidth: 720 },
+  vehicleFrame: {
+    width: '100%',
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  vehicleImage: { width: '100%', height: '100%' },
+  about: { gap: spacing.lg },
+  aboutCopy: { gap: spacing.xs, paddingVertical: spacing.sm },
+});
