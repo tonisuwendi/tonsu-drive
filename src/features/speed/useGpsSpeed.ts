@@ -6,6 +6,11 @@ import {
   NativeEventEmitter,
   PermissionsAndroid,
 } from 'react-native';
+import {
+  noDrivingInformation,
+  updateDrivingInformation,
+  type DrivingInformation,
+} from '../driving/drivingInformation';
 import type { SpeedReading } from '../dashboard/components/Speedometer';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { gpsSpeed, type GpsEvent, type GpsStatus } from './gpsSpeed';
@@ -16,11 +21,13 @@ type State = {
   status: GpsStatus;
   reading: SpeedReading;
   sample: MotionSample | null;
+  drivingInformation: DrivingInformation;
 };
 const unavailable: State = {
   status: 'unavailable',
   reading: null,
   sample: null,
+  drivingInformation: noDrivingInformation,
 };
 
 export function useGpsSpeed(enabled: boolean) {
@@ -38,7 +45,13 @@ export function useGpsSpeed(enabled: boolean) {
     let expiry: ReturnType<typeof setTimeout> | undefined;
     const clear = () => {
       clearTimeout(expiry);
-      setState(unavailable);
+      setState(current => ({
+        ...unavailable,
+        drivingInformation: updateDrivingInformation(
+          current.drivingInformation,
+          'unavailable',
+        ),
+      }));
     };
     const subscription = new NativeEventEmitter(bridge).addListener(
       'GpsSpeedChanged',
@@ -46,38 +59,50 @@ export function useGpsSpeed(enabled: boolean) {
         const event = value as GpsEvent;
         if (!active.current) return;
         clearTimeout(expiry);
-        if (event.status !== 'available') {
-          setState({ status: event.status, reading: null, sample: null });
-          return;
-        }
         const remaining = Math.min(
           3000,
           event.expiresInMs - Math.max(0, Date.now() - event.emittedAt),
         );
+        const fresh = Number.isFinite(remaining) && remaining > 0;
         const kmh = event.kmh;
-        if (
-          typeof kmh !== 'number' ||
-          !Number.isFinite(kmh) ||
-          kmh < 0 ||
-          !Number.isFinite(remaining) ||
-          remaining <= 0
-        ) {
-          clear();
-          return;
-        }
-        const reading: SpeedReading = event.simulated
-          ? { kind: 'simulation', kmh }
-          : { kind: 'verified', kmh, source: 'GPS speed' };
+        const hasSpeed =
+          event.status === 'available' &&
+          fresh &&
+          typeof kmh === 'number' &&
+          Number.isFinite(kmh) &&
+          kmh >= 0;
+        const reading: SpeedReading = hasSpeed
+          ? event.simulated
+            ? { kind: 'simulation', kmh }
+            : { kind: 'verified', kmh, source: 'GPS speed' }
+          : null;
         const receivedAt = monotonicNow();
-        // Publish every fix, including unchanged speeds, for continuity evidence.
-        setState({
-          status: 'available',
+        const position =
+          event.positionStatus ??
+          (event.status === 'available' ? 'unavailable' : event.status);
+        const positionStatus =
+          position === 'available' && (!fresh || event.simulated)
+            ? 'unavailable'
+            : position;
+        // Publish every speed fix, including unchanged speeds, for continuity evidence.
+        setState(current => ({
+          status:
+            event.status === 'available' && !hasSpeed
+              ? 'unavailable'
+              : event.status,
           reading,
-          sample: event.simulated
-            ? null
-            : { kmh, receivedAt, validUntil: receivedAt + remaining },
-        });
-        expiry = setTimeout(clear, remaining);
+          sample:
+            hasSpeed && !event.simulated
+              ? { kmh, receivedAt, validUntil: receivedAt + remaining }
+              : null,
+          drivingInformation: updateDrivingInformation(
+            current.drivingInformation,
+            positionStatus,
+            event,
+          ),
+        }));
+        if (hasSpeed || positionStatus === 'available')
+          expiry = setTimeout(clear, remaining);
       },
     );
     const foreground = (value: string | null | undefined) => {

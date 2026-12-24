@@ -16,6 +16,12 @@ Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation en
 
 `src/features/dashboard/scene/sceneArtwork.ts` registers vehicle identifiers and their existing showroom, road, departure, and startup artwork. Add a vehicle definition with matching assets to make it available in Settings. The current startup and departure layouts expect the existing camera and atlas geometry.
 
+## Driving Information
+
+The Dashboard tab controls the compass, elevation, and GPS status independently. All three are enabled by default during a drive, including for existing installations. Tap **GPS available** to see the estimated horizontal position accuracy in meters. The showroom reports GPS availability in its connectivity panel.
+
+The compass follows reliable GPS course during movement and displays **Last course** when it holds the last trusted direction. Elevation uses rounded GPS altitude relative to WGS84 and displays an unavailable state when vertical uncertainty is missing or too large. Both use the existing Android GPS stream that supplies speed and the Trip Computer.
+
 ## Driving and lifecycle
 
 The startup preference applies to a fresh launcher session. Replay closes Settings and starts the existing intro from the showroom. Foregrounding the launcher keeps the current session. GPS remains available for the speedometer when automatic driving is disabled. Disabling automatic driving returns the dashboard to the showroom. The development-only Drive Preview uses its own simulation, and a GPS outage clears movement evidence. See [Automatic GPS scene switching](automatic-scene-switching.md).

@@ -1,4 +1,5 @@
 import { NativeModules, Platform } from 'react-native';
+import type { DrivingFix } from '../driving/drivingInformation';
 
 export type GpsStatus =
   | 'permissionRequired'
@@ -6,7 +7,8 @@ export type GpsStatus =
   | 'waiting'
   | 'unavailable'
   | 'available';
-export type GpsEvent = {
+export type GpsEvent = DrivingFix & {
+  positionStatus?: GpsStatus;
   status: GpsStatus;
   kmh?: number;
   simulated?: boolean;
@@ -16,6 +18,7 @@ export type GpsEvent = {
 type GpsBridge = {
   start(): void;
   stop(): void;
+  getPreviewDrivingFix?(startedAt: number): Promise<DrivingFix | null>;
   addListener(event: string): void;
   removeListeners(count: number): void;
 };

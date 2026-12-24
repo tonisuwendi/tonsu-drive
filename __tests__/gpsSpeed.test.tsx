@@ -168,3 +168,94 @@ test('permission grant starts GPS and mock samples remain labeled simulated', as
   expect(current.reading).toEqual({ kind: 'simulation', kmh: 36 });
   expect(current.sample).toBeNull();
 });
+
+test('position remains available without trusted speed, expires, and recovers independently', async () => {
+  await act(async () =>
+    emit(
+      event('unavailable', undefined, {
+        positionStatus: 'available',
+        horizontalAccuracyM: 8.2,
+        altitudeM: 113,
+        verticalAccuracyM: 8,
+      }),
+    ),
+  );
+  expect(current.reading).toBeNull();
+  expect(current.drivingInformation).toEqual({
+    status: 'available',
+    course: null,
+    elevationM: 110,
+    horizontalAccuracyM: 9,
+  });
+  await act(async () => jest.advanceTimersByTime(3000));
+  expect(current.drivingInformation).toEqual({
+    status: 'unavailable',
+    course: null,
+  });
+  await act(async () => emit(event('waiting')));
+  expect(current.drivingInformation.status).toBe('waiting');
+  await act(async () =>
+    emit(
+      event('available', 40, {
+        positionStatus: 'available',
+        courseDegrees: 359,
+        horizontalAccuracyM: 5,
+      }),
+    ),
+  );
+  expect(current.drivingInformation).toMatchObject({
+    status: 'available',
+    course: { degrees: 359, live: true },
+    horizontalAccuracyM: 5,
+  });
+});
+
+test('a stop or signal loss holds course, simulated fixes cannot replace it, and permission loss clears it', async () => {
+  const courseFix = { positionStatus: 'available', courseDegrees: 1 } as const;
+  await act(async () => emit(event('available', 50, courseFix)));
+  await act(async () =>
+    emit(
+      event('available', 0, {
+        positionStatus: 'available',
+        horizontalAccuracyM: 5,
+        altitudeM: 64,
+      }),
+    ),
+  );
+  expect(current.drivingInformation).toMatchObject({
+    status: 'available',
+    course: { degrees: 1, live: false },
+    elevationM: undefined,
+  });
+  await act(async () =>
+    emit(
+      event('available', 45, {
+        ...courseFix,
+        courseDegrees: 180,
+        simulated: true,
+      }),
+    ),
+  );
+  expect(current.drivingInformation).toEqual({
+    status: 'unavailable',
+    course: { degrees: 1, live: false },
+  });
+  await act(async () =>
+    emit(
+      event('available', 45, {
+        ...courseFix,
+        courseDegrees: 180,
+        emittedAt: Date.now() - 4000,
+      }),
+    ),
+  );
+  expect(current.drivingInformation.course).toEqual({
+    degrees: 1,
+    live: false,
+  });
+  await act(async () => emit(event('permissionRequired')));
+  expect(current.drivingInformation).toEqual({
+    status: 'permissionRequired',
+    course: null,
+  });
+});

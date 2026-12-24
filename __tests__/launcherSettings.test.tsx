@@ -14,6 +14,7 @@ import {
   SpeedometerFace,
 } from '../src/features/dashboard/components/Speedometer';
 import { VehicleStage } from '../src/features/dashboard/components/VehicleStage';
+import { noDrivingInformation } from '../src/features/driving/drivingInformation';
 import { useGpsSpeed } from '../src/features/speed/useGpsSpeed';
 import { monotonicNow } from '../src/features/speed/monotonicTime';
 import { activeMedia } from '../src/features/media/activeMedia';
@@ -93,6 +94,7 @@ const unavailable: ReturnType<typeof useGpsSpeed> = {
   status: 'unavailable',
   reading: null,
   sample: null,
+  drivingInformation: noDrivingInformation,
   action: undefined,
   actionLabel: 'Enable precise location',
 };
@@ -217,6 +219,28 @@ test('disabling automatic driving returns to showroom and still accepts GPS spee
   await press('Dashboard');
   await press('Media Focus');
   await press('Digital');
+  expect(
+    tree.root.findAllByProps({ accessibilityLabel: 'Course unavailable' })
+      .length,
+  ).toBeGreaterThan(0);
+  await toggle('Show compass', false);
+  expect(
+    tree.root.findAllByProps({ accessibilityLabel: 'Course unavailable' }),
+  ).toHaveLength(0);
+  await toggle('Show elevation', false);
+  await toggle('Show GPS status', false);
+  expect(
+    tree.root.findAllByProps({ testID: 'driving-information' }),
+  ).toHaveLength(0);
+  expect(decodePreferences(write.mock.lastCall![0])).toMatchObject({
+    showCompass: false,
+    showElevation: false,
+    showGpsStatus: false,
+  });
+  await toggle('Show GPS status', true);
+  expect(
+    tree.root.findAllByProps({ testID: 'driving-information' }).length,
+  ).toBeGreaterThan(0);
   expect(stage.props.scene.phase).toBe('driving');
   expect(
     tree.root

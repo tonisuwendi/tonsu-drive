@@ -1,6 +1,7 @@
 package com.tonsudrive
 
 import android.os.SystemClock
+import kotlin.math.sin
 import com.tonsudrive.trip.TripRecord
 
 // Run the launch once before entering the repeating cruise and traffic-stop cycle.
@@ -28,6 +29,18 @@ internal class PreviewDrive private constructor(private val startedAt: Long, pri
       sampleLeg(legs[index], time, previousDistance)
     }
 
+    fun drivingFix(): DrivingFix {
+      val meters = distance / 3.6
+      // Distance-based bends and hills hold still through the traffic stop.
+      val course = 350 + 32 * sin(meters / 170) + 16 * sin(meters / 460)
+      return DrivingFix(
+        horizontalAccuracyM = 6f,
+        courseDegrees = if (kmh >= 9) ((course + 360) % 360).toFloat() else null,
+        altitudeM = 115 + 14 * sin(meters / 270) + 7 * sin(meters / 95),
+        verticalAccuracyM = 5f,
+      )
+    }
+
     private fun sampleLeg(leg: Leg, time: Double, previousDistance: Double) {
       val t = ((time - leg.start) / leg.seconds).coerceIn(0.0, 1.0)
       val t2 = t * t
@@ -53,6 +66,7 @@ internal class PreviewDrive private constructor(private val startedAt: Long, pri
     }
   }
 
+  fun drivingFix() = Sample().also { sample(SystemClock.uptimeMillis(), it) }.drivingFix()
 
   fun trip(): Pair<TripRecord, Boolean> {
     val elapsedMs = ((pausedAt ?: SystemClock.uptimeMillis()) - uptime).coerceAtLeast(0)

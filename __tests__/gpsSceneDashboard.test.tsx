@@ -8,6 +8,7 @@ import { VehicleStage } from '../src/features/dashboard/components/VehicleStage'
 import { DockBar } from '../src/features/dashboard/components/DockBar';
 import { ConnectedMediaPanel } from '../src/features/media/ConnectedMediaPanel';
 import { Speedometer } from '../src/features/dashboard/components/Speedometer';
+import { noDrivingInformation } from '../src/features/driving/drivingInformation';
 import { useGpsSpeed } from '../src/features/speed/useGpsSpeed';
 import { monotonicNow } from '../src/features/speed/monotonicTime';
 
@@ -37,6 +38,7 @@ test('GPS switches both directions repeatedly while startup, media, dock and the
     status: 'unavailable',
     reading: null,
     sample: null,
+    drivingInformation: noDrivingInformation,
     action: undefined,
     actionLabel: 'Enable precise location',
   };
@@ -67,8 +69,11 @@ test('GPS switches both directions repeatedly while startup, media, dock and the
     progress.addListener(({ value }) => frames.push(value));
     const dock = tree!.root.findByType(DockBar);
     const media = tree!.root.findByType(ConnectedMediaPanel);
+    const information = () =>
+      tree!.root.findAllByProps({ testID: 'driving-information' });
     for (let cycle = 0; cycle < 2; cycle++) {
       expect(stage.props.scene.phase).toBe('showroom');
+      expect(information()).toHaveLength(0);
       await fix(3);
       await fix(3);
       frames.length = 0;
@@ -76,6 +81,7 @@ test('GPS switches both directions repeatedly while startup, media, dock and the
       expect(stage.props.scene.phase).toBe('transitioning');
       await advance(3000);
       expect(stage.props.scene.phase).toBe('driving');
+      expect(information()[0].props.importantForAccessibility).toBe('auto');
       expect(frames.some(value => value > 0 && value < 1)).toBe(true);
       frames.length = 0;
       expect(
@@ -83,8 +89,12 @@ test('GPS switches both directions repeatedly while startup, media, dock and the
       ).toBeUndefined();
       for (let second = 0; second <= 60; second++) await fix(0);
       expect(stage.props.scene.phase).toBe('returning');
+      expect(information()[0].props.importantForAccessibility).toBe(
+        'no-hide-descendants',
+      );
       await advance(1000);
       expect(stage.props.scene.phase).toBe('showroom');
+      expect(information()).toHaveLength(0);
       expect(frames.some(value => value > 0 && value < 1)).toBe(true);
       expect(panel.props.sceneProgress).toBe(progress);
       expect(tree!.root.findByType(DockBar)).toBe(dock);

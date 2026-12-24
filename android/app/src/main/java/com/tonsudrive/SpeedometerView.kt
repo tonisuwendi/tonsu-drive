@@ -149,10 +149,12 @@ class SpeedometerView(context: Context) : View(context) {
     this.glow = glow
     this.glint = glint
     textShadow = halo or (0xEE shl 24)
+    // Keep contrast behind the readout as lane markings pass through the dial.
+    val haloTint = halo and 0x00FFFFFF
     haloShader = RadialGradient(
       CENTER_X, 107f, 112f,
-      intArrayOf(halo, halo, halo and 0x00FFFFFF),
-      floatArrayOf(0f, 0.24f, 1f), Shader.TileMode.CLAMP,
+      intArrayOf(haloTint or (0xDA shl 24), halo, haloTint or (0x52 shl 24), haloTint),
+      floatArrayOf(0f, 0.38f, 0.75f, 1f), Shader.TileMode.CLAMP,
     )
     arcShader = SweepGradient(
       CENTER_X, CENTER_Y,

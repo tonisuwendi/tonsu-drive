@@ -59,6 +59,64 @@ function LayoutPreview({
           <AppText style={[styles.previewClock, { left: margin * scale }]}>
             10:24
           </AppText>
+          {driving &&
+            (preferences.showCompass ||
+              preferences.showElevation ||
+              preferences.showGpsStatus) && (
+              <View
+                style={[
+                  styles.miniDrivingInformation,
+                  {
+                    right: scale * (margin + 66),
+                    backgroundColor: colors.glassSurfaceStrong,
+                  },
+                ]}
+              >
+                {preferences.showCompass && (
+                  <>
+                    <View
+                      style={[
+                        styles.miniCompass,
+                        { borderColor: colors.textSecondary },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.miniNeedle,
+                          { backgroundColor: colors.accent },
+                        ]}
+                      />
+                    </View>
+                    <View
+                      style={[
+                        styles.miniCourse,
+                        { backgroundColor: colors.textPrimary },
+                      ]}
+                    />
+                  </>
+                )}
+                {(preferences.showElevation || preferences.showGpsStatus) && (
+                  <View style={styles.miniPosition}>
+                    {preferences.showElevation && (
+                      <View
+                        style={[
+                          styles.miniElevation,
+                          { backgroundColor: colors.textPrimary },
+                        ]}
+                      />
+                    )}
+                    {preferences.showGpsStatus && (
+                      <View
+                        style={[
+                          styles.miniGps,
+                          { backgroundColor: colors.accent },
+                        ]}
+                      />
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
           {layout !== 'minimal' && (
             <View
               style={[styles.previewStatus, { backgroundColor: colors.accent }]}
@@ -272,6 +330,29 @@ export function DashboardSettings({ driving }: { driving: boolean }) {
           Previews use an example speed of 68 km/h.
         </AppText>
       </View>
+      <View style={styles.optionGroup}>
+        <AppText accessibilityRole="header" style={styles.title}>
+          Driving Information
+        </AppText>
+        <SwitchRow
+          label="Show compass"
+          detail="GPS direction of travel during a drive"
+          value={preferences.showCompass}
+          onChange={value => setPreference('showCompass', value)}
+        />
+        <SwitchRow
+          label="Show elevation"
+          detail="Approximate GPS altitude in meters (WGS84)"
+          value={preferences.showElevation}
+          onChange={value => setPreference('showElevation', value)}
+        />
+        <SwitchRow
+          label="Show GPS status"
+          detail="Tap the driving status to see horizontal position accuracy"
+          value={preferences.showGpsStatus}
+          onChange={value => setPreference('showGpsStatus', value)}
+        />
+      </View>
       <SettingsRow
         title={
           confirming
@@ -280,7 +361,7 @@ export function DashboardSettings({ driving }: { driving: boolean }) {
         }
         detail={
           confirming
-            ? 'Restore the default layout, speedometer, accent, and dock appearance.'
+            ? 'Restore the default layout, instruments, accent, and dock appearance.'
             : undefined
         }
       >
@@ -340,6 +421,29 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   previewPanel: { position: 'absolute' },
+  miniDrivingInformation: {
+    position: 'absolute',
+    top: '6%',
+    paddingHorizontal: 3,
+    paddingVertical: 2,
+    borderRadius: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  miniCompass: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniNeedle: { width: 1, height: 4, transform: [{ rotate: '-30deg' }] },
+  miniCourse: { width: 8, height: 2, borderRadius: 1 },
+  miniPosition: { gap: 2 },
+  miniElevation: { width: 10, height: 2, borderRadius: 1 },
+  miniGps: { width: 2, height: 2, borderRadius: 1 },
   miniStatus: { borderRadius: 3, padding: 3, gap: 3 },
   miniStatusLine: { height: 1, width: '76%', marginVertical: 1 },
   miniMedia: { padding: 3, borderRadius: 4, gap: 3, justifyContent: 'center' },

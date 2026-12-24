@@ -27,7 +27,31 @@ export function GlassPanel({ children, style, strong }: Props) {
   );
 }
 
+export function ShowroomPanel({ children, style }: Omit<Props, 'strong'>) {
+  const { mode } = useTheme();
+  return (
+    <GlassPanel
+      style={[
+        styles.showroom,
+        mode === 'dark' ? styles.showroomDark : styles.showroomLight,
+        style,
+      ]}
+    >
+      {children}
+    </GlassPanel>
+  );
+}
+
 const styles = StyleSheet.create({
+  showroom: { borderRadius: 15, overflow: 'hidden' },
+  showroomDark: {
+    experimental_backgroundImage:
+      'linear-gradient(140deg, rgba(100,137,184,0.18), rgba(9,21,48,0.22))',
+  },
+  showroomLight: {
+    experimental_backgroundImage:
+      'linear-gradient(140deg, rgba(255,255,255,0.56), rgba(195,218,246,0.17))',
+  },
   glass: {
     borderRadius: 26,
     borderWidth: 1,

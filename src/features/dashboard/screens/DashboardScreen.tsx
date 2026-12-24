@@ -21,7 +21,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { themes } from '../../../design-system/themes';
 import { AdaptivePanel } from '../components/AdaptivePanel';
 import { DockBar } from '../components/DockBar';
 import { GlassPanel } from '../components/GlassPanel';
@@ -29,6 +28,8 @@ import { HudIcon } from '../components/HudIcon';
 import { ConnectedMediaPanel } from '../../media/ConnectedMediaPanel';
 import { StartupOverlay } from '../components/StartupOverlay';
 import { VehicleStage } from '../components/VehicleStage';
+import { DrivingInformationPanel } from '../../driving/DrivingInformationPanel';
+import { usePreviewDrivingInformation } from '../../driving/usePreviewDrivingInformation';
 import { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
@@ -45,7 +46,6 @@ import {
   TripComputerScreen,
   type TripTab,
 } from '../../trip/TripComputerScreen';
-import { TripWidget } from '../../trip/TripWidget';
 import { tripComputer } from '../../trip/trips';
 
 const previewTrackDuration = 251;
@@ -65,8 +65,10 @@ async function openMusic() {
 function Clock({
   compact,
   sceneProgress,
+  narrow,
 }: {
   compact: boolean;
+  narrow: boolean;
   sceneProgress: Animated.Value;
 }) {
   const clock = useClock();
@@ -76,6 +78,7 @@ function Clock({
       style={[
         styles.clock,
         compact && styles.smallClock,
+        narrow && styles.narrowClock,
         {
           transform: [
             {
@@ -94,6 +97,7 @@ function Clock({
           style={[
             styles.time,
             compact && styles.smallTime,
+            narrow && styles.narrowTime,
             clock.period && styles.timeWithPeriod,
           ]}
           numberOfLines={1}
@@ -196,7 +200,6 @@ export function DashboardScreen({
     setSettingsOpen(false);
     setTripTab(tab);
   }, []);
-  const openCurrentTrip = useCallback(() => openTrip('current'), [openTrip]);
   const closeTrip = useCallback(() => setTripTab(undefined), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -307,6 +310,19 @@ export function DashboardScreen({
   }, [sceneProgress, showroom, reducedMotion]);
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
+  const showDrivingInformation =
+    !isPlaying &&
+    scene.phase !== 'showroom' &&
+    (preferences.showCompass ||
+      preferences.showElevation ||
+      preferences.showGpsStatus);
+  const previewInformation = usePreviewDrivingInformation(
+    showDrivingInformation ? previewStart : undefined,
+  );
+  const narrowHeader = available < 560;
+  const stackDrivingInformation = available < 860;
+  const compactInstrument =
+    compact || minimal || featureMedia || available < 1220;
 
   useEffect(() => {
     if (!previewEnabled || !mediaPreview.playing) return;
@@ -363,7 +379,7 @@ export function DashboardScreen({
         }}
         style={({ pressed }) => [
           styles.preview,
-          available >= 840 && styles.previewWide,
+          available >= 840 ? styles.previewWide : styles.previewInline,
           pressed && styles.pressed,
         ]}
       >
@@ -401,17 +417,61 @@ export function DashboardScreen({
           },
         ]}
       >
-        <View style={styles.top}>
+        <View style={styles.header}>
           <Animated.View style={activate(hudAt, -12)}>
-            <Clock compact={compact} sceneProgress={sceneProgress} />
+            <Clock
+              compact={compact}
+              narrow={narrowHeader}
+              sceneProgress={sceneProgress}
+            />
           </Animated.View>
-          <Animated.View style={[styles.actions, activate(hudAt + 100, -12)]}>
+          <Animated.View
+            pointerEvents="box-none"
+            style={[
+              styles.headerControls,
+              compactInstrument && styles.compactHeaderControls,
+              narrowHeader && styles.narrowHeaderControls,
+              showDrivingInformation && [
+                styles.drivingHeaderControls,
+                compactInstrument && styles.compactDrivingHeaderControls,
+                narrowHeader && styles.narrowDrivingHeaderControls,
+              ],
+              activate(hudAt + 100, -12),
+            ]}
+          >
+            {showDrivingInformation && (
+              <DrivingInformationPanel
+                active={scene.phase !== 'returning'}
+                sceneProgress={sceneProgress}
+                information={
+                  previewStart === undefined
+                    ? gps.drivingInformation
+                    : previewInformation
+                }
+                compact={compactInstrument}
+                narrow={narrowHeader}
+                stacked={stackDrivingInformation}
+                reducedMotion={reducedMotion}
+                preview={previewStart !== undefined}
+                showCompass={preferences.showCompass}
+                showElevation={preferences.showElevation}
+                showGpsStatus={preferences.showGpsStatus}
+                onResolveStatus={
+                  previewStart === undefined ? gps.action : undefined
+                }
+                actionLabel={gps.actionLabel}
+              />
+            )}
             {available < 840 && drivePreview}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change theme"
               onPress={toggleTheme}
-              style={({ pressed }) => pressed && styles.pressed}
+              style={({ pressed }) => [
+                styles.themeControl,
+                compactInstrument && styles.compactThemeControl,
+                pressed && styles.pressed,
+              ]}
             >
               <GlassPanel style={styles.theme}>
                 <HudIcon
@@ -423,21 +483,33 @@ export function DashboardScreen({
             </Pressable>
           </Animated.View>
         </View>
-        {!minimal && available >= 680 && (
+        {available >= 680 && scene.phase !== 'driving' && (
           <Animated.View
-            style={[styles.brandPosition, activate(hudAt + 100, -12)]}
-            pointerEvents="box-none"
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.showroomBrand, activate(hudAt + 100, -12)]}
           >
-            <View style={styles.brand}>
+            <Animated.View
+              style={[
+                styles.showroomSignature,
+                {
+                  opacity: sceneProgress.interpolate({
+                    inputRange: [0, 0.45],
+                    outputRange: [1, 0],
+                    extrapolate: 'clamp',
+                  }),
+                },
+              ]}
+            >
               <HudIcon
                 name="mark"
-                color={themes[mode].accent}
+                color={colors.accent}
                 size={compact ? 30 : 38}
               />
-              <AppText variant="overline" style={styles.wordmark}>
+              <AppText variant="overline" style={styles.showroomWordmark}>
                 TONSU DRIVE
               </AppText>
-            </View>
+            </Animated.View>
           </Animated.View>
         )}
         <View
@@ -459,18 +531,9 @@ export function DashboardScreen({
               phase={scene.phase}
               gps={gps}
               previewStart={previewStart}
-              tripWidget={
-                showTrip &&
-                !isPlaying && (
-                  <TripWidget
-                    showroom={showroom}
-                    sceneProgress={sceneProgress}
-                    automatic={preferences.automaticTripRecording}
-                    previewStart={previewStart}
-                    onOpen={openCurrentTrip}
-                  />
-                )
-              }
+              short={short}
+              automaticTripRecording={preferences.automaticTripRecording}
+              onOpenTrip={showTrip ? openTrip : undefined}
             />
           </Animated.View>
           {mediaWidth > 0 && (
@@ -543,30 +606,37 @@ export function DashboardScreen({
 const styles = StyleSheet.create({
   root: { flex: 1, overflow: 'hidden' },
   hud: { position: 'absolute', justifyContent: 'space-between' },
-  top: {
+  header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
   },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 6,
-  },
-  brandPosition: {
+  showroomBrand: {
     position: 'absolute',
     left: 0,
     right: 0,
     alignItems: 'center',
   },
-  brand: { alignItems: 'center', minHeight: 48, gap: 3 },
-  wordmark: {
+  showroomSignature: { alignItems: 'center', gap: 3 },
+  showroomWordmark: {
     letterSpacing: 4,
     fontSize: 12,
     fontWeight: '600',
     paddingLeft: 4,
   },
+  headerControls: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    flexShrink: 1,
+  },
+  compactHeaderControls: { paddingTop: 4 },
+  narrowHeaderControls: { gap: 6 },
+  drivingHeaderControls: { gap: 32 },
+  compactDrivingHeaderControls: { gap: 22 },
+  narrowDrivingHeaderControls: { gap: 10 },
+  themeControl: { marginTop: 6, flexShrink: 0 },
+  compactThemeControl: { marginTop: 2 },
   pressed: { opacity: 0.65 },
   theme: {
     width: 54,
@@ -577,6 +647,7 @@ const styles = StyleSheet.create({
   },
   clock: { width: 244, transformOrigin: 'top left' },
   smallClock: { width: 180 },
+  narrowClock: { width: 108 },
   time: {
     fontSize: 94,
     lineHeight: 102,
@@ -589,6 +660,7 @@ const styles = StyleSheet.create({
   timeWithPeriod: { flexShrink: 1 },
   period: { flexShrink: 0 },
   smallTime: { fontSize: 54, lineHeight: 62, letterSpacing: -1.4 },
+  narrowTime: { fontSize: 38, lineHeight: 56 },
   scale: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -625,6 +697,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: 'center',
   },
+  previewInline: { marginTop: 2 },
   previewWide: { position: 'absolute', left: 0, bottom: 0 },
   previewChip: {
     flexDirection: 'row',

@@ -1,4 +1,3 @@
-import { type ReactNode } from 'react';
 import {
   Animated,
   Pressable,
@@ -9,12 +8,18 @@ import {
 import { AppText } from '../../../components/ui/AppText';
 import { touchTarget } from '../../../design-system/tokens';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { positionLabels } from '../../driving/drivingInformation';
+import type { GpsStatus } from '../../speed/gpsSpeed';
 import { gpsLabels } from '../../speed/gpsSpeed';
 import type { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { dashboardDevice, type DeviceStatus } from '../native/dashboardDevice';
 import type { SceneState } from '../state/sceneMachine';
-import { GlassPanel } from './GlassPanel';
+import { ShowroomPanel } from './GlassPanel';
+import { ShowroomTripSummary } from '../../trip/ShowroomTripSummary';
+import { TripWidget } from '../../trip/TripWidget';
+import type { TripTab } from '../../trip/TripComputerScreen';
+import { useTripSnapshot } from '../../trip/useTripComputer';
 import { HudIcon } from './HudIcon';
 import { Speedometer } from './Speedometer';
 
@@ -36,47 +41,71 @@ async function openSettings(section: keyof DeviceStatus) {
 
 function ShowroomStatus({
   status,
+  gpsStatus,
+  locationAction,
+  locationActionLabel,
   compact,
+  horizontal,
   progress,
 }: {
   status?: DeviceStatus;
+  gpsStatus?: GpsStatus;
+  locationAction?: () => void;
+  locationActionLabel?: string;
   compact: boolean;
+  horizontal: boolean;
   progress: Animated.Value;
 }) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
   const actionable = !!dashboardDevice?.openDeviceSettings;
   return (
-    <GlassPanel
-      style={[
-        styles.statusPanel,
-        mode === 'dark' ? styles.statusDark : styles.statusLight,
-      ]}
-    >
-      <View accessibilityLabel="Device status">
+    <ShowroomPanel style={[styles.statusPanel, horizontal && styles.tilePanel]}>
+      <View
+        accessibilityLabel="Device status"
+        style={horizontal && styles.statusTiles}
+      >
         {shortcuts.map(({ key, name, icon }, index) => {
-          const value = status?.[key] ?? 'Unavailable';
-          const active = ['In use', 'On', 'Connected', 'Enabled'].includes(
-            value,
-          );
+          const location = key === 'location';
+          const useGps = location && gpsStatus !== undefined;
+          const value = useGps
+            ? positionLabels[gpsStatus]
+            : status?.[key] ?? 'Unavailable';
+          const displayValue =
+            horizontal && value === 'GPS unavailable'
+              ? 'No GPS'
+              : horizontal && value === 'GPS available'
+              ? 'GPS ready'
+              : value;
+          const action =
+            location && locationAction
+              ? locationAction
+              : actionable
+              ? () => openSettings(key)
+              : undefined;
+          const active = useGps
+            ? gpsStatus === 'available'
+            : ['In use', 'On', 'Connected', 'Enabled'].includes(value);
           const content = (
             <>
               <View
                 style={[
                   styles.statusIcon,
+                  horizontal && styles.tileIcon,
                   { backgroundColor: colors.glassHighlight },
                 ]}
               >
                 <HudIcon
                   name={icon}
                   color={active ? colors.accent : colors.textSecondary}
-                  size={20}
+                  size={horizontal ? 17 : 20}
                 />
               </View>
-              <View style={styles.statusCopy}>
+              <View style={[styles.statusCopy, horizontal && styles.tileCopy]}>
                 <AppText
                   variant="label"
                   numberOfLines={1}
-                  style={styles.statusTitle}
+                  adjustsFontSizeToFit={horizontal}
+                  style={[styles.statusTitle, horizontal && styles.tileTitle]}
                 >
                   {name}
                 </AppText>
@@ -84,12 +113,13 @@ function ShowroomStatus({
                   variant="caption"
                   muted
                   numberOfLines={2}
-                  style={styles.statusValue}
+                  adjustsFontSizeToFit={horizontal}
+                  style={[styles.statusValue, horizontal && styles.tileValue]}
                 >
-                  {value}
+                  {displayValue}
                 </AppText>
               </View>
-              {actionable && (
+              {!!action && !horizontal && (
                 <View
                   style={[
                     styles.chevron,
@@ -102,38 +132,52 @@ function ShowroomStatus({
           const rowStyle = [
             styles.statusRow,
             compact && styles.statusRowCompact,
-            index > 0 && {
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: colors.glassBorder,
-            },
+            horizontal && styles.statusTile,
+            !horizontal &&
+              index > 0 && {
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.glassBorder,
+              },
           ];
           const start = index * 0.055;
           return (
             <Animated.View
               key={key}
-              style={{
-                opacity: progress.interpolate({
-                  inputRange: [start, start + 0.15, start + 0.43],
-                  outputRange: [1, 0.88, 0],
-                  extrapolate: 'clamp',
-                }),
-                transform: [
-                  {
-                    translateX: progress.interpolate({
-                      inputRange: [start, start + 0.43],
-                      outputRange: [0, -52],
-                      extrapolate: 'clamp',
-                    }),
+              style={[
+                horizontal && styles.tileLayer,
+                horizontal &&
+                  index > 0 && {
+                    borderLeftColor: colors.glassBorder,
+                    borderLeftWidth: StyleSheet.hairlineWidth,
                   },
-                ],
-              }}
+                {
+                  opacity: progress.interpolate({
+                    inputRange: [start, start + 0.15, start + 0.43],
+                    outputRange: [1, 0.88, 0],
+                    extrapolate: 'clamp',
+                  }),
+                  transform: [
+                    {
+                      translateX: progress.interpolate({
+                        inputRange: [start, start + 0.43],
+                        outputRange: [0, -52],
+                        extrapolate: 'clamp',
+                      }),
+                    },
+                  ],
+                },
+              ]}
             >
-              {actionable ? (
+              {action ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${name}, ${value}`}
-                  accessibilityHint={`Opens ${name} settings`}
-                  onPress={() => openSettings(key)}
+                  accessibilityHint={
+                    location && locationAction
+                      ? locationActionLabel
+                      : `Opens ${name} settings`
+                  }
+                  onPress={action}
                   style={({ pressed }) => [
                     ...rowStyle,
                     pressed && { backgroundColor: colors.glassHighlight },
@@ -148,7 +192,7 @@ function ShowroomStatus({
           );
         })}
       </View>
-    </GlassPanel>
+    </ShowroomPanel>
   );
 }
 
@@ -160,7 +204,9 @@ type Props = {
   phase: SceneState['phase'];
   previewStart?: number;
   gps: ReturnType<typeof useGpsSpeed>;
-  tripWidget?: ReactNode;
+  short: boolean;
+  automaticTripRecording: boolean;
+  onOpenTrip?: (tab: TripTab) => void;
 };
 
 export function AdaptivePanel({
@@ -171,9 +217,13 @@ export function AdaptivePanel({
   phase,
   previewStart,
   gps,
-  tripWidget,
+  short,
+  automaticTripRecording,
+  onOpenTrip,
 }: Props) {
   const showSpeedometer = phase === 'transitioning' || phase === 'driving';
+  const showTrip = ready && !!onOpenTrip;
+  const tripSnapshot = useTripSnapshot(false, showTrip);
   const status = useForegroundRefresh(
     loadStatus,
     ready && !showSpeedometer,
@@ -190,35 +240,6 @@ export function AdaptivePanel({
           },
         ]}
       >
-        <Animated.View
-          pointerEvents={showSpeedometer ? 'none' : 'auto'}
-          importantForAccessibility={
-            showSpeedometer ? 'no-hide-descendants' : 'auto'
-          }
-          style={[
-            styles.layer,
-            {
-              opacity: progress.interpolate({
-                inputRange: [0, 0.18, 0.55, 1],
-                outputRange: [1, 1, 0, 0],
-              }),
-              transform: [
-                {
-                  translateY: progress.interpolate({
-                    inputRange: [0, 0.55, 1],
-                    outputRange: [0, 12, 12],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <ShowroomStatus
-            status={status}
-            compact={compact}
-            progress={progress}
-          />
-        </Animated.View>
         <Animated.View
           pointerEvents={showSpeedometer ? 'auto' : 'none'}
           importantForAccessibility={
@@ -258,7 +279,78 @@ export function AdaptivePanel({
           )}
         </Animated.View>
       </View>
-      {!!tripWidget && <View style={styles.tripFooter}>{tripWidget}</View>}
+      {showTrip && onOpenTrip && (
+        <Animated.View
+          pointerEvents={showSpeedometer ? 'auto' : 'none'}
+          importantForAccessibility={
+            showSpeedometer ? 'auto' : 'no-hide-descendants'
+          }
+          style={[
+            styles.tripFooter,
+            {
+              opacity: progress.interpolate({
+                inputRange: [0, 0.38, 0.8, 1],
+                outputRange: [0, 0, 1, 1],
+              }),
+            },
+          ]}
+        >
+          <TripWidget
+            snapshot={tripSnapshot}
+            sceneProgress={progress}
+            automatic={automaticTripRecording}
+            previewStart={previewStart}
+            onOpen={() => onOpenTrip('current')}
+          />
+        </Animated.View>
+      )}
+      <Animated.View
+        pointerEvents={showSpeedometer ? 'none' : 'box-none'}
+        importantForAccessibility={
+          showSpeedometer ? 'no-hide-descendants' : 'auto'
+        }
+        style={[
+          styles.layer,
+          short && showTrip && styles.shortShowroomLayer,
+          {
+            opacity: progress.interpolate({
+              inputRange: [0, 0.18, 0.55, 1],
+              outputRange: [1, 1, 0, 0],
+            }),
+            transform: [
+              {
+                translateY: progress.interpolate({
+                  inputRange: [0, 0.55, 1],
+                  outputRange: [0, 12, 12],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <View
+          style={[styles.showroomStack, compact && styles.compactShowroomStack]}
+          pointerEvents="box-none"
+        >
+          <ShowroomStatus
+            status={status}
+            gpsStatus={gps.drivingInformation.status}
+            locationAction={gps.action}
+            locationActionLabel={gps.actionLabel}
+            compact={compact}
+            horizontal={short && showTrip}
+            progress={progress}
+          />
+          {showTrip && onOpenTrip && (
+            <ShowroomTripSummary
+              snapshot={tripSnapshot}
+              enabled={!showSpeedometer}
+              compact={compact}
+              onOpen={onOpenTrip}
+            />
+          )}
+        </View>
+      </Animated.View>
     </View>
   );
 }
@@ -286,15 +378,14 @@ const styles = StyleSheet.create({
   tripFooter: { alignItems: 'center', marginTop: -4 },
   layers: { justifyContent: 'center' },
   layer: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
-  statusPanel: { borderRadius: 15, overflow: 'hidden', paddingVertical: 4 },
-  statusDark: {
-    experimental_backgroundImage:
-      'linear-gradient(140deg, rgba(100,137,184,0.18), rgba(9,21,48,0.22))',
+  showroomStack: { gap: 10 },
+  compactShowroomStack: { gap: 6 },
+  shortShowroomLayer: {
+    paddingTop: 2,
+    minWidth: touchTarget.minimum * shortcuts.length,
   },
-  statusLight: {
-    experimental_backgroundImage:
-      'linear-gradient(140deg, rgba(255,255,255,0.56), rgba(195,218,246,0.17))',
-  },
+  statusPanel: { paddingVertical: 4 },
+  tilePanel: { paddingVertical: 2 },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -308,6 +399,20 @@ const styles = StyleSheet.create({
     minHeight: touchTarget.minimum,
     paddingHorizontal: 8,
   },
+  statusTiles: { flexDirection: 'row', alignItems: 'stretch' },
+  tileLayer: { width: '33.3333%' },
+  statusTile: {
+    flex: 1,
+    flexDirection: 'column',
+    minHeight: 68,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+    gap: 3,
+  },
+  tileIcon: { width: 24, height: 24, borderRadius: 8 },
+  tileCopy: { flex: 0, alignSelf: 'stretch' },
+  tileTitle: { fontSize: 11, lineHeight: 14, textAlign: 'center' },
+  tileValue: { fontSize: 10, lineHeight: 12, textAlign: 'center' },
   statusIcon: {
     width: 30,
     height: 30,

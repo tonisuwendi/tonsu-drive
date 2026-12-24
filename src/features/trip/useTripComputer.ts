@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { AppState, NativeEventEmitter } from 'react-native';
 import { standby, tripComputer, type Trip, type TripSnapshot } from './trips';
 
-export function useTripSnapshot(historyOnly = false) {
+export function useTripSnapshot(historyOnly = false, enabled = true) {
   const [snapshot, setSnapshot] = useState(standby);
   useEffect(() => {
-    if (!tripComputer) return;
+    if (!enabled || !tripComputer) return;
     let active = true;
     let eventReceived = false;
     const update = (payload: string) => {
@@ -41,7 +41,7 @@ export function useTripSnapshot(historyOnly = false) {
       active = false;
       subscription.remove();
     };
-  }, [historyOnly]);
+  }, [enabled, historyOnly]);
   return snapshot;
 }
 

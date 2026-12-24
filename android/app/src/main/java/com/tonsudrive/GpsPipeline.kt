@@ -27,6 +27,8 @@ internal data class GpsReading(
   val kmh: Double? = null,
   val simulated: Boolean = false,
   val stamp: Long = 0,
+  val position: DrivingFix? = null,
+  val positionStatus: String = status,
 ) {
   fun remainingMs() = GpsSpeedPolicy.FRESH_MS - (SystemClock.elapsedRealtimeNanos() - stamp) / 1e6
 }
@@ -41,6 +43,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
   var tripObserver: (() -> Unit)? = null
   private var listening = false
   private var watching = false
+  private var acquisitionEndsAt = 0L
   private var newestSeenNanos = 0L
   private var reading = GpsReading("unavailable")
   private var service: TripTrackingService? = null
@@ -57,7 +60,12 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     override fun run() {
       if (!watching) return
       reconcile()
-      if (reading.status == "available" && reading.remainingMs() <= 0) unavailable("unavailable")
+      if ((reading.kmh != null || reading.position != null) && reading.remainingMs() <= 0) {
+        unavailable("unavailable")
+      } else if (reading.positionStatus == "waiting" && now() >= acquisitionEndsAt) {
+        reading = reading.copy(positionStatus = "unavailable")
+        observer?.invoke(reading)
+      }
       recoverExpired(now())
       if (now() - checkpointAt >= CHECKPOINT_INTERVAL_MS) checkpoint()
       if (trip.active != null) tripObserver?.invoke()
@@ -79,7 +87,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       recoverExpired(now())
     }
     reconcile()
-    next(reading.takeUnless { it.status == "available" && it.remainingMs() <= 0 } ?: GpsReading("unavailable"))
+    next(reading.takeUnless { (it.kmh != null || it.position != null) && it.remainingMs() <= 0 } ?: GpsReading("unavailable"))
   }
 
   fun detach(current: (GpsReading) -> Unit) {
@@ -224,6 +232,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
         !precise() -> { removeUpdates(); unavailable("permissionRequired") }
         !manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> { removeUpdates(); unavailable("disabled") }
         !listening -> {
+          acquisitionEndsAt = now() + ACQUISITION_TIMEOUT_MS
           unavailable("waiting")
           // Keep zero minimum distance so the receiver also reports stationary fixes.
           manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
@@ -259,11 +268,26 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       if (location.hasAccuracy()) location.accuracy else null,
       speedError, Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
     )
-    if (!valid) { unavailable("unavailable"); return }
     @Suppress("DEPRECATION")
     val mock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else location.isFromMockProvider
     val simulated = mock || Build.HARDWARE in listOf("ranchu", "goldfish")
     if (simulated && !BuildConfig.DEBUG) { unavailable("unavailable"); return }
+    val position = if (!simulated && location.provider == LocationManager.GPS_PROVIDER &&
+      ageMs >= 0 && ageMs < GpsSpeedPolicy.FRESH_MS &&
+      location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0
+    ) DrivingFix.from(
+      if (location.hasAccuracy()) location.accuracy else null,
+      location.speed.takeIf { valid },
+      speedError,
+      if (location.hasBearing()) location.bearing else null,
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy()) location.bearingAccuracyDegrees else null,
+      if (location.hasAltitude()) location.altitude else null,
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy()) location.verticalAccuracyMeters else null,
+    ) else null
+    if (!valid) {
+      unavailable("unavailable", position, stamp)
+      return
+    }
     val kmh = location.speed.toDouble() * 3.6
     if (!simulated) recoverExpired(stamp / 1_000_000)
     val wasActive = trip.active != null
@@ -272,7 +296,10 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     val wasParked = trip.isParked(now())
     val gpsChanged = reading.status != "available" || reading.simulated != simulated
     val wallTime = System.currentTimeMillis()
-    reading = GpsReading("available", kmh, simulated, stamp)
+    reading = GpsReading(
+      "available", kmh, simulated, stamp, position,
+      positionStatus = if (position == null) "unavailable" else "available",
+    )
     observer?.invoke(reading)
 
     if (simulated) trip.interrupt()
@@ -291,13 +318,18 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     ) tripObserver?.invoke()
   }
 
-  private fun unavailable(status: String) {
+  private fun unavailable(status: String, position: DrivingFix? = null, stamp: Long = 0) {
     val changed = reading.status != status
     trip.interrupt()
-    if (!changed) return
-    reading = GpsReading(status)
-    observer?.invoke(reading)
-    tripObserver?.invoke()
+    val next = GpsReading(
+      status, stamp = if (position == null) 0 else stamp, position = position,
+      positionStatus = if (position == null) status else "available",
+    )
+    if (reading != next) {
+      reading = next
+      observer?.invoke(reading)
+    }
+    if (changed) tripObserver?.invoke()
   }
 
   private fun removeUpdates() {
@@ -325,6 +357,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
   override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
   companion object {
+    private const val ACQUISITION_TIMEOUT_MS = 20_000L
     private const val CHECKPOINT_INTERVAL_MS = 15_000L
     private const val SERVICE_RETRY_MS = 15_000L
     private var instance: GpsPipeline? = null

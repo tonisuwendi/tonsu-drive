@@ -2,24 +2,28 @@ import { memo } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
-import { formatDistance, formatDuration, tripStatus } from './trips';
-import { useTripPreview, useTripSnapshot } from './useTripComputer';
+import {
+  formatDistance,
+  formatDuration,
+  tripStatus,
+  type TripSnapshot,
+} from './trips';
+import { useTripPreview } from './useTripComputer';
 
 export const TripWidget = memo(function DashboardTripWidget({
-  showroom,
+  snapshot,
   sceneProgress,
   automatic,
   previewStart,
   onOpen,
 }: {
-  showroom: boolean;
+  snapshot: TripSnapshot;
   sceneProgress: Animated.Value;
   automatic: boolean;
   previewStart?: number;
   onOpen: () => void;
 }) {
   const { colors } = useTheme();
-  const snapshot = useTripSnapshot();
   const preview = useTripPreview(previewStart);
   const simulated = __DEV__ && previewStart !== undefined;
   const trip = simulated ? preview : snapshot.active;
@@ -28,39 +32,16 @@ export const TripWidget = memo(function DashboardTripWidget({
   const status = simulated
     ? 'Drive simulation'
     : tripStatus(snapshot, automatic);
-  const canOpen = showroom || simulated;
   return (
     <Pressable
       testID="trip-widget"
       accessibilityRole="button"
       accessibilityLabel={`Trip Computer, ${status}, ${distance} kilometers, ${elapsed}`}
-      accessibilityState={{ disabled: !canOpen }}
-      disabled={!canOpen}
+      accessibilityState={{ disabled: !simulated }}
+      disabled={!simulated}
       onPress={onOpen}
       style={({ pressed }) => [styles.widget, pressed && styles.pressed]}
     >
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          styles.surface,
-          {
-            backgroundColor: colors.glassSurfaceStrong,
-            opacity: sceneProgress.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.96, 0],
-            }),
-            transform: [
-              {
-                scaleX: sceneProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [1, 0.9],
-                }),
-              },
-            ],
-          },
-        ]}
-      />
       <Animated.View
         pointerEvents="none"
         style={[
@@ -107,7 +88,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  surface: { borderRadius: 28 },
   instrumentRule: {
     position: 'absolute',
     top: 0,

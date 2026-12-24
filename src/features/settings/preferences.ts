@@ -34,6 +34,9 @@ type DashboardPreferences = {
   accentColor: AccentColor;
   dockIconSize: DockIconSize;
   dockLabelsVisible: boolean;
+  showCompass: boolean;
+  showElevation: boolean;
+  showGpsStatus: boolean;
 };
 
 export const defaultDashboardPreferences: DashboardPreferences = {
@@ -42,6 +45,9 @@ export const defaultDashboardPreferences: DashboardPreferences = {
   accentColor: 'blue',
   dockIconSize: 'standard',
   dockLabelsVisible: false,
+  showCompass: true,
+  showElevation: true,
+  showGpsStatus: true,
 };
 
 export type LauncherPreferences = DashboardPreferences & {
@@ -127,6 +133,21 @@ export function decodeLauncherSnapshot(raw: string | null): {
         [true, false],
         saved.dockLabelsVisible,
         defaultDashboardPreferences.dockLabelsVisible,
+      ),
+      showCompass: option(
+        [true, false],
+        saved.showCompass,
+        defaultDashboardPreferences.showCompass,
+      ),
+      showElevation: option(
+        [true, false],
+        saved.showElevation,
+        defaultDashboardPreferences.showElevation,
+      ),
+      showGpsStatus: option(
+        [true, false],
+        saved.showGpsStatus,
+        defaultDashboardPreferences.showGpsStatus,
       ),
       vehicle: option(
         vehicles.map(vehicle => vehicle.id),

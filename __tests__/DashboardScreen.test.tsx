@@ -1,6 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { HudIcon } from '../src/features/dashboard/components/HudIcon';
 import { MediaPanel } from '../src/features/dashboard/components/MediaPanel';
 import {
   Speedometer,
@@ -29,7 +30,13 @@ test('the simulated preview stays on the road across theme changes and has no mo
         </SafeAreaInsetsContext.Provider>,
       );
     });
+    const marks = () =>
+      tree.root
+        .findAllByType(HudIcon)
+        .filter(icon => icon.props.name === 'mark');
+    expect(marks().some(icon => icon.props.size === 68)).toBe(true);
     await press('Skip startup animation');
+    expect(marks()).toHaveLength(1);
     expect(JSON.stringify(tree!.toJSON())).toContain('Media preview');
     await press('Play');
     expect(control('Pause playback').props.onPress).toBeDefined();
@@ -61,6 +68,8 @@ test('the simulated preview stays on the road across theme changes and has no mo
       tree!.root.findAllByProps({ testID: 'departure-rush' }),
     ).toHaveLength(0);
     expect(JSON.stringify(tree!.toJSON())).toContain('Simulated speed');
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('TONSU DRIVE');
+    expect(marks()).toHaveLength(0);
     expect(tree!.root.findByType(Speedometer).props.previewStart).toBe(
       previewStart,
     );
@@ -108,6 +117,7 @@ test('the normal showroom has device and media status with no preview control', 
     expect(rendered).toContain('Device status');
     expect(rendered).toContain('Nothing playing');
     expect(rendered).not.toContain('Media preview');
+    expect(rendered).toContain('TONSU DRIVE');
     expect(
       tree!.root.findAllByProps({ accessibilityLabel: 'Play' }),
     ).toHaveLength(0);
