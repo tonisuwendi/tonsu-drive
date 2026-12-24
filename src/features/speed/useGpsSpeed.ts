@@ -1,3 +1,4 @@
+import { monotonicNow } from './monotonicTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
@@ -8,9 +9,18 @@ import {
 import type { SpeedReading } from '../dashboard/components/Speedometer';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { gpsSpeed, type GpsEvent, type GpsStatus } from './gpsSpeed';
+import type { MotionSample } from './motionPolicy';
 
-type State = { status: GpsStatus; reading: SpeedReading };
-const unavailable: State = { status: 'unavailable', reading: null };
+type State = {
+  status: GpsStatus;
+  reading: SpeedReading;
+  sample: MotionSample | null;
+};
+const unavailable: State = {
+  status: 'unavailable',
+  reading: null,
+  sample: null,
+};
 
 export function useGpsSpeed(enabled: boolean) {
   const [state, setState] = useState<State>(unavailable);
@@ -36,7 +46,7 @@ export function useGpsSpeed(enabled: boolean) {
         if (!active.current) return;
         clearTimeout(expiry);
         if (event.status !== 'available') {
-          setState({ status: event.status, reading: null });
+          setState({ status: event.status, reading: null, sample: null });
           return;
         }
         const remaining = Math.min(
@@ -57,13 +67,15 @@ export function useGpsSpeed(enabled: boolean) {
         const reading: SpeedReading = event.simulated
           ? { kind: 'simulation', kmh }
           : { kind: 'verified', kmh, source: 'GPS speed' };
-        setState(previous =>
-          previous.status === 'available' &&
-          previous.reading?.kmh === reading.kmh &&
-          previous.reading?.kind === reading.kind
-            ? previous
-            : { status: 'available', reading },
-        );
+        const receivedAt = monotonicNow();
+        // Publish every fix, including unchanged speeds, for continuity evidence.
+        setState({
+          status: 'available',
+          reading,
+          sample: event.simulated
+            ? null
+            : { kmh, receivedAt, validUntil: receivedAt + remaining },
+        });
         expiry = setTimeout(clear, remaining);
       },
     );

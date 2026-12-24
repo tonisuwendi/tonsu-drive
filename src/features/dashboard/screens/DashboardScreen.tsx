@@ -26,6 +26,8 @@ import { HudIcon } from '../components/HudIcon';
 import { ConnectedMediaPanel } from '../../media/ConnectedMediaPanel';
 import { StartupOverlay } from '../components/StartupOverlay';
 import { VehicleStage } from '../components/VehicleStage';
+import { useGpsSpeed } from '../../speed/useGpsSpeed';
+import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
@@ -136,7 +138,10 @@ export function DashboardScreen({
   }
 
   const previewEnabled = __DEV__ && developmentMode;
-  const driving = scene.phase === 'driving';
+  const previewActive = previewEnabled && driveStartedAt !== undefined;
+  const gps = useGpsSpeed(!isPlaying && !previewActive);
+  useAutomaticScene(!isPlaying && !previewActive, gps.sample, scene, dispatch);
+  const driving = scene.phase === 'driving' || scene.phase === 'returning';
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
   const leftWidth = Math.max(panelWidth, 140);
@@ -176,7 +181,7 @@ export function DashboardScreen({
       }
     : undefined;
   const mediaBackdrop =
-    !isPlaying && scene.phase !== 'transitioning'
+    !isPlaying && scene.phase !== 'transitioning' && scene.phase !== 'returning'
       ? { root, source: driving ? roadArtwork[mode] : showroomArtwork[mode] }
       : undefined;
 
@@ -260,6 +265,7 @@ export function DashboardScreen({
               compact={compact}
               ready={!isPlaying}
               phase={scene.phase}
+              gps={gps}
               previewStart={previewStart}
             />
           </Animated.View>

@@ -12,7 +12,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { touchTarget } from '../../../design-system/tokens';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { gpsLabels } from '../../speed/gpsSpeed';
-import { useGpsSpeed } from '../../speed/useGpsSpeed';
+import type { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { dashboardDevice, type DeviceStatus } from '../native/dashboardDevice';
 import type { SceneState } from '../state/sceneMachine';
@@ -160,6 +160,7 @@ type Props = {
   ready: boolean;
   phase: SceneState['phase'];
   previewStart?: number;
+  gps: ReturnType<typeof useGpsSpeed>;
 };
 
 export function AdaptivePanel({
@@ -168,12 +169,10 @@ export function AdaptivePanel({
   ready,
   phase,
   previewStart,
+  gps,
 }: Props) {
   const [gpsSelected, setGpsSelected] = useState(false);
   const showSpeedometer = phase !== 'showroom' || gpsSelected;
-  const gps = useGpsSpeed(
-    ready && showSpeedometer && previewStart === undefined,
-  );
   const status = useForegroundRefresh(
     loadStatus,
     ready && !showSpeedometer,

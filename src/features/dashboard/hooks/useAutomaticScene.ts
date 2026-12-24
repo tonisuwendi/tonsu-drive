@@ -1,0 +1,44 @@
+import { monotonicNow } from '../../speed/monotonicTime';
+import { useEffect, useRef, type Dispatch } from 'react';
+import { AppState } from 'react-native';
+import { MotionPolicy, type MotionSample } from '../../speed/motionPolicy';
+import type { SceneAction, SceneState } from '../state/sceneMachine';
+
+export function useAutomaticScene(
+  enabled: boolean,
+  sample: MotionSample | null,
+  scene: SceneState,
+  dispatch: Dispatch<SceneAction>,
+) {
+  const policy = useRef(new MotionPolicy()).current;
+  const evidence = useRef<ReturnType<MotionPolicy['update']> | null>(null);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', () => {
+      policy.reset();
+      evidence.current = null;
+    });
+    return () => {
+      subscription.remove();
+      policy.reset();
+    };
+  }, [policy]);
+  useEffect(() => {
+    evidence.current = policy.update(enabled ? sample : null, monotonicNow());
+  }, [enabled, sample, policy]);
+  useEffect(() => {
+    const result = evidence.current;
+    if (!enabled || !sample || sample.validUntil <= monotonicNow() || !result)
+      return;
+    if (scene.phase === 'showroom' && result.confirmed) {
+      dispatch({ type: 'START_DRIVING' });
+    } else if (scene.phase === 'driving') {
+      if (result.motion === 'stationary') {
+        dispatch({ type: 'STOP_MOTION' });
+        // STOP_MOTION is applied first by the reducer, even within one batch.
+        if (result.timedOut) dispatch({ type: 'RETURN_TO_SHOWROOM' });
+      } else if (result.confirmed) {
+        dispatch({ type: 'RESUME_MOTION' });
+      }
+    }
+  }, [enabled, sample, scene, dispatch]);
+}

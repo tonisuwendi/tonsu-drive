@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useDeparture } from '../hooks/useDeparture';
 import { useTheme } from '../../../design-system/ThemeProvider';
@@ -31,9 +32,31 @@ export function VehicleStage({
     onTransitionComplete,
   );
 
+  const returnOpacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (scene.phase !== 'returning') {
+      returnOpacity.setValue(0);
+      return;
+    }
+    const animation = Animated.timing(returnOpacity, {
+      toValue: 1,
+      duration: departure.reduced ? 0 : 700,
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    let disposed = false;
+    animation.start(({ finished }) => {
+      if (finished && !disposed) onTransitionComplete();
+    });
+    return () => {
+      disposed = true;
+      animation.stop();
+    };
+  }, [scene.phase, returnOpacity, departure.reduced, onTransitionComplete]);
+
   return (
     <View pointerEvents="none" style={styles.root}>
-      {scene.phase !== 'driving' && (
+      {scene.phase !== 'driving' && scene.phase !== 'returning' && (
         <ShowroomScene progress={introProgress} revealing={revealing} />
       )}
       {/* Decode only the current theme, after the startup overlay unmounts. */}
@@ -43,13 +66,20 @@ export function VehicleStage({
           height={height}
           departure={departure}
           previewStart={previewStart}
-          driving={scene.phase === 'driving'}
+          driving={scene.phase === 'driving' || scene.phase === 'returning'}
           moving={
             departure.active &&
             scene.phase === 'driving' &&
             scene.motion === 'moving'
           }
         />
+      )}
+      {scene.phase === 'returning' && (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { opacity: returnOpacity }]}
+        >
+          <ShowroomScene progress={introProgress} revealing={false} />
+        </Animated.View>
       )}
       <Animated.View
         style={[

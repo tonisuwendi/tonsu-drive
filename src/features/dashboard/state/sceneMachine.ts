@@ -5,12 +5,14 @@ export type SceneState =
   | {
       phase: 'transitioning';
     }
+  | { phase: 'returning' }
   | {
       phase: 'driving';
       motion: 'moving' | 'stopped';
     };
 
 export type SceneAction =
+  | { type: 'RETURN_TO_SHOWROOM' }
   | { type: 'START_DRIVING' }
   | { type: 'TRANSITION_COMPLETED' }
   | { type: 'STOP_MOTION' }
@@ -34,7 +36,13 @@ export function sceneReducer(
         phase: 'transitioning',
       };
 
+    case 'RETURN_TO_SHOWROOM':
+      return state.phase === 'driving' && state.motion === 'stopped'
+        ? { phase: 'returning' }
+        : state;
+
     case 'TRANSITION_COMPLETED':
+      if (state.phase === 'returning') return initialSceneState;
       if (state.phase !== 'transitioning') {
         return state;
       }

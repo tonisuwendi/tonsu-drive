@@ -104,8 +104,12 @@ test('accepts zero and sudden acceleration/deceleration without a JS animation b
 });
 test('expires unchanged speeds from the newest sample and rejects delayed/invalid samples', async () => {
   await act(async () => emit(event('available', 50)));
+  const firstSample = current.sample;
+  const timerCount = jest.getTimerCount();
   await act(async () => jest.advanceTimersByTime(2000));
   await act(async () => emit(event('available', 50)));
+  expect(current.sample).not.toBe(firstSample);
+  expect(jest.getTimerCount()).toBe(timerCount);
   await act(async () => jest.advanceTimersByTime(2000));
   expect(current.reading?.kmh).toBe(50);
   await act(async () => jest.advanceTimersByTime(1000));
@@ -162,4 +166,5 @@ test('permission grant starts GPS and mock samples remain labeled simulated', as
   expect(gpsSpeed!.start).toHaveBeenCalledTimes(2);
   await act(async () => emit(event('available', 36, { simulated: true })));
   expect(current.reading).toEqual({ kind: 'simulation', kmh: 36 });
+  expect(current.sample).toBeNull();
 });

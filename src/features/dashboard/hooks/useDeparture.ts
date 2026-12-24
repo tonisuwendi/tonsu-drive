@@ -48,6 +48,13 @@ export function useDeparture(
     [loaded],
   );
   const onError = useCallback(() => setStatus('failed'), []);
+  useLayoutEffect(() => {
+    if (phase === 'showroom') {
+      completed.current = false;
+      initialMode.current = null;
+      progress.setValue(0);
+    }
+  }, [phase, progress]);
   const finish = useCallback(() => {
     if (completed.current) return;
     completed.current = true;

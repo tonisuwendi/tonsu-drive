@@ -122,6 +122,7 @@ test('the normal showroom has device and media status with no preview control', 
 });
 
 test('GPS instrument selection preserves the scene and works across both themes', async () => {
+  jest.useFakeTimers();
   let tree: ReactTestRenderer | undefined;
   try {
     await act(async () => {
@@ -161,6 +162,7 @@ test('GPS instrument selection preserves the scene and works across both themes'
     expect(JSON.stringify(tree!.toJSON())).toContain('Device status');
   } finally {
     await act(() => tree?.unmount());
+    jest.useRealTimers();
   }
 });
 
@@ -198,6 +200,7 @@ test.each<{ reading: SpeedReading; label: string; speed: string }>([
 );
 
 test('media shows supplied progress and exposes only available playback actions', async () => {
+  jest.useFakeTimers();
   let tree: ReactTestRenderer | undefined;
   const next = jest.fn();
   try {
@@ -240,5 +243,6 @@ test('media shows supplied progress and exposes only available playback actions'
     expect(next).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => tree?.unmount());
+    jest.useRealTimers();
   }
 });

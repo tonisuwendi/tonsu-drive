@@ -1,6 +1,6 @@
 # GPS speedometer
 
-Open **GPS speed** below the existing device status panel. **Device status** returns to the original panel and releases GPS. This instrument selection does not change the vehicle scene. The initial showroom and all existing media, dock, startup, artwork, assets, and theme behavior remain in place.
+Open **GPS speed** below the existing device status panel. **Device status** returns to the original panel. The dashboard keeps one foreground GPS subscription for [automatic scene switching](automatic-scene-switching.md), independently of instrument selection. The initial showroom and all existing media, dock, startup, artwork, assets, and theme behavior remain in place.
 
 ## Implementation and changed files
 
@@ -9,8 +9,8 @@ Open **GPS speed** below the existing device status panel. **Device status** ret
 - `android/app/src/main/java/com/tonsudrive/GpsSpeedModule.kt`: main-looper `LocationManager.GPS_PROVIDER` subscription, provider broadcasts, lifecycle cleanup, quality checks, freshness watchdog, speed-only events.
 - `android/app/src/main/java/com/tonsudrive/GpsSpeedPolicy.kt`: independently testable sample acceptance policy.
 - `src/features/speed/gpsSpeed.ts`: typed bridge/event contract and UI status labels.
-- `src/features/speed/useGpsSpeed.ts`: subscribes to events, manages foreground state and sample expiry, suppresses unchanged-value renders, and provides explicit permission/settings actions.
-- `src/features/dashboard/screens/DashboardScreen.tsx`: removes the obsolete null speed prop; the instrument owns its GPS subscription.
+- `src/features/speed/useGpsSpeed.ts`: subscribes to events, manages foreground state and sample expiry, publishes every accepted sample for motion continuity, and provides explicit permission/settings actions.
+- `src/features/dashboard/screens/DashboardScreen.tsx`: removes the obsolete null speed prop; the dashboard owns the shared GPS subscription.
 - `src/features/dashboard/components/AdaptivePanel.tsx`: adds instrument selection and connects GPS to the existing speedometer. Preview Drive takes precedence and suspends GPS.
 - `src/features/dashboard/components/Speedometer.tsx`: renders distinct GPS states and permission/settings actions; explicitly labels simulation during departure too.
 - `android/app/src/main/java/com/tonsudrive/SpeedometerView.kt`: guards native preview by debug build and adds the speed source to accessibility text. The existing shared number/arc animation is retained.
@@ -18,11 +18,11 @@ Open **GPS speed** below the existing device status panel. **Device status** ret
 
 ## Android and React Native data flow
 
-While the instrument is selected and the launcher is resumed, Kotlin requests GPS updates with a 1,000 ms minimum interval and zero minimum distance. Zero distance allows a stationary fix to report a measured stop. No network provider, Google Play Services dependency, cached last location, coordinate differencing, or background tracking is used.
+While the dashboard is ready and the launcher is resumed outside Preview Drive, Kotlin requests GPS updates with a 1,000 ms minimum interval and zero minimum distance. Zero distance allows a stationary fix to report a measured stop. No network provider, Google Play Services dependency, cached last location, coordinate differencing, or background tracking is used.
 
 The module checks provider existence separately from permission and provider enablement. It emits `GpsSpeedChanged` with status, optional km/h, simulation flag, emission time, and remaining sample lifetime. Coordinates never cross the bridge and are never logged, persisted, or sent to any external service by this integration. Only the latest sample timestamps are retained in memory.
 
-`useGpsSpeed` maps valid samples to the existing `SpeedReading`. Kotlin converts `Location.speed` from m/s to km/h using 3.6. Invalid states pass `null`, so the number becomes `– – km/h` and the illuminated gauge clears. JavaScript adds a deadline timer and subtracts bridge delivery delay; repeated identical speeds refresh the deadline without changing React state.
+`useGpsSpeed` maps valid samples to the existing `SpeedReading`. Kotlin converts `Location.speed` from m/s to km/h using 3.6. Invalid states pass `null`, so the number becomes `– – km/h` and the illuminated gauge clears. JavaScript adds a deadline timer and subtracts bridge delivery delay; repeated identical speeds refresh the deadline and publish fresh motion evidence.
 
 ## Quality and freshness
 
@@ -43,15 +43,15 @@ Mock-provider and standard ranchu/goldfish emulator readings are labeled **Simul
 
 Both digits and arc use the same native `displayed` value and animation frame callback. Existing measured-speed behavior is preserved: small changes settle within 80 ms, ongoing animations retarget from the displayed value, and zero, changes over 3 km/h, first readings, and dial overflow settle immediately. The numerical value can exceed the 160 km/h dial limit while the arc remains full scale. No JavaScript frame loop was added. Preview Drive retains its native timeline and simulated label.
 
-There is no GPS-to-scene transition in this milestone. GPS loss, zero speed, permission changes, and instrument selection dispatch no scene actions. A future scene controller can consume verified readings and explicitly dispatch `START_DRIVING` to `sceneReducer` after a separately specified sustained-motion/hysteresis policy. It must preserve the driving scene on stops and signal loss.
+The dashboard now consumes verified samples using the [automatic scene policy](automatic-scene-switching.md). GPS loss preserves the scene and invalidates timing evidence; instrument selection does not change the scene.
 
 ## Permissions and lifecycle
 
 No permission dialog appears automatically. The user selects GPS speed and taps **Enable precise location**. Android coarse and fine permissions are requested together using `PermissionsAndroid.requestMultiple`; only foreground precise permission enables the GPS subscription. Denial leaves the unavailable instrument visible. Permanent denial changes the explicit action to app settings. Location-disabled state offers location settings. Duplicate concurrent permission requests are suppressed.
 
-Native host pause removes updates, receiver, and watchdog even if JavaScript is busy. JavaScript also stops on background/inactive, clears displayed data, and ignores events while inactive. Resume starts a new subscription without reusing cached speed. Closing the instrument, entering Preview Drive, unmounting, and bridge invalidation remove listeners and timers.
+Native host pause removes updates, receiver, and watchdog even if JavaScript is busy. JavaScript also stops on background/inactive, clears displayed data, and ignores events while inactive. Resume starts a new subscription without reusing cached speed. Entering Preview Drive, unmounting, and bridge invalidation remove listeners and timers. Closing the instrument keeps the dashboard subscription active.
 
-## Validation
+## Original GPS milestone validation
 
 Validated on 2026-12-24:
 
