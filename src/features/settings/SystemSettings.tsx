@@ -1,8 +1,9 @@
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { AppText } from '../../components/ui/AppText';
 import { useLauncherPreferences } from './LauncherPreferencesProvider';
 import { SettingsAction, SettingsGroup, SettingsRow } from './SettingsControls';
 import { useLauncherSystem } from './useLauncherSystem';
+import { AppPairProbe } from './AppPairProbe';
 
 export function SystemSettings({ onRunSetup }: { onRunSetup?: () => void }) {
   const { savingSetup } = useLauncherPreferences();
@@ -46,6 +47,7 @@ export function SystemSettings({ onRunSetup }: { onRunSetup?: () => void }) {
           </SettingsRow>
         )}
       </SettingsGroup>
+      {__DEV__ && Platform.OS === 'android' && <AppPairProbe />}
       {system.error && (
         <AppText accessibilityRole="alert">{system.error}</AppText>
       )}

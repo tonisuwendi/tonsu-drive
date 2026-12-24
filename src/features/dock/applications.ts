@@ -6,6 +6,16 @@ type Launcher = PreferenceStorage & {
   launch(
     componentName: string,
   ): Promise<'launched' | 'unavailable' | 'video-blocked'>;
+  testAppPair?(
+    firstComponent: string | null,
+    adjacentComponent: string,
+  ): Promise<
+    | 'requested'
+    | 'first-requested'
+    | 'unavailable'
+    | 'requires-12l'
+    | 'video-blocked'
+  >;
 };
 export const launcher: Launcher | undefined =
   Platform.OS === 'android' ? NativeModules.LauncherApps : undefined;

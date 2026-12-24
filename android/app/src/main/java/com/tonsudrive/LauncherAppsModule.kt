@@ -3,6 +3,7 @@ package com.tonsudrive
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -10,7 +11,9 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import android.util.Log
 import com.facebook.react.bridge.*
+import com.facebook.react.common.LifecycleState
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -26,6 +29,19 @@ class LauncherAppsModule(private val context: ReactApplicationContext) : ReactCo
   private fun mediaPackages(type: String) = context.packageManager.queryIntentActivities(
     Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://com.tonsudrive/probe"), type), 0
   ).map { it.activityInfo.packageName }.toSet()
+
+  private fun launchableActivity(component: ComponentName?) =
+    context.packageManager.queryIntentActivities(launcherIntent(), 0)
+      .map { it.activityInfo }
+      .firstOrNull {
+        ComponentName(it.packageName, it.name) == component &&
+          it.exported && it.enabled && it.applicationInfo.enabled
+      }
+
+  private fun isVideoRestricted(info: ActivityInfo) =
+    category(info.applicationInfo) == ApplicationInfo.CATEGORY_VIDEO ||
+      info.packageName in mediaPackages("video/*") ||
+      info.packageName == "com.google.android.youtube"
 
   @ReactMethod
   fun discover(promise: Promise) {
@@ -75,12 +91,10 @@ class LauncherAppsModule(private val context: ReactApplicationContext) : ReactCo
   fun launch(componentName: String, promise: Promise) {
     // Revalidate against launchable activities, including disabled/uninstalled targets.
     val component = ComponentName.unflattenFromString(componentName)
-    val resolved = context.packageManager.queryIntentActivities(launcherIntent(), 0)
-      .firstOrNull { ComponentName(it.activityInfo.packageName, it.activityInfo.name) == component && it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.applicationInfo.enabled }
-    if (resolved == null || component == null) { promise.resolve("unavailable"); return }
+    val info = launchableActivity(component)
+    if (info == null || component == null) { promise.resolve("unavailable"); return }
     // There is no trusted parked-state provider yet. Fail closed for video-capable apps.
-    val info = resolved.activityInfo
-    if (category(info.applicationInfo) == ApplicationInfo.CATEGORY_VIDEO || info.packageName in mediaPackages("video/*") || info.packageName == "com.google.android.youtube") {
+    if (isVideoRestricted(info)) {
       promise.resolve("video-blocked"); return
     }
     val activity = reactApplicationContext.currentActivity
@@ -90,6 +104,49 @@ class LauncherAppsModule(private val context: ReactApplicationContext) : ReactCo
         activity.startActivity(Intent.makeMainActivity(component))
         promise.resolve("launched")
       } catch (_: RuntimeException) { promise.resolve("unavailable") }
+    }
+  }
+
+  @ReactMethod
+  fun testAppPair(firstComponent: String?, adjacentComponent: String, promise: Promise) {
+    if (!BuildConfig.DEBUG) { promise.resolve("unavailable"); return }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2) {
+      promise.resolve("requires-12l"); return
+    }
+    val first = firstComponent?.let(ComponentName::unflattenFromString)
+    val adjacent = ComponentName.unflattenFromString(adjacentComponent)
+    val targets = listOfNotNull(first, adjacent)
+    if (adjacent == null || (firstComponent != null && first == null) ||
+      first?.packageName == adjacent.packageName || targets.any { it.packageName == context.packageName }) {
+      promise.resolve("unavailable"); return
+    }
+    val infos = targets.mapNotNull(::launchableActivity)
+    if (infos.size != targets.size) { promise.resolve("unavailable"); return }
+    if (infos.any(::isVideoRestricted)) { promise.resolve("video-blocked"); return }
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) { promise.resolve("unavailable"); return }
+    activity.runOnUiThread {
+      if (activity.isFinishing || activity.isDestroyed ||
+        reactApplicationContext.lifecycleState != LifecycleState.RESUMED) {
+        promise.resolve("unavailable"); return@runOnUiThread
+      }
+      val adjacentIntent = Intent.makeMainActivity(adjacent)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+      // Android can put the top eligible task into the main stage when adjacency starts a split.
+      // Both requests originate from Tonsu Drive and neither can assign an activity to a stage.
+      var firstRequested = false
+      try {
+        Log.i("TonsuAppPair", "Request first=$first adjacent=$adjacent sourceInMultiWindow=${activity.isInMultiWindowMode}")
+        if (first != null) {
+          activity.startActivity(Intent.makeMainActivity(first).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          firstRequested = true
+        }
+        activity.startActivity(adjacentIntent)
+        promise.resolve("requested")
+      } catch (error: RuntimeException) {
+        Log.w("TonsuAppPair", "Activity launch failed", error)
+        promise.resolve(if (firstRequested) "first-requested" else "unavailable")
+      }
     }
   }
 
