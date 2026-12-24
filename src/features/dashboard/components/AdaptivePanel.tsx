@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
-  Easing,
   Pressable,
   StyleSheet,
   ToastAndroid,
@@ -158,59 +156,29 @@ type Props = {
   width: number;
   compact: boolean;
   ready: boolean;
-  showDeviceStatus?: boolean;
+  sceneProgress: Animated.Value;
   phase: SceneState['phase'];
   previewStart?: number;
   gps: ReturnType<typeof useGpsSpeed>;
+  tripWidget?: ReactNode;
 };
 
 export function AdaptivePanel({
   width,
   compact,
   ready,
-  showDeviceStatus = true,
+  sceneProgress: progress,
   phase,
   previewStart,
   gps,
+  tripWidget,
 }: Props) {
-  const [gpsSelected, setGpsSelected] = useState(false);
-  const showSpeedometer =
-    !showDeviceStatus || phase !== 'showroom' || gpsSelected;
+  const showSpeedometer = phase === 'transitioning' || phase === 'driving';
   const status = useForegroundRefresh(
     loadStatus,
     ready && !showSpeedometer,
     5000,
   );
-  const progress = useRef(new Animated.Value(showSpeedometer ? 1 : 0)).current;
-  const reducedMotion = useRef(false);
-  useEffect(() => {
-    let active = true;
-    const update = (reduced: boolean) => {
-      if (active) reducedMotion.current = reduced;
-    };
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      update,
-    );
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(update)
-      .catch(() => {});
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-  useEffect(() => {
-    const animation = Animated.timing(progress, {
-      toValue: showSpeedometer ? 1 : 0,
-      duration: reducedMotion.current ? 0 : 540,
-      easing: Easing.linear,
-      useNativeDriver: true,
-      isInteraction: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [showSpeedometer, progress]);
 
   return (
     <View>
@@ -218,45 +186,39 @@ export function AdaptivePanel({
         style={[
           styles.layers,
           {
-            height: Math.max(
-              148,
-              Math.round(width * (190 / 264)) +
-                (showSpeedometer && gps.action ? 64 : 24),
-            ),
+            height: Math.max(148, Math.round(width * (190 / 264)) + 48),
           },
         ]}
       >
-        {showDeviceStatus && (
-          <Animated.View
-            pointerEvents={showSpeedometer ? 'none' : 'auto'}
-            importantForAccessibility={
-              showSpeedometer ? 'no-hide-descendants' : 'auto'
-            }
-            style={[
-              styles.layer,
-              {
-                opacity: progress.interpolate({
-                  inputRange: [0, 0.18, 0.55, 1],
-                  outputRange: [1, 1, 0, 0],
-                }),
-                transform: [
-                  {
-                    translateY: progress.interpolate({
-                      inputRange: [0, 0.55, 1],
-                      outputRange: [0, 12, 12],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            <ShowroomStatus
-              status={status}
-              compact={compact}
-              progress={progress}
-            />
-          </Animated.View>
-        )}
+        <Animated.View
+          pointerEvents={showSpeedometer ? 'none' : 'auto'}
+          importantForAccessibility={
+            showSpeedometer ? 'no-hide-descendants' : 'auto'
+          }
+          style={[
+            styles.layer,
+            {
+              opacity: progress.interpolate({
+                inputRange: [0, 0.18, 0.55, 1],
+                outputRange: [1, 1, 0, 0],
+              }),
+              transform: [
+                {
+                  translateY: progress.interpolate({
+                    inputRange: [0, 0.55, 1],
+                    outputRange: [0, 12, 12],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <ShowroomStatus
+            status={status}
+            compact={compact}
+            progress={progress}
+          />
+        </Animated.View>
         <Animated.View
           pointerEvents={showSpeedometer ? 'auto' : 'none'}
           importantForAccessibility={
@@ -264,7 +226,7 @@ export function AdaptivePanel({
           }
           style={[
             styles.layer,
-            showDeviceStatus && {
+            {
               opacity: progress.interpolate({
                 inputRange: [0, 0.12, 0.52, 1],
                 outputRange: [0, 0, 0.86, 1],
@@ -286,7 +248,7 @@ export function AdaptivePanel({
             },
           ]}
         >
-          {showSpeedometer && (
+          {phase !== 'showroom' && (
             <DashboardSpeed
               width={width}
               phase={phase}
@@ -296,20 +258,7 @@ export function AdaptivePanel({
           )}
         </Animated.View>
       </View>
-      {showDeviceStatus && phase === 'showroom' && ready && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            gpsSelected ? 'Show device status' : 'Show GPS speed'
-          }
-          onPress={() => setGpsSelected(selected => !selected)}
-          style={styles.gpsToggle}
-        >
-          <AppText variant="caption">
-            {gpsSelected ? 'Device status' : 'GPS speed'}
-          </AppText>
-        </Pressable>
-      )}
+      {!!tripWidget && <View style={styles.tripFooter}>{tripWidget}</View>}
     </View>
   );
 }
@@ -334,15 +283,10 @@ function DashboardSpeed({
 }
 
 const styles = StyleSheet.create({
-  gpsToggle: {
-    alignSelf: 'center',
-    minHeight: 48,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
+  tripFooter: { alignItems: 'center', marginTop: -4 },
   layers: { justifyContent: 'center' },
   layer: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
-  statusPanel: { borderRadius: 20, overflow: 'hidden', paddingVertical: 4 },
+  statusPanel: { borderRadius: 15, overflow: 'hidden', paddingVertical: 4 },
   statusDark: {
     experimental_backgroundImage:
       'linear-gradient(140deg, rgba(100,137,184,0.18), rgba(9,21,48,0.22))',
@@ -355,7 +299,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 54,
+    minHeight: touchTarget.minimum,
     paddingHorizontal: 12,
     paddingVertical: 5,
   },
@@ -365,8 +309,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   statusIcon: {
-    width: 34,
-    height: 34,
+    width: 30,
+    height: 30,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',

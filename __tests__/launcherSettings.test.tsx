@@ -358,7 +358,7 @@ test('dashboard previews and appearance update the live composition and reset on
   expect(tree.root.findByType(MediaPanel).props.featured).toBe(true);
   await press('Minimal');
   expect(tree.root.findAllByType(MediaPanel)).toHaveLength(0);
-  expect(tree.root.findByType(Speedometer).props.reading).toBeNull();
+  expect(tree.root.findAllByType(Speedometer)).toHaveLength(0);
   expect(stage.props.scene.phase).toBe('showroom');
   await press('Appearance');
   await press('Violet');
@@ -377,9 +377,7 @@ test('dashboard previews and appearance update the live composition and reset on
       dockLabelsVisible: true,
     },
   });
-  expect(tree.root.findByType(SpeedometerFace).props.instrumentStyle).toBe(
-    'analog',
-  );
+  expect(tree.root.findAllByType(Speedometer)).toHaveLength(0);
 
   read.mockResolvedValue(customized);
   await act(async () => tree.unmount());
@@ -387,11 +385,10 @@ test('dashboard previews and appearance update the live composition and reset on
     tree = create(app());
   });
   expect(tree.root.findAllByType(MediaPanel)).toHaveLength(0);
-  expect(tree.root.findByType(SpeedometerFace).props.instrumentStyle).toBe(
-    'analog',
-  );
+  expect(tree.root.findAllByType(Speedometer)).toHaveLength(0);
   await press('Tonsu Drive Settings');
   await press('Dashboard');
+  expect(button('Analog').props.accessibilityState.checked).toBe(true);
   const beforeReset = write.mock.calls.length;
   await press('Reset dashboard personalization');
   await press('Cancel reset');

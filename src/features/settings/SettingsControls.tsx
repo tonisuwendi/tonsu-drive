@@ -60,20 +60,23 @@ export function SettingsRow({
 
 export function SwitchRow({
   label,
+  detail,
   value,
   onChange,
 }: {
   label: string;
+  detail?: string;
   value: boolean;
   onChange: (value: boolean) => void;
 }) {
   const { colors } = useTheme();
   return (
-    <SettingsRow title={label}>
+    <SettingsRow title={label} detail={detail}>
       <Switch
         accessibilityLabel={label}
         value={value}
         onValueChange={onChange}
+        hitSlop={{ left: 12, right: 12 }}
         trackColor={{ false: colors.textMuted, true: colors.accent }}
         thumbColor={value ? colors.accentContrast : colors.textSecondary}
         style={styles.switch}

@@ -7,7 +7,9 @@ import {
   type ComponentRef,
 } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
+  Easing,
   AppState,
   Pressable,
   StatusBar,
@@ -39,6 +41,12 @@ import { hudAt } from '../scene/startupTiming';
 import { dashboardDevice } from '../native/dashboardDevice';
 
 import { dashboardComposition } from '../personalization';
+import {
+  TripComputerScreen,
+  type TripTab,
+} from '../../trip/TripComputerScreen';
+import { TripWidget } from '../../trip/TripWidget';
+import { tripComputer } from '../../trip/trips';
 
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
@@ -54,11 +62,32 @@ async function openMusic() {
     ToastAndroid.show('Music app is unavailable', ToastAndroid.SHORT);
 }
 
-function Clock({ compact }: { compact: boolean }) {
+function Clock({
+  compact,
+  sceneProgress,
+}: {
+  compact: boolean;
+  sceneProgress: Animated.Value;
+}) {
   const clock = useClock();
   const { colors } = useTheme();
   return (
-    <View style={[styles.clock, compact && styles.smallClock]}>
+    <Animated.View
+      style={[
+        styles.clock,
+        compact && styles.smallClock,
+        {
+          transform: [
+            {
+              scale: sceneProgress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [1, compact ? 0.83 : 0.65],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
       <View style={styles.timeRow}>
         <AppText
           variant="display"
@@ -80,7 +109,18 @@ function Clock({ compact }: { compact: boolean }) {
         )}
       </View>
       {!compact && (
-        <View style={styles.scale} accessible={false}>
+        <Animated.View
+          style={[
+            styles.scale,
+            {
+              opacity: sceneProgress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [1, 0],
+              }),
+            },
+          ]}
+          accessible={false}
+        >
           {ticks.map(i => (
             <View
               key={i}
@@ -106,16 +146,29 @@ function Clock({ compact }: { compact: boolean }) {
               },
             ]}
           />
-        </View>
+        </Animated.View>
       )}
-      <AppText
-        style={[styles.date, compact && styles.smallDate]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
+      <Animated.View
+        style={{
+          transform: [
+            {
+              translateY: sceneProgress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, compact ? 0 : -25],
+              }),
+            },
+          ],
+        }}
       >
-        {clock.date}
-      </AppText>
-    </View>
+        <AppText
+          style={[styles.date, compact && styles.smallDate]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {clock.date}
+        </AppText>
+      </Animated.View>
+    </Animated.View>
   );
 }
 
@@ -138,6 +191,13 @@ export function DashboardScreen({
     startup === 'replay',
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tripTab, setTripTab] = useState<TripTab>();
+  const openTrip = useCallback((tab: TripTab) => {
+    setSettingsOpen(false);
+    setTripTab(tab);
+  }, []);
+  const openCurrentTrip = useCallback(() => openTrip('current'), [openTrip]);
+  const closeTrip = useCallback(() => setTripTab(undefined), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
@@ -162,13 +222,16 @@ export function DashboardScreen({
   const {
     compact,
     margin,
-    speedWidth,
+    speedWidth: defaultSpeedWidth,
     mediaWidth,
     featureMedia,
-    showDeviceStatus,
   } = dashboardComposition(layout, available, height);
-  const condensedHeader = compact || layout !== 'signature';
   const short = height < 480;
+  const showTrip = preferences.showTripOnDashboard && !!tripComputer;
+  const speedWidth =
+    short && showTrip
+      ? Math.min(defaultSpeedWidth, Math.max(132, Math.round(height * 0.42)))
+      : defaultSpeedWidth;
   function activate(start: number, offset: number) {
     const range = [start, start + 155, start + 340];
     return {
@@ -181,7 +244,16 @@ export function DashboardScreen({
 
   const previewEnabled = __DEV__ && developmentMode;
   const previewActive = previewEnabled && driveStartedAt !== undefined;
-  const gps = useGpsSpeed(!isPlaying && !previewActive);
+  useEffect(() => {
+    tripComputer?.configure(
+      preferences.automaticTripRecording,
+      preferences.tripCompletionDelayMinutes,
+    );
+  }, [
+    preferences.automaticTripRecording,
+    preferences.tripCompletionDelayMinutes,
+  ]);
+  const gps = useGpsSpeed(!!tripComputer || (!isPlaying && !previewActive));
   useAutomaticScene(
     preferences.automaticDriving && !isPlaying && !previewActive,
     gps.sample,
@@ -199,6 +271,40 @@ export function DashboardScreen({
     }
   }, [preferences.automaticDriving, previewActive, scene.phase]);
   const driving = scene.phase === 'driving' || scene.phase === 'returning';
+  const showroom = scene.phase === 'showroom' || scene.phase === 'returning';
+  const sceneProgress = useRef(new Animated.Value(0)).current;
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useEffect(() => {
+    let pending = true;
+    const update = (enabled: boolean) => {
+      pending = false;
+      setReducedMotion(enabled);
+    };
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      update,
+    );
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(enabled => {
+        if (pending) update(enabled);
+      })
+      .catch(() => {});
+    return () => {
+      pending = false;
+      subscription.remove();
+    };
+  }, []);
+  useEffect(() => {
+    const animation = Animated.timing(sceneProgress, {
+      toValue: showroom ? 0 : 1,
+      duration: reducedMotion ? 0 : 600,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [sceneProgress, showroom, reducedMotion]);
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
 
@@ -297,15 +403,9 @@ export function DashboardScreen({
       >
         <View style={styles.top}>
           <Animated.View style={activate(hudAt, -12)}>
-            <Clock compact={condensedHeader} />
+            <Clock compact={compact} sceneProgress={sceneProgress} />
           </Animated.View>
           <Animated.View style={[styles.actions, activate(hudAt + 100, -12)]}>
-            {!condensedHeader && (
-              <GlassPanel style={styles.navigation}>
-                <HudIcon name="navigate" color={colors.accent} size={22} />
-                <AppText style={styles.maps}>Google Maps</AppText>
-              </GlassPanel>
-            )}
             {available < 840 && drivePreview}
             <Pressable
               accessibilityRole="button"
@@ -354,11 +454,23 @@ export function DashboardScreen({
             <AdaptivePanel
               width={speedWidth}
               compact={compact}
-              showDeviceStatus={showDeviceStatus}
+              sceneProgress={sceneProgress}
               ready={!isPlaying}
               phase={scene.phase}
               gps={gps}
               previewStart={previewStart}
+              tripWidget={
+                showTrip &&
+                !isPlaying && (
+                  <TripWidget
+                    showroom={showroom}
+                    sceneProgress={sceneProgress}
+                    automatic={preferences.automaticTripRecording}
+                    previewStart={previewStart}
+                    onOpen={openCurrentTrip}
+                  />
+                )
+              }
             />
           </Animated.View>
           {mediaWidth > 0 && (
@@ -391,7 +503,17 @@ export function DashboardScreen({
           onClose={closeSettings}
           onReplay={replayIntro}
           onRunSetup={onRunSetup}
+          onOpenTrip={tripComputer ? openTrip : undefined}
           driving={driving}
+        />
+      )}
+      {tripTab && (
+        <TripComputerScreen
+          initialTab={tripTab}
+          locationAction={gps.action}
+          locationActionLabel={gps.actionLabel}
+          previewStart={previewStart}
+          onClose={closeTrip}
         />
       )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
@@ -446,15 +568,6 @@ const styles = StyleSheet.create({
     paddingLeft: 4,
   },
   pressed: { opacity: 0.65 },
-  navigation: {
-    height: 54,
-    paddingHorizontal: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 28,
-  },
-  maps: { fontWeight: '500' },
   theme: {
     width: 54,
     height: 54,
@@ -462,7 +575,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 28,
   },
-  clock: { width: 244 },
+  clock: { width: 244, transformOrigin: 'top left' },
   smallClock: { width: 180 },
   time: {
     fontSize: 94,
@@ -494,8 +607,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     marginLeft: -1,
   },
-  date: { fontSize: 18, fontWeight: '400', letterSpacing: 0.25 },
-  smallDate: { fontSize: 14, lineHeight: 18 },
+  date: { fontSize: 21, fontWeight: '400', letterSpacing: 0.25 },
+  smallDate: { fontSize: 17, lineHeight: 22 },
   panels: {
     position: 'absolute',
     top: '36%',

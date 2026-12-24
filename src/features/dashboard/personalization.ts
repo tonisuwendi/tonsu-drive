@@ -38,7 +38,6 @@ export function dashboardComposition(
       speedWidth: Math.max(panel, 140),
       mediaWidth: width >= 640 ? Math.max(panel, 148) : 0,
       featureMedia: false,
-      showDeviceStatus: true,
     };
   }
 
@@ -56,6 +55,5 @@ export function dashboardComposition(
         )
       : 0,
     featureMedia,
-    showDeviceStatus: false,
   };
 }

@@ -121,7 +121,7 @@ test('the normal showroom has device and media status with no preview control', 
   }
 });
 
-test('GPS instrument selection preserves the scene and works across both themes', async () => {
+test('showroom keeps the speedometer hidden across both themes', async () => {
   jest.useFakeTimers();
   let tree: ReactTestRenderer | undefined;
   try {
@@ -139,23 +139,11 @@ test('GPS instrument selection preserves the scene and works across both themes'
     await act(async () =>
       tree!.root.findAllByProps({ testID: 'skip-startup' })[0]?.props.onPress(),
     );
-    await act(async () =>
-      tree!.root
-        .findByProps({ accessibilityLabel: 'Show GPS speed' })
-        .props.onPress(),
-    );
-    expect(tree!.root.findByType(Speedometer).props.reading).toBeNull();
+    expect(tree!.root.findAllByType(Speedometer)).toHaveLength(0);
     expect(tree!.root.findByProps({ testID: 'showroom-image' })).toBeDefined();
     await act(async () =>
       tree!.root
         .findByProps({ accessibilityLabel: 'Change theme' })
-        .props.onPress(),
-    );
-    expect(tree!.root.findByType(Speedometer).props.reading).toBeNull();
-    expect(tree!.root.findByProps({ testID: 'showroom-image' })).toBeDefined();
-    await act(async () =>
-      tree!.root
-        .findByProps({ accessibilityLabel: 'Show device status' })
         .props.onPress(),
     );
     expect(tree!.root.findAllByType(Speedometer)).toHaveLength(0);

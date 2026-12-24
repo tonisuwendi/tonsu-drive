@@ -1,6 +1,7 @@
 package com.tonsudrive
 
 import android.os.SystemClock
+import com.tonsudrive.trip.TripRecord
 
 // Run the launch once before entering the repeating cruise and traffic-stop cycle.
 internal class PreviewDrive private constructor(private val startedAt: Long, private var uptime: Long) {
@@ -52,9 +53,51 @@ internal class PreviewDrive private constructor(private val startedAt: Long, pri
     }
   }
 
+
+  fun trip(): Pair<TripRecord, Boolean> {
+    val elapsedMs = ((pausedAt ?: SystemClock.uptimeMillis()) - uptime).coerceAtLeast(0)
+    val elapsed = elapsedMs / 1000.0
+    val cruising = (elapsed - launch.end).coerceAtLeast(0.0)
+    val cycles = (cruising / cycleSeconds).toLong()
+    val cycleTime = cruising % cycleSeconds
+    val moving = launch.movingTime(elapsed) + cycles * cycleMoving + legs.sumOf { it.movingTime(cycleTime) }
+    val maxSpeed = maxOf(launch.peak(elapsed), if (cycles > 0) cyclePeak else legs.maxOf { it.peak(cycleTime) })
+    val sample = Sample().apply { update(elapsedMs) }
+    val movingMs = (moving * 1_000).toLong().coerceIn(0, elapsedMs)
+    return TripRecord(
+      "preview", startedAt, elapsedMs = elapsedMs, movingMs = movingMs,
+      stoppedMs = elapsedMs - movingMs, distanceMeters = sample.distance / 3.6, maxKmh = maxSpeed,
+    ) to (sample.kmh < 3)
+  }
+
   private data class Leg(val start: Double, val seconds: Double, val from: Double, val to: Double, val distance: Double) {
     val end = start + seconds
     val endDistance = distance + seconds * (from + to) / 2
+
+    private fun speed(fraction: Double) = from + (to - from) * fraction * fraction * (3 - 2 * fraction)
+
+    private val movingBoundary = if ((from >= 3) == (to >= 3)) 0.0 else {
+      var low = 0.0
+      var high = 1.0
+      repeat(20) {
+        val middle = (low + high) / 2
+        if ((speed(middle) >= 3) == (from >= 3)) low = middle else high = middle
+      }
+      (low + high) * seconds / 2
+    }
+
+    fun movingTime(time: Double): Double {
+      val duration = (time - start).coerceIn(0.0, seconds)
+      return when {
+        from >= 3 && to >= 3 -> duration
+        from < 3 && to < 3 -> 0.0
+        from >= 3 -> minOf(duration, movingBoundary)
+        else -> (duration - movingBoundary).coerceAtLeast(0.0)
+      }
+    }
+
+    fun peak(time: Double): Double =
+      if (time < start) 0.0 else maxOf(from, speed(((time - start) / seconds).coerceIn(0.0, 1.0)))
   }
 
   companion object {
@@ -78,6 +121,8 @@ internal class PreviewDrive private constructor(private val startedAt: Long, pri
     }
     private val cycleSeconds = legs.last().end
     private val cycleDistance = legs.last().endDistance
+    private val cycleMoving = legs.sumOf { it.movingTime(cycleSeconds) }
+    private val cyclePeak = legs.maxOf { maxOf(it.from, it.to) }
     private var current: PreviewDrive? = null
 
     // Both native views resolve the same anchor on the UI thread. Subsequent

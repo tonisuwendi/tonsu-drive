@@ -15,7 +15,12 @@ import {
 } from '../dashboard/personalization';
 import { useVehicle } from './useVehicle';
 import { useLauncherPreferences } from './LauncherPreferencesProvider';
-import { SettingsAction, SettingsGroup, SettingsRow } from './SettingsControls';
+import {
+  SettingsAction,
+  SettingsGroup,
+  SettingsRow,
+  SwitchRow,
+} from './SettingsControls';
 
 const exampleSpeed: SpeedReading = { kind: 'simulation', kmh: 68 };
 const previewWidth = 1280;
@@ -70,7 +75,7 @@ function LayoutPreview({
               },
             ]}
           >
-            {driving || !composition.showDeviceStatus ? (
+            {driving ? (
               <SpeedometerFace
                 reading={exampleSpeed}
                 width={scale * speedWidth}
@@ -232,6 +237,11 @@ export function DashboardSettings({ driving }: { driving: boolean }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <SettingsGroup>
+      <SwitchRow
+        label="Show trip information on dashboard"
+        value={preferences.showTripOnDashboard}
+        onChange={value => setPreference('showTripOnDashboard', value)}
+      />
       <PreviewOptions
         label="Dashboard layout"
         choices={dashboardLayouts}

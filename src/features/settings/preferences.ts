@@ -26,6 +26,7 @@ import {
 export const themeOptions = ['light', 'dark', 'auto'] as const;
 export const clockFormats = ['12-hour', '24-hour'] as const;
 export const showroomDelays = [30, 60, 180, 300] as const;
+export const tripCompletionDelays = [15, 30, 60] as const;
 
 type DashboardPreferences = {
   dashboardLayout: DashboardLayout;
@@ -50,6 +51,9 @@ export type LauncherPreferences = DashboardPreferences & {
   startupAnimation: boolean;
   automaticDriving: boolean;
   showroomDelaySeconds: (typeof showroomDelays)[number];
+  showTripOnDashboard: boolean;
+  automaticTripRecording: boolean;
+  tripCompletionDelayMinutes: (typeof tripCompletionDelays)[number];
 };
 
 export const defaultPreferences: LauncherPreferences = {
@@ -60,6 +64,9 @@ export const defaultPreferences: LauncherPreferences = {
   startupAnimation: true,
   automaticDriving: true,
   showroomDelaySeconds: 60,
+  showTripOnDashboard: true,
+  automaticTripRecording: true,
+  tripCompletionDelayMinutes: 30,
 };
 
 function option<T>(options: readonly T[], value: unknown, fallback: T): T {
@@ -141,6 +148,21 @@ export function decodeLauncherSnapshot(raw: string | null): {
         [true, false],
         saved.automaticDriving,
         defaultPreferences.automaticDriving,
+      ),
+      showTripOnDashboard: option(
+        [true, false],
+        saved.showTripOnDashboard,
+        defaultPreferences.showTripOnDashboard,
+      ),
+      automaticTripRecording: option(
+        [true, false],
+        saved.automaticTripRecording,
+        defaultPreferences.automaticTripRecording,
+      ),
+      tripCompletionDelayMinutes: option(
+        tripCompletionDelays,
+        saved.tripCompletionDelayMinutes,
+        defaultPreferences.tripCompletionDelayMinutes,
       ),
       showroomDelaySeconds: option(
         showroomDelays,

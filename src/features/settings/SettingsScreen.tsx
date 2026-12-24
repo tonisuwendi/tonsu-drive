@@ -4,6 +4,8 @@ import {
   Animated,
   Image,
   Linking,
+  PermissionsAndroid,
+  Platform,
   Modal,
   Pressable,
   ScrollView,
@@ -21,7 +23,12 @@ import { HudIcon, type HudIconName } from '../dashboard/components/HudIcon';
 import { dockIconSizes } from '../dashboard/personalization';
 import { getVehicle, vehicles } from '../dashboard/scene/sceneArtwork';
 import { useLauncherPreferences } from './LauncherPreferencesProvider';
-import { clockFormats, showroomDelays, themeOptions } from './preferences';
+import {
+  clockFormats,
+  showroomDelays,
+  themeOptions,
+  tripCompletionDelays,
+} from './preferences';
 import {
   SettingsAction,
   SettingsGroup,
@@ -29,6 +36,8 @@ import {
   SwitchRow,
   Options,
 } from './SettingsControls';
+import type { TripTab } from '../trip/TripComputerScreen';
+import { tripComputer } from '../trip/trips';
 import { DashboardSettings } from './DashboardSettings';
 import { SystemSettings } from './SystemSettings';
 import { useApplicationVersion } from './useLauncherSystem';
@@ -38,6 +47,7 @@ const categories = [
   { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
   { id: 'appearance', name: 'Appearance', icon: 'sun' },
   { id: 'startup', name: 'Startup & Driving', icon: 'drive' },
+  { id: 'trip', name: 'Trip Computer', icon: 'location' },
   { id: 'system', name: 'System', icon: 'settings' },
   { id: 'about', name: 'About', icon: 'mark' },
 ] as const satisfies readonly { id: string; name: string; icon: HudIconName }[];
@@ -139,12 +149,25 @@ function AppearanceSettings() {
   );
 }
 
+const completionChoices = tripCompletionDelays.map(value => ({
+  value,
+  label: `${value} minutes`,
+}));
+
+async function enableTripNotifications() {
+  const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+  const result = await PermissionsAndroid.request(permission);
+  if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)
+    await Linking.openSettings();
+}
+
 function StartupSettings({ onReplay }: { onReplay: () => void }) {
   const { preferences, setPreference } = useLauncherPreferences();
   return (
     <SettingsGroup>
       <SwitchRow
         label="Startup animation"
+        detail="Plays once when the app starts a new session. Use Replay animation to watch it again."
         value={preferences.startupAnimation}
         onChange={value => setPreference('startupAnimation', value)}
       />
@@ -162,6 +185,51 @@ function StartupSettings({ onReplay }: { onReplay: () => void }) {
         value={preferences.showroomDelaySeconds}
         onChange={value => setPreference('showroomDelaySeconds', value)}
       />
+    </SettingsGroup>
+  );
+}
+
+function TripSettings({ onOpenTrip }: { onOpenTrip?: (tab: TripTab) => void }) {
+  const { preferences, setPreference } = useLauncherPreferences();
+  return (
+    <SettingsGroup>
+      {onOpenTrip && (
+        <SettingsRow title="Trip Computer">
+          <SettingsAction
+            label="Current Trip"
+            onPress={() => onOpenTrip('current')}
+          />
+          <SettingsAction
+            label="Trip History"
+            onPress={() => onOpenTrip('history')}
+          />
+        </SettingsRow>
+      )}
+      <SwitchRow
+        label="Automatic trip recording"
+        detail="Turning this off prevents new trips. An active trip continues until it finishes."
+        value={preferences.automaticTripRecording}
+        onChange={value => setPreference('automaticTripRecording', value)}
+      />
+      <Options
+        label="Automatic trip completion delay"
+        options={completionChoices}
+        value={preferences.tripCompletionDelayMinutes}
+        onChange={value => setPreference('tripCompletionDelayMinutes', value)}
+      />
+      {!!tripComputer &&
+        Platform.OS === 'android' &&
+        Number(Platform.Version) >= 33 && (
+          <SettingsRow
+            title="Trip notification"
+            detail="See when Tonsu Drive is recording in the background."
+          >
+            <SettingsAction
+              label="Allow notifications"
+              onPress={() => enableTripNotifications().catch(() => {})}
+            />
+          </SettingsRow>
+        )}
     </SettingsGroup>
   );
 }
@@ -214,11 +282,13 @@ export function SettingsScreen({
   onClose,
   onReplay,
   onRunSetup,
+  onOpenTrip,
   driving = false,
 }: {
   onClose: () => void;
   onReplay: () => void;
   onRunSetup?: () => void;
+  onOpenTrip?: (tab: TripTab) => void;
   driving?: boolean;
 }) {
   const { colors } = useTheme();
@@ -401,6 +471,9 @@ export function SettingsScreen({
               {category.id === 'appearance' && <AppearanceSettings />}
               {category.id === 'startup' && (
                 <StartupSettings onReplay={onReplay} />
+              )}
+              {category.id === 'trip' && (
+                <TripSettings onOpenTrip={onOpenTrip} />
               )}
               {category.id === 'system' && (
                 <SystemSettings onRunSetup={onRunSetup} />
