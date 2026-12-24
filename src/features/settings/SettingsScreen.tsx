@@ -27,7 +27,8 @@ import {
   SwitchRow,
   Options,
 } from './SettingsControls';
-import { SystemSettings, useApplicationVersion } from './SystemSettings';
+import { SystemSettings } from './SystemSettings';
+import { useApplicationVersion } from './useLauncherSystem';
 
 const categories = [
   { id: 'vehicle', name: 'Vehicle', icon: 'car' },
@@ -183,9 +184,11 @@ function AboutSettings() {
 export function SettingsScreen({
   onClose,
   onReplay,
+  onRunSetup,
 }: {
   onClose: () => void;
   onReplay: () => void;
+  onRunSetup?: () => void;
 }) {
   const { colors } = useTheme();
   const { storageError, retrySave } = useLauncherPreferences();
@@ -365,7 +368,9 @@ export function SettingsScreen({
               {category.id === 'startup' && (
                 <StartupSettings onReplay={onReplay} />
               )}
-              {category.id === 'system' && <SystemSettings />}
+              {category.id === 'system' && (
+                <SystemSettings onRunSetup={onRunSetup} />
+              )}
               {category.id === 'about' && <AboutSettings />}
             </ScrollView>
           </Animated.View>

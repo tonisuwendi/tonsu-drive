@@ -10,31 +10,44 @@ import {
 } from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
+import type { SetupProgress } from '../onboarding/progress';
 import {
-  decodePreferences,
+  decodeLauncherSnapshot,
   defaultPreferences,
   encodePreferences,
   type LauncherPreferences,
 } from './preferences';
 
-type PreferenceState = {
-  preferences: LauncherPreferences;
+type LauncherSnapshot = ReturnType<typeof decodeLauncherSnapshot>;
+
+type PreferenceState = LauncherSnapshot & {
   setPreference: <K extends keyof LauncherPreferences>(
     key: K,
     value: LauncherPreferences[K],
   ) => void;
+  saveSetup: (setup: SetupProgress) => Promise<boolean>;
+  savingSetup: boolean;
   storageError?: 'load' | 'save';
   retrySave: () => void;
+  retryLoad: () => void;
 };
 
 const PreferencesContext = createContext<PreferenceState | null>(null);
 
+const defaults: LauncherSnapshot = {
+  preferences: defaultPreferences,
+  setup: 'complete',
+};
+
 export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
-  const [preferences, setPreferences] = useState(() =>
-    dashboardDevice?.readLauncherPreferences ? undefined : defaultPreferences,
+  const [snapshot, setSnapshot] = useState(() =>
+    dashboardDevice?.readLauncherPreferences ? undefined : defaults,
   );
-  const latest = useRef(defaultPreferences);
+  const latest = useRef(defaults);
   const revision = useRef(0);
+  const setupPending = useRef(false);
+  const [savingSetup, setSavingSetup] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [storageError, setStorageError] =
     useState<PreferenceState['storageError']>();
   useEffect(() => {
@@ -42,53 +55,100 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
     dashboardDevice?.readLauncherPreferences?.().then(
       raw => {
         if (!active) return;
-        latest.current = decodePreferences(raw);
-        setPreferences(latest.current);
+        latest.current = decodeLauncherSnapshot(raw);
+        setSnapshot(latest.current);
       },
       () => {
         if (!active) return;
         setStorageError('load');
-        setPreferences(defaultPreferences);
+        setSnapshot(defaults);
       },
     );
     return () => {
       active = false;
     };
+  }, [loadAttempt]);
+
+  const save = useCallback(async (next: LauncherSnapshot) => {
+    const request = ++revision.current;
+    try {
+      await dashboardDevice?.writeLauncherPreferences?.(
+        encodePreferences(next.preferences, next.setup),
+      );
+      if (revision.current === request) setStorageError(undefined);
+      return true;
+    } catch {
+      if (revision.current === request) setStorageError('save');
+      return false;
+    }
   }, []);
 
-  const save = useCallback((next: LauncherPreferences) => {
-    const request = ++revision.current;
-    dashboardDevice?.writeLauncherPreferences?.(encodePreferences(next)).then(
-      () => {
-        if (revision.current === request) setStorageError(undefined);
-      },
-      () => {
-        if (revision.current === request) setStorageError('save');
-      },
-    );
-  }, []);
+  const saveSetup = useCallback<PreferenceState['saveSetup']>(
+    async setup => {
+      if (setupPending.current || storageError === 'load') return false;
+      setupPending.current = true;
+      setSavingSetup(true);
+      const next = { ...latest.current, setup };
+      try {
+        if (!(await save(next))) return false;
+        latest.current = next;
+        setSnapshot(next);
+        return true;
+      } finally {
+        setupPending.current = false;
+        setSavingSetup(false);
+      }
+    },
+    [save, storageError],
+  );
 
   const setPreference = useCallback<PreferenceState['setPreference']>(
     (key, value) => {
-      if (latest.current[key] === value) return;
-      const next = { ...latest.current, [key]: value };
+      if (
+        setupPending.current ||
+        storageError === 'load' ||
+        latest.current.preferences[key] === value
+      )
+        return;
+      const next = {
+        ...latest.current,
+        preferences: { ...latest.current.preferences, [key]: value },
+      };
       latest.current = next;
-      setPreferences(next);
+      setSnapshot(next);
       save(next);
     },
-    [save],
+    [save, storageError],
   );
 
-  const retrySave = useCallback(() => save(latest.current), [save]);
+  const retrySave = useCallback(() => {
+    if (!setupPending.current && storageError === 'save') save(latest.current);
+  }, [save, storageError]);
+  const retryLoad = useCallback(() => {
+    setSnapshot(undefined);
+    setStorageError(undefined);
+    setLoadAttempt(attempt => attempt + 1);
+  }, []);
   const value = useMemo(
     () =>
-      preferences && {
-        preferences,
+      snapshot && {
+        ...snapshot,
         setPreference,
+        saveSetup,
+        savingSetup,
         storageError,
         retrySave,
+        retryLoad,
       },
-    [preferences, setPreference, storageError, retrySave],
+    [
+      snapshot,
+      setPreference,
+      saveSetup,
+      savingSetup,
+      storageError,
+      retrySave,
+      retryLoad,
+    ],
   );
 
   if (!value)

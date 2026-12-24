@@ -80,7 +80,7 @@ The diagram represents planned module boundaries, not completed implementations.
 
 ### Application Shell
 
-The application shell coordinates the main UI layout and application-level navigation.
+After the preferences provider hydrates storage, the application shell opens either [setup](onboarding.md) or the dashboard. Setup owns step navigation and shares the theme, vehicle registry, and Android status controls with the launcher.
 
 It should remain independent of individual vehicle skins.
 
@@ -123,7 +123,7 @@ Responsible for local preferences, including:
 
 A typed preferences provider hydrates a versioned snapshot from Android
 SharedPreferences before the theme and dashboard mount. The launcher shares
-the snapshot across the dashboard, app drawer, and [Settings](settings.md).
+the snapshot across setup, the dashboard, app drawer, and [Settings](settings.md).
 The dashboard continues to own startup and scene lifecycles.
 
 ### Native Integration

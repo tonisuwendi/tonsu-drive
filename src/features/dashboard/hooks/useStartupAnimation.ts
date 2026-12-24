@@ -13,8 +13,13 @@ export function keyframes(
   return time.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
 }
 
-export function useStartupAnimation(playOnStartup = true) {
-  const autoPlay = useRef(playOnStartup && !startupPlayedInSession).current;
+export function useStartupAnimation(
+  playOnStartup = true,
+  replayOnMount = false,
+) {
+  const autoPlay = useRef(
+    playOnStartup && (replayOnMount || !startupPlayedInSession),
+  ).current;
   const [isPlaying, setIsPlaying] = useState(autoPlay);
   const progress = useRef(
     new Animated.Value(autoPlay ? 0 : startupDuration),

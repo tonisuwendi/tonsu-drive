@@ -117,8 +117,12 @@ function Clock({ compact }: { compact: boolean }) {
 
 export function DashboardScreen({
   developmentMode = false,
+  onRunSetup,
+  startup = 'normal',
 }: {
   developmentMode?: boolean;
+  onRunSetup?: () => void;
+  startup?: 'normal' | 'skip' | 'replay';
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -126,7 +130,8 @@ export function DashboardScreen({
   const { preferences } = useLauncherPreferences();
   const vehicle = useVehicle();
   const { progress, isPlaying, skip, replay } = useStartupAnimation(
-    preferences.startupAnimation,
+    preferences.startupAnimation && startup !== 'skip',
+    startup === 'replay',
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
@@ -361,7 +366,11 @@ export function DashboardScreen({
         )}
       </Animated.View>
       {settingsOpen && (
-        <SettingsScreen onClose={closeSettings} onReplay={replayIntro} />
+        <SettingsScreen
+          onClose={closeSettings}
+          onReplay={replayIntro}
+          onRunSetup={onRunSetup}
+        />
       )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
       {isPlaying && (

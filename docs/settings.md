@@ -2,17 +2,17 @@
 
 Open **Tonsu Drive Settings** from the dashboard dock. Use **Dashboard** or Android Back to return. The settings screen uses the launcher theme and clock format, as does All Apps.
 
-| Category          | Controls                                                                                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Vehicle           | Preview and select an installed skin. Toyota Rush is the default and the only bundled skin.                                                                                                                  |
-| Appearance        | Light, Dark, or Auto. Auto uses local time and selects Light from 06:00 until 18:00. Choose a 12-hour or 24-hour clock. The dashboard’s theme shortcut sets the opposite manual theme.                       |
-| Startup & Driving | Turn the startup animation on or off, replay it on demand, toggle GPS-based scene switching, and set the return delay to 30 seconds, 1 minute, 3 minutes, or 5 minutes.                                      |
-| System            | Check precise or approximate location permission, notification listener authorization, and Android’s resolved default home app. Open the corresponding Android settings or the main Android Settings screen. |
-| About             | View the version of the installed Android build and open the GitHub repository or MIT license.                                                                                                               |
+| Category          | Controls                                                                                                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vehicle           | Preview and select an installed skin. Toyota Rush is the default and the only bundled skin.                                                                                            |
+| Appearance        | Light, Dark, or Auto. Auto uses local time and selects Light from 06:00 until 18:00. Choose a 12-hour or 24-hour clock. The dashboard’s theme shortcut sets the opposite manual theme. |
+| Startup & Driving | Turn the startup animation on or off, replay it on demand, toggle GPS-based scene switching, and set the return delay to 30 seconds, 1 minute, 3 minutes, or 5 minutes.                |
+| System            | Check precise or approximate location permission, notification listener authorization, and Android’s resolved default home app. Open Android Settings or choose **Run setup again**.   |
+| About             | View the version of the installed Android build and open the GitHub repository or MIT license.                                                                                         |
 
 ## Defaults and storage
 
-Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation enabled, automatic driving enabled, and a one-minute return delay. The preference provider waits for Android SharedPreferences before mounting the dashboard. It validates a versioned snapshot field by field and falls back to defaults for unsupported values or unreadable data. Writes save the entire snapshot to the private `launcher` store under `preferences.v1`. The dock continues to store its pins independently.
+Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation enabled, automatic driving enabled, and a one-minute return delay. The launcher waits for Android SharedPreferences before opening [first-time setup](onboarding.md) or the dashboard. It validates a versioned snapshot field by field and falls back to defaults for unsupported values or unreadable data. Writes save the entire snapshot to the private `launcher` store under `preferences.v1`. The dock continues to store its pins independently.
 
 `src/features/dashboard/scene/sceneArtwork.ts` registers vehicle identifiers and their existing showroom, road, departure, and startup artwork. Add a vehicle definition with matching assets to make it available in Settings. The current startup and departure layouts expect the existing camera and atlas geometry.
 

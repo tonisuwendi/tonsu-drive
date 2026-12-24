@@ -5,6 +5,12 @@ import {
   type VehicleId,
 } from '../dashboard/scene/sceneArtwork';
 
+import {
+  decodeSetup,
+  initialSetup,
+  type SetupProgress,
+} from '../onboarding/progress';
+
 export const themeOptions = ['light', 'dark', 'auto'] as const;
 export const clockFormats = ['12-hour', '24-hour'] as const;
 export const showroomDelays = [30, 60, 180, 300] as const;
@@ -32,11 +38,22 @@ function option<T>(options: readonly T[], value: unknown, fallback: T): T {
 }
 
 export function decodePreferences(raw: string | null): LauncherPreferences {
+  return decodeLauncherSnapshot(raw).preferences;
+}
+
+export function decodeLauncherSnapshot(raw: string | null): {
+  preferences: LauncherPreferences;
+  setup: SetupProgress;
+} {
+  const fallback = {
+    preferences: defaultPreferences,
+    setup: raw === null ? initialSetup : 'complete',
+  } as const;
   let decoded: unknown;
   try {
     decoded = raw === null ? null : JSON.parse(raw);
   } catch {
-    return defaultPreferences;
+    return fallback;
   }
   if (
     !decoded ||
@@ -44,41 +61,47 @@ export function decodePreferences(raw: string | null): LauncherPreferences {
     !('version' in decoded) ||
     decoded.version !== 1
   )
-    return defaultPreferences;
+    return fallback;
 
   const saved = decoded as Record<string, unknown>;
   return {
-    vehicle: option(
-      vehicles.map(vehicle => vehicle.id),
-      saved.vehicle,
-      defaultPreferences.vehicle,
-    ),
-    theme: option(themeOptions, saved.theme, defaultPreferences.theme),
-    clockFormat: option(
-      clockFormats,
-      saved.clockFormat,
-      defaultPreferences.clockFormat,
-    ),
-    startupAnimation: option(
-      [true, false],
-      saved.startupAnimation,
-      defaultPreferences.startupAnimation,
-    ),
-    automaticDriving: option(
-      [true, false],
-      saved.automaticDriving,
-      defaultPreferences.automaticDriving,
-    ),
-    showroomDelaySeconds: option(
-      showroomDelays,
-      saved.showroomDelaySeconds,
-      defaultPreferences.showroomDelaySeconds,
-    ),
+    setup: decodeSetup(saved.setup),
+    preferences: {
+      vehicle: option(
+        vehicles.map(vehicle => vehicle.id),
+        saved.vehicle,
+        defaultPreferences.vehicle,
+      ),
+      theme: option(themeOptions, saved.theme, defaultPreferences.theme),
+      clockFormat: option(
+        clockFormats,
+        saved.clockFormat,
+        defaultPreferences.clockFormat,
+      ),
+      startupAnimation: option(
+        [true, false],
+        saved.startupAnimation,
+        defaultPreferences.startupAnimation,
+      ),
+      automaticDriving: option(
+        [true, false],
+        saved.automaticDriving,
+        defaultPreferences.automaticDriving,
+      ),
+      showroomDelaySeconds: option(
+        showroomDelays,
+        saved.showroomDelaySeconds,
+        defaultPreferences.showroomDelaySeconds,
+      ),
+    },
   };
 }
 
-export function encodePreferences(preferences: LauncherPreferences) {
-  return JSON.stringify({ version: 1, ...preferences });
+export function encodePreferences(
+  preferences: LauncherPreferences,
+  setup: SetupProgress = 'complete',
+) {
+  return JSON.stringify({ version: 1, ...preferences, setup });
 }
 
 export function resolveTheme(
