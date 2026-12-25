@@ -28,6 +28,10 @@ The startup preference applies to a fresh launcher session. Replay closes Settin
 
 System status refreshes after you return from Android Settings. GPS requires precise location access. Notification access reflects the listener authorization, which can be granted even while Android is reconnecting the media service. Home selection tries Android's Home app page, then Default apps, then the main Settings screen when a vendor does not expose the dedicated activity. A vendor-specific launcher may require its own selection screen.
 
+Android debug builds also offer **Media Library Test** under System. Use it to authorize folders, scan local media, or inspect a catalog entry. [Media Library and USB Storage](media-library.md)
+
+The Android debug **Audio Playback Test** uses the shared native player to exercise queue controls, audio-only video playback, and source recovery. [Shared audio playback](audio-playback.md)
+
 ## Verification
 
 Use a landscape emulator or head unit at 1280 × 720 to check each category, both themes, Android Back, and the Dashboard shortcut. Change the clock, theme, startup switch, and driving preferences, then force-stop and relaunch to verify restoration. Open system settings, change a permission or home app, and return to check that the status updates. Verify real GPS transitions on hardware with a reliable fix.

@@ -42,6 +42,16 @@ import { DashboardSettings } from './DashboardSettings';
 import { SystemSettings } from './SystemSettings';
 import { useApplicationVersion } from './useLauncherSystem';
 
+const MediaLibraryTest:
+  | typeof import('../media-library/MediaLibraryTest').MediaLibraryTest
+  | null = __DEV__
+  ? require('../media-library/MediaLibraryTest').MediaLibraryTest
+  : null;
+
+const PlaybackTest:
+  | typeof import('../playback/PlaybackTest').PlaybackTest
+  | null = __DEV__ ? require('../playback/PlaybackTest').PlaybackTest : null;
+
 const categories = [
   { id: 'vehicle', name: 'Vehicle', icon: 'car' },
   { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
@@ -298,6 +308,8 @@ export function SettingsScreen({
   const [category, setCategory] = useState<(typeof categories)[number]>(
     categories[0],
   );
+  const [systemTool, setSystemTool] = useState<'library' | 'playback'>();
+  const tool = __DEV__ && Platform.OS === 'android' ? systemTool : undefined;
   const opacity = useRef(new Animated.Value(1)).current;
   const contentAnimation = useRef<Animated.CompositeAnimation | null>(null);
   const [reducedMotion, setReducedMotion] = useState(true);
@@ -324,6 +336,7 @@ export function SettingsScreen({
 
   function select(next: typeof category) {
     if (category === next) return;
+    setSystemTool(undefined);
     setCategory(next);
     contentAnimation.current?.stop();
     opacity.setValue(reducedMotion ? 1 : 0.55);
@@ -346,7 +359,7 @@ export function SettingsScreen({
       statusBarTranslucent
       navigationBarTranslucent
       supportedOrientations={['landscape', 'portrait']}
-      onRequestClose={onClose}
+      onRequestClose={tool ? () => setSystemTool(undefined) : onClose}
     >
       <SafeAreaView
         style={[styles.screen, { backgroundColor: colors.canvasBase }]}
@@ -442,9 +455,20 @@ export function SettingsScreen({
               accessibilityRole="header"
               style={styles.categoryTitle}
             >
-              {category.name}
+              {tool === 'library'
+                ? 'Media Library Test'
+                : tool === 'playback'
+                ? 'Audio Playback Test'
+                : category.name}
             </AppText>
-            <HeaderClock />
+            {tool ? (
+              <SettingsAction
+                label="Back to System"
+                onPress={() => setSystemTool(undefined)}
+              />
+            ) : (
+              <HeaderClock />
+            )}
           </View>
           {storageError && (
             <SettingsRow
@@ -460,26 +484,36 @@ export function SettingsScreen({
             </SettingsRow>
           )}
           <Animated.View style={[styles.main, { opacity }]}>
-            <ScrollView
-              key={category.id}
-              contentContainerStyle={styles.content}
-            >
-              {category.id === 'vehicle' && <VehicleSettings />}
-              {category.id === 'dashboard' && (
-                <DashboardSettings driving={driving} />
-              )}
-              {category.id === 'appearance' && <AppearanceSettings />}
-              {category.id === 'startup' && (
-                <StartupSettings onReplay={onReplay} />
-              )}
-              {category.id === 'trip' && (
-                <TripSettings onOpenTrip={onOpenTrip} />
-              )}
-              {category.id === 'system' && (
-                <SystemSettings onRunSetup={onRunSetup} />
-              )}
-              {category.id === 'about' && <AboutSettings />}
-            </ScrollView>
+            {tool === 'library' && MediaLibraryTest ? (
+              <MediaLibraryTest />
+            ) : tool === 'playback' && PlaybackTest ? (
+              <PlaybackTest />
+            ) : (
+              <ScrollView
+                key={category.id}
+                contentContainerStyle={styles.content}
+              >
+                {category.id === 'vehicle' && <VehicleSettings />}
+                {category.id === 'dashboard' && (
+                  <DashboardSettings driving={driving} />
+                )}
+                {category.id === 'appearance' && <AppearanceSettings />}
+                {category.id === 'startup' && (
+                  <StartupSettings onReplay={onReplay} />
+                )}
+                {category.id === 'trip' && (
+                  <TripSettings onOpenTrip={onOpenTrip} />
+                )}
+                {category.id === 'system' && (
+                  <SystemSettings
+                    onRunSetup={onRunSetup}
+                    onOpenMediaLibrary={() => setSystemTool('library')}
+                    onOpenPlayback={() => setSystemTool('playback')}
+                  />
+                )}
+                {category.id === 'about' && <AboutSettings />}
+              </ScrollView>
+            )}
           </Animated.View>
         </View>
       </SafeAreaView>

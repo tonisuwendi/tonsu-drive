@@ -5,7 +5,15 @@ import { SettingsAction, SettingsGroup, SettingsRow } from './SettingsControls';
 import { useLauncherSystem } from './useLauncherSystem';
 import { AppPairProbe } from './AppPairProbe';
 
-export function SystemSettings({ onRunSetup }: { onRunSetup?: () => void }) {
+export function SystemSettings({
+  onRunSetup,
+  onOpenMediaLibrary,
+  onOpenPlayback,
+}: {
+  onRunSetup?: () => void;
+  onOpenMediaLibrary?: () => void;
+  onOpenPlayback?: () => void;
+}) {
   const { savingSetup } = useLauncherPreferences();
   const system = useLauncherSystem({ permissions: true, home: true });
 
@@ -47,7 +55,27 @@ export function SystemSettings({ onRunSetup }: { onRunSetup?: () => void }) {
           </SettingsRow>
         )}
       </SettingsGroup>
-      {__DEV__ && Platform.OS === 'android' && <AppPairProbe />}
+      {__DEV__ && Platform.OS === 'android' && (
+        <>
+          {onOpenMediaLibrary && (
+            <SettingsRow title="Media Library Test">
+              <SettingsAction
+                label="Open media library test"
+                onPress={onOpenMediaLibrary}
+              />
+            </SettingsRow>
+          )}
+          {onOpenPlayback && (
+            <SettingsRow title="Audio Playback Test">
+              <SettingsAction
+                label="Open audio playback test"
+                onPress={onOpenPlayback}
+              />
+            </SettingsRow>
+          )}
+          <AppPairProbe />
+        </>
+      )}
       {system.error && (
         <AppText accessibilityRole="alert">{system.error}</AppText>
       )}

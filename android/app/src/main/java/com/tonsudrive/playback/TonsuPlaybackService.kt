@@ -1,0 +1,189 @@
+package com.tonsudrive.playback
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ContentDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import com.tonsudrive.MainActivity
+
+internal val playbackCommand = SessionCommand("com.tonsudrive.playback.COMMAND", Bundle.EMPTY)
+internal val playbackSnapshot = SessionCommand("com.tonsudrive.playback.SNAPSHOT", Bundle.EMPTY)
+
+@UnstableApi
+class TonsuPlaybackService : MediaSessionService() {
+  private val main = Handler(Looper.getMainLooper())
+  private var session: MediaSession? = null
+  private lateinit var engine: PlaybackEngine
+  private lateinit var player: ExoPlayer
+  private val observers = mutableSetOf<MediaSession.ControllerInfo>()
+  private val progress = Runnable { broadcast() }
+  private val update = Runnable { broadcast() }
+  private val storage = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = engine.verifyActive()
+  }
+
+  override fun onCreate() {
+    super.onCreate()
+    player = ExoPlayer.Builder(this)
+      .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+      .setHandleAudioBecomingNoisy(true)
+      .setMaxSeekToPreviousPositionMs(PREVIOUS_RESTART_MS)
+      .setWakeMode(C.WAKE_MODE_LOCAL)
+      // This engine serves only catalog content URIs. Even an internal bug cannot open an HTTP URL.
+      .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) }))
+      .build()
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+      .build()
+    engine = PlaybackEngine(applicationContext, player) {
+      main.removeCallbacks(update)
+      main.post(update)
+    }
+    val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+      .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val transport = object : ForwardingSimpleBasePlayer(player) {
+      override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        engine.systemPlayIntent(playWhenReady)
+        return Futures.immediateVoidFuture()
+      }
+
+      override fun handleStop(): ListenableFuture<*> {
+        engine.systemStop()
+        return Futures.immediateVoidFuture()
+      }
+
+      override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        when (seekCommand) {
+          Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> engine.systemSkip(true)
+          Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> engine.systemSkip(false)
+          else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+        }
+        return Futures.immediateVoidFuture()
+      }
+    }
+    session = MediaSession.Builder(this, transport).setId("tonsudrive-local-playback")
+      .setSessionActivity(activity).setCallback(callback).build()
+    setListener(object : Listener {
+      override fun onForegroundServiceStartNotAllowedException() {
+        engine.foregroundDenied()
+      }
+    })
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_MEDIA_MOUNTED)
+      addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+      addAction(Intent.ACTION_MEDIA_EJECT)
+      addAction(Intent.ACTION_MEDIA_REMOVED)
+      addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+      addDataScheme("file")
+    }
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(storage, filter, Context.RECEIVER_EXPORTED)
+    else registerReceiver(storage, filter)
+  }
+
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    session?.takeIf { allowed(it, controllerInfo) }
+
+  private fun internal(controller: MediaSession.ControllerInfo) = controller.uid == Process.myUid()
+
+  private fun allowed(session: MediaSession, controller: MediaSession.ControllerInfo) =
+    internal(controller) || controller.isTrusted || session.isMediaNotificationController(controller) ||
+      session.isAutomotiveController(controller)
+
+  private val callback = object : MediaSession.Callback {
+    override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo):
+      ListenableFuture<MediaSession.ConnectionResult> {
+      if (!allowed(session, controller)) return Futures.immediateFuture(MediaSession.ConnectionResult.reject())
+      val commands = SessionCommands.Builder()
+      if (internal(controller)) commands.add(playbackCommand)
+      val transport = Player.Commands.Builder().addAll(
+        Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,
+        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
+        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT,
+        Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
+        Player.COMMAND_GET_AUDIO_ATTRIBUTES,
+      ).build()
+      return Futures.immediateFuture(MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+        .setAvailableSessionCommands(commands.build()).setAvailablePlayerCommands(transport).build())
+    }
+
+    override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
+      customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+      if (!internal(controller) || customCommand != playbackCommand) {
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+      }
+      val action = args.getString("action").orEmpty()
+      if (action == "subscribe") {
+        observers.add(controller)
+        engine.verifyActive()
+        broadcast()
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, engine.snapshot()))
+      }
+      val response = SettableFuture.create<SessionResult>()
+      if (action == "state" || action == "queue") {
+        engine.replyWhenReady(action) { response.set(SessionResult(SessionResult.RESULT_SUCCESS, engine.command(args))) }
+      } else {
+        val extras = engine.command(args)
+        if (extras.getBoolean("accepted")) {
+          engine.replyWhenReady(action) { response.set(SessionResult(SessionResult.RESULT_SUCCESS, extras)) }
+        } else response.set(SessionResult(SessionResult.RESULT_SUCCESS, extras))
+      }
+      return response
+    }
+
+    override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+      observers.remove(controller)
+      if (observers.isEmpty()) main.removeCallbacks(progress)
+    }
+  }
+
+  private fun broadcast() {
+    main.removeCallbacks(progress)
+    if (observers.isEmpty()) return
+    val state = engine.snapshot()
+    val activeSession = session ?: return
+    for (controller in observers.toList()) activeSession.sendCustomCommand(controller, playbackSnapshot, state)
+    if (state.getBoolean("playing")) main.postDelayed(progress, 1500)
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    engine.persist()
+    super.onTaskRemoved(rootIntent)
+  }
+
+  override fun onDestroy() {
+    unregisterReceiver(storage)
+    main.removeCallbacksAndMessages(null)
+    observers.clear()
+    engine.close()
+    session?.release()
+    session = null
+    player.release()
+    super.onDestroy()
+  }
+}

@@ -132,6 +132,8 @@ Responsible for Android-specific capabilities.
 
 Native APIs must be accessed through explicit interfaces rather than scattered platform calls.
 
+The shared [Media Library](media-library.md) keeps Android storage discovery, catalog persistence, and background indexing behind a native repository. Tonsu Music and Tonsu Video can consume the same catalog through its TypeScript bridge.
+
 ## Android Launcher Integration
 
 The Android application declares an Activity with:

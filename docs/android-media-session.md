@@ -30,7 +30,7 @@ Snapshots include duration, position, speed, state, supported actions and update
 
 Enable Media Access opens Android's notification-listener settings. The user must enable access manually; no silent grant occurs. Returning refreshes authorization and sessions. Service disconnection and permission revocation clear the selected controller. Android's permission page grants broad notification-listener access, but Tonsu Drive uses it solely for the supported MediaSession API described in [Android documentation](https://developer.android.com/reference/android/media/session/MediaSessionManager).
 
-Compatibility depends on each player publishing a valid session, metadata, supported actions and accessible artwork. This does not add a player or library scanner. Work profiles and OEM session restrictions may differ. The paused fallback does not guarantee restoration of a session after its owner removes it. ORCA G3 physical performance and actual YouTube Music/VLC/OEM transport interoperability remain to be tested.
+Compatibility depends on each player publishing a valid session, metadata, supported actions and accessible artwork. This does not add a player or library scanner. Work profiles and OEM session restrictions may differ. The paused fallback does not guarantee restoration of a session after its owner removes it. The observer can discover Tonsu Drive’s own session alongside other Android sessions. The internal controller connects directly to its native service. [Shared audio playback](audio-playback.md) ORCA G3 physical performance and actual YouTube Music/VLC/OEM transport interoperability remain to be tested.
 
 ## Validation
 

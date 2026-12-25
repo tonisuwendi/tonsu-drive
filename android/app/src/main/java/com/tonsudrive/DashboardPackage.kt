@@ -2,6 +2,8 @@ package com.tonsudrive
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.ReactApplicationContext
+import com.tonsudrive.library.MediaLibraryModule
+import com.tonsudrive.playback.PlaybackModule
 
 class DashboardPackage : ReactPackage {
   @Suppress("OVERRIDE_DEPRECATION")
@@ -12,6 +14,8 @@ class DashboardPackage : ReactPackage {
       ActiveMediaModule(reactContext),
       GpsSpeedModule(reactContext),
       TripComputerModule(reactContext),
+      MediaLibraryModule(reactContext),
+      PlaybackModule(reactContext),
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext) =
