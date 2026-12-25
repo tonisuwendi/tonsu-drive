@@ -20,6 +20,24 @@ class PlaybackModelsTest {
     assertEquals(listOf(3, 0, 1, 2), insertAfterCurrent(listOf(1, 0), 0, 2, 1))
   }
 
+  @Test fun appendToOrderAppendsPredictablyAtEndOfShuffledQueue() {
+    assertEquals(listOf(2, 0, 1, 3, 4), appendToOrder(listOf(2, 0, 1), 3, 2))
+    assertEquals(listOf(0, 1), appendToOrder(emptyList(), 0, 2))
+  }
+
+  @Test fun reorderHelpersPreserveValidPermutationsInLinearAndShuffledModes() {
+    // Linear move: item at raw index 1 moves to raw index 3
+    val shifted = moveLinearInOrder(listOf(2, 0, 3, 1), 1, 3)
+    assertTrue(validShuffleOrder(shifted, 4))
+    assertEquals(listOf(1, 0, 2, 3), shifted)
+
+    // Shuffled move: effective index 3 moves to effective index 1
+    assertEquals(listOf(2, 1, 0, 3), moveWithinEffectiveOrder(listOf(2, 0, 3, 1), 3, 1))
+
+    // Removing upcoming raw indices compacts remaining shuffle order cleanly
+    assertEquals(listOf(1, 0), removeIndicesFromOrder(listOf(2, 0, 3, 1), setOf(1, 3)))
+  }
+
   @Test fun failedItemsAdvanceOnceEvenWhenRepeatingWithDuplicateMedia() {
     val occurrences = listOf("other", "first-copy", "second-copy")
     assertEquals("second-copy", nextUnfailed(occurrences, "first-copy", setOf("first-copy"), true))

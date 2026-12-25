@@ -21,7 +21,12 @@ import {
   useCatalogPage,
   type CatalogRow,
 } from '../../media-library/useCatalogPage';
-import { useMusicLibrary, useMusicSession } from '../MusicContext';
+import { snapshotFromMediaEntry } from '../collectionsModel';
+import {
+  useMusicFeedback,
+  useMusicLibrary,
+  useMusicSession,
+} from '../MusicContext';
 import {
   friendlySourceName,
   friendlySourceStatus,
@@ -52,6 +57,7 @@ export function SongsView({ onOpenFolders }: Props) {
 
   const library = useMusicLibrary();
   const session = useMusicSession();
+  const feedback = useMusicFeedback();
 
   const [sourceId, setSourceId] = useState<string>();
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
@@ -137,6 +143,16 @@ export function SongsView({ onOpenFolders }: Props) {
   const activeMediaId = session.current?.mediaId;
   const activeSourceId = session.current?.sourceId;
 
+  const handleTrackMore = useCallback(
+    (entry: MediaEntry) => {
+      feedback.openTrackActions({
+        snapshot: snapshotFromMediaEntry(entry),
+        available: true,
+      });
+    },
+    [feedback],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: MediaEntry }) => {
       const isActive =
@@ -147,10 +163,17 @@ export function SongsView({ onOpenFolders }: Props) {
           active={isActive}
           playing={isActive && session.playing}
           onPress={handleTrackPress}
+          onMorePress={handleTrackMore}
         />
       );
     },
-    [activeMediaId, activeSourceId, handleTrackPress, session.playing],
+    [
+      activeMediaId,
+      activeSourceId,
+      handleTrackMore,
+      handleTrackPress,
+      session.playing,
+    ],
   );
 
   const getItemLayout = useCallback(

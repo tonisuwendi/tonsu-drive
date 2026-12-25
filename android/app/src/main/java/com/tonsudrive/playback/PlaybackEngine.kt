@@ -89,7 +89,7 @@ internal class PlaybackEngine(
     val name = args.getString("action")
     return when (name) {
       "state" -> snapshot()
-      "queue" -> queuePage(args.getInt("offset"))
+      "queue" -> queuePage(args.getInt("offset"), args.getBoolean("effective", false))
       else -> {
         val accepted = if (restoring && name !in setOf("replace", "clear")) false else when (name) {
           "replace", "append", "insert" -> queueCommand(name, args)
@@ -100,6 +100,7 @@ internal class PlaybackEngine(
           } else play()
           "stop" -> true.also { stop() }
           "clear" -> true.also { clear() }
+          "clearUpcoming" -> clearUpcoming()
           "seek" -> seek(args.getLong("position"))
           "previous" -> previous()
           "next" -> next()
@@ -108,6 +109,7 @@ internal class PlaybackEngine(
             player.repeatMode = it; publish(); true
           } ?: false
           "remove" -> remove(args.getString("entryId"))
+          "move" -> move(args.getString("entryId"), args.getInt("toIndex", -1))
           "select" -> select(args.getString("entryId"))
           else -> false
         }
@@ -174,18 +176,78 @@ internal class PlaybackEngine(
   }
 
   private fun insert(items: List<ResolvedItem>, next: Boolean) {
-    val currentIndex = if (queue.isEmpty()) -1 else player.currentMediaItemIndex
-    val index = if (next) currentIndex + 1 else queue.size
+    val wasEmpty = queue.isEmpty()
+    val currentIndex = if (wasEmpty) -1 else player.currentMediaItemIndex
+    val index = if (next && currentIndex >= 0) currentIndex + 1 else queue.size
     val nextOrder = if (next && currentIndex >= 0) {
       val order = insertAfterCurrent(shuffledIndices(), index, items.size, currentIndex)
       ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime())
-    } else shuffle.cloneAndInsert(index, items.size)
+    } else {
+      val order = appendToOrder(shuffledIndices(), index, items.size)
+      ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime())
+    }
     queue.addAll(index, items)
     revision++
     player.addMediaItems(index, items.map(ResolvedItem::item))
     setShuffle(nextOrder)
-    publish()
+    if (wasEmpty) {
+      // Queueing into an empty session prepares the first entry paused without autoplaying.
+      stopped = false
+      prepareCurrent(play = false)
+    } else {
+      publish()
+    }
   }
+
+  private fun move(entryId: String?, toEffectiveIndex: Int): Boolean {
+    if (loading || editing || entryId.isNullOrBlank()) return false
+    val rawFrom = queue.indexOfFirst { it.ref.id == entryId }
+    if (rawFrom < 0 || toEffectiveIndex !in queue.indices) return false
+    if (player.shuffleModeEnabled) {
+      val order = shuffledIndices()
+      val fromEffective = order.indexOf(rawFrom)
+      if (fromEffective < 0 || fromEffective == toEffectiveIndex) return true
+      val nextOrder = moveWithinEffectiveOrder(order, fromEffective, toEffectiveIndex)
+      revision++
+      setShuffle(ShuffleOrder.DefaultShuffleOrder(nextOrder.toIntArray(), System.nanoTime()))
+      publish()
+      return true
+    } else {
+      val rawTo = toEffectiveIndex.coerceIn(0, queue.lastIndex)
+      if (rawFrom == rawTo) return true
+      val moved = queue.removeAt(rawFrom)
+      queue.add(rawTo, moved)
+      val nextOrder = moveLinearInOrder(shuffledIndices(), rawFrom, rawTo)
+      revision++
+      player.moveMediaItem(rawFrom, rawTo)
+      setShuffle(ShuffleOrder.DefaultShuffleOrder(nextOrder.toIntArray(), System.nanoTime()))
+      publish()
+      return true
+    }
+  }
+
+  private fun clearUpcoming(): Boolean {
+    if (loading || editing) return false
+    val active = current ?: return false
+    val currentRaw = queue.indexOfFirst { it.ref.id == active.ref.id }
+    if (currentRaw < 0) return false
+    val effective = effectiveIndices()
+    val currentEff = effective.indexOf(currentRaw)
+    if (currentEff < 0 || currentEff >= effective.lastIndex) return true
+    val toRemove = effective.drop(currentEff + 1).toSet()
+    val remainingShuffle = removeIndicesFromOrder(shuffledIndices(), toRemove)
+    for (rawIdx in toRemove.sortedDescending()) {
+      queue.removeAt(rawIdx)
+      player.removeMediaItem(rawIdx)
+    }
+    revision++
+    setShuffle(ShuffleOrder.DefaultShuffleOrder(remainingShuffle.toIntArray(), System.nanoTime()))
+    publish()
+    return true
+  }
+
+  private fun effectiveIndices(): List<Int> =
+    if (player.shuffleModeEnabled) shuffledIndices() else queue.indices.toList()
 
   private fun remove(id: String?): Boolean {
     if (loading || editing) return false
@@ -499,7 +561,10 @@ internal class PlaybackEngine(
       putLong("position", position)
       val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: active?.media?.metadata?.duration
       if (duration != null) putLong("duration", duration)
-      putInt("index", if (active == null) -1 else player.currentMediaItemIndex)
+      val effective = effectiveIndices()
+      val activeRawIndex = if (active == null) -1 else player.currentMediaItemIndex
+      putInt("index", activeRawIndex)
+      putInt("effectiveIndex", if (activeRawIndex < 0) -1 else effective.indexOf(activeRawIndex))
       putInt("queueSize", queue.size)
       putInt("queueRevision", revision)
       putBoolean("shuffle", player.shuffleModeEnabled)
@@ -521,10 +586,15 @@ internal class PlaybackEngine(
     }
   }
 
-  private fun queuePage(offset: Int): Bundle = Bundle().apply {
+  private fun queuePage(offset: Int, effective: Boolean): Bundle = Bundle().apply {
     putInt("revision", revision)
-    val start = offset.coerceIn(0, queue.size)
-    putParcelableArrayList("entries", ArrayList(queue.subList(start, minOf(start + 60, queue.size)).map { it.summary() }))
+    val ordered = if (effective) effectiveIndices().mapNotNull { queue.getOrNull(it) } else queue
+    val start = offset.coerceIn(0, ordered.size)
+    putInt("total", ordered.size)
+    putParcelableArrayList(
+      "entries",
+      ArrayList(ordered.subList(start, minOf(start + 60, ordered.size)).map { it.summary() }),
+    )
   }
 
   private fun ResolvedItem.summary() = Bundle().apply {

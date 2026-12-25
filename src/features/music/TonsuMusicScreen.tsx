@@ -14,25 +14,37 @@ import { radius, spacing, touchTarget } from '../../design-system/tokens';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { resolveAmbientPalette } from './ambientPalette';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { CollectionsView } from './components/CollectionsView';
 import { FoldersView } from './components/FoldersView';
 import { MiniPlayer } from './components/MiniPlayer';
 import { MusicIcon, type MusicIconName } from './components/MusicIcon';
 import { NowPlayingView } from './components/NowPlayingView';
+import { AddToPlaylistModal } from './components/PlaylistDialogs';
 import { SongsView } from './components/SongsView';
+import { TrackActionSheet } from './components/TrackActionSheet';
 import {
   MusicProvider,
+  useMusicFeedback,
   useMusicReducedMotion,
   useMusicSession,
 } from './MusicContext';
 import { useTrackArtwork } from './useTrackArtwork';
 
-export type MusicTab = 'nowPlaying' | 'songs' | 'folders';
+export type MusicTab = 'nowPlaying' | 'songs' | 'folders' | 'collections';
 
 const TABS: readonly { id: MusicTab; label: string; icon: MusicIconName }[] = [
   { id: 'nowPlaying', label: 'Now Playing', icon: 'disc' },
   { id: 'songs', label: 'Songs', icon: 'media' },
   { id: 'folders', label: 'Folders', icon: 'folder' },
+  { id: 'collections', label: 'Collections', icon: 'collections' },
 ];
+
+const RETURN_LABELS: Record<MusicTab, string> = {
+  nowPlaying: 'Now Playing',
+  songs: 'Songs',
+  folders: 'Folders',
+  collections: 'Collections',
+};
 
 function TonsuMusicShell({
   initialTab,
@@ -45,6 +57,7 @@ function TonsuMusicShell({
   const dark = mode === 'dark';
   const insets = useSafeAreaInsets();
   const session = useMusicSession();
+  const feedback = useMusicFeedback();
   const reducedMotion = useMusicReducedMotion();
 
   const [tab, setTab] = useState<MusicTab>(initialTab ?? 'nowPlaying');
@@ -126,6 +139,7 @@ function TonsuMusicShell({
   const topPad = Math.max(insets.top, 8);
   const showMiniPlayer = !isNowPlaying && Boolean(current);
   const bottomPad = showMiniPlayer ? 0 : insets.bottom;
+  const toastBottom = showMiniPlayer ? 92 + insets.bottom : 8 + insets.bottom;
 
   return (
     <View
@@ -148,7 +162,7 @@ function TonsuMusicShell({
         <AmbientBackdrop ambient={ambient} reducedMotion={reducedMotion} />
       )}
 
-      {/* Minimal, unobtrusive navigation header */}
+      {/* Minimal, unobtrusive 4-tab navigation header */}
       <View
         style={[
           styles.header,
@@ -164,7 +178,7 @@ function TonsuMusicShell({
             accessibilityRole="button"
             accessibilityLabel={
               isNowPlaying && returnTab
-                ? `Back to ${returnTab === 'songs' ? 'Songs' : 'Folders'}`
+                ? `Back to ${RETURN_LABELS[returnTab]}`
                 : 'Return to Dashboard'
             }
             onPress={handleBackPress}
@@ -252,18 +266,44 @@ function TonsuMusicShell({
           />
         ) : tab === 'songs' ? (
           <SongsView onOpenFolders={() => switchTab('folders')} />
-        ) : (
+        ) : tab === 'folders' ? (
           <FoldersView />
+        ) : (
+          <CollectionsView onBrowseSongs={() => switchTab('songs')} />
         )}
       </Animated.View>
 
-      {/* Persistent Mini Player across Songs and Folders */}
+      {/* Persistent Mini Player across Songs, Folders, and Collections */}
       {!isNowPlaying && (
         <MiniPlayer
           bottomInset={insets.bottom}
           onOpenNowPlaying={() => switchTab('nowPlaying', true)}
         />
       )}
+
+      {/* Lightweight non-blocking feedback toast */}
+      {feedback.toast && (
+        <View
+          pointerEvents="none"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.toastPill,
+            {
+              bottom: toastBottom,
+              backgroundColor: colors.surfaceElevated,
+              borderColor: hairline,
+            },
+          ]}
+        >
+          <AppText variant="label" style={styles.toastText}>
+            {feedback.toast}
+          </AppText>
+        </View>
+      )}
+
+      {/* Shared Contextual Track Actions & Add to Playlist Modals */}
+      <TrackActionSheet />
+      <AddToPlaylistModal />
     </View>
   );
 }
@@ -309,7 +349,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minWidth: 168,
+    minWidth: 164,
   },
   homeButton: {
     width: touchTarget.minimum,
@@ -331,7 +371,7 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     minHeight: 44,
-    paddingHorizontal: spacing.md + 2,
+    paddingHorizontal: spacing.sm + 6,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
@@ -347,12 +387,24 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   headerRight: {
-    minWidth: 168,
+    minWidth: 164,
     alignItems: 'flex-end',
   },
   body: {
     flex: 1,
     minHeight: 0,
+  },
+  toastPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    paddingHorizontal: spacing.md + 4,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.32)',
+  },
+  toastText: {
+    fontSize: 13,
   },
   pressed: {
     opacity: 0.72,

@@ -177,7 +177,16 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
       "repeat" -> putInt("mode", options.getInt("mode"))
       "shuffle" -> putBoolean("enabled", options.getBoolean("enabled"))
       "remove", "select" -> putString("entryId", options.getString("entryId"))
-      "queue" -> putInt("offset", options.getInt("offset"))
+      "move" -> {
+        putString("entryId", options.getString("entryId"))
+        putInt("toIndex", options.getInt("toIndex"))
+      }
+      "queue" -> {
+        putInt("offset", options.getInt("offset"))
+        if (options.hasKey("effective") && !options.isNull("effective")) {
+          putBoolean("effective", options.getBoolean("effective"))
+        }
+      }
     }
   }
 

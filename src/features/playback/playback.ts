@@ -57,6 +57,7 @@ export interface PlaybackState {
   position: number;
   duration?: number;
   index: number;
+  effectiveIndex?: number;
   queueSize: number;
   queueRevision: number;
   shuffle: boolean;
@@ -86,8 +87,9 @@ interface NativePlayback {
   removeListeners(count: number): void;
 }
 
-interface QueuePage {
+export interface QueuePage {
   revision: number;
+  total?: number;
   entries: QueueEntry[];
 }
 
@@ -106,7 +108,8 @@ async function send(action: string, options?: object) {
 
 export const playback = {
   getState: () => request<PlaybackState>('state'),
-  getQueue: (offset = 0) => request<QueuePage>('queue', { offset }),
+  getQueue: (offset = 0, effective = false) =>
+    request<QueuePage>('queue', { offset, effective }),
   playEntry: (entry: PlaybackMediaRef) =>
     send('replace', { entries: [entry], startIndex: 0 }),
   playQueue: (entries: readonly PlaybackMediaRef[], startIndex = 0) =>
@@ -138,8 +141,11 @@ export const playback = {
   insertNext: (entries: readonly PlaybackMediaRef[]) =>
     send('insert', { entries }),
   remove: (entryId: string) => send('remove', { entryId }),
+  move: (entryId: string, toIndex: number) =>
+    send('move', { entryId, toIndex }),
   select: (entryId: string) => send('select', { entryId }),
   clear: () => send('clear'),
+  clearUpcoming: () => send('clearUpcoming'),
   subscribe(listener: (event: PlaybackEvent) => void) {
     return native
       ? new NativeEventEmitter(native).addListener(

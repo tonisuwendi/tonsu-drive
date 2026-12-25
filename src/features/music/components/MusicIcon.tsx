@@ -16,6 +16,17 @@ const musicIcons = {
   back: require('../assets/icons/back.png'),
   disc: require('../assets/icons/disc.png'),
   videoAudio: require('../assets/icons/video-audio.png'),
+  heart: require('../assets/icons/heart.png'),
+  heartFilled: require('../assets/icons/heart-filled.png'),
+  collections: require('../assets/icons/collections.png'),
+  queue: require('../assets/icons/queue.png'),
+  more: require('../assets/icons/more.png'),
+  plus: require('../assets/icons/plus.png'),
+  playlistAdd: require('../assets/icons/playlist-add.png'),
+  playNext: require('../assets/icons/play-next.png'),
+  trash: require('../assets/icons/trash.png'),
+  edit: require('../assets/icons/edit.png'),
+  dragHandle: require('../assets/icons/drag-handle.png'),
 } as const;
 
 export type MusicIconName = keyof typeof musicIcons | HudIconName | 'forward';

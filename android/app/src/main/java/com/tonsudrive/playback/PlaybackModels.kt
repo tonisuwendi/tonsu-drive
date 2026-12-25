@@ -41,6 +41,40 @@ internal fun insertAfterCurrent(order: List<Int>, index: Int, count: Int, curren
   return adjusted.take(insertAt) + (index until index + count).toList() + adjusted.drop(insertAt)
 }
 
+internal fun appendToOrder(order: List<Int>, index: Int, count: Int): List<Int> {
+  val adjusted = order.map { if (it >= index) it + count else it }
+  return adjusted + (index until index + count).toList()
+}
+
+internal fun moveLinearInOrder(order: List<Int>, fromIndex: Int, toIndex: Int): List<Int> {
+  if (fromIndex == toIndex) return order
+  return order.map { idx ->
+    when {
+      idx == fromIndex -> toIndex
+      fromIndex < toIndex && idx in (fromIndex + 1)..toIndex -> idx - 1
+      toIndex < fromIndex && idx in toIndex until fromIndex -> idx + 1
+      else -> idx
+    }
+  }
+}
+
+internal fun moveWithinEffectiveOrder(order: List<Int>, fromEffective: Int, toEffective: Int): List<Int> {
+  if (fromEffective !in order.indices || toEffective !in order.indices || fromEffective == toEffective) return order
+  val mutable = order.toMutableList()
+  val item = mutable.removeAt(fromEffective)
+  mutable.add(toEffective, item)
+  return mutable
+}
+
+internal fun removeIndicesFromOrder(order: List<Int>, removedRawIndices: Set<Int>): List<Int> {
+  if (removedRawIndices.isEmpty()) return order
+  val sortedRemoved = removedRawIndices.sorted()
+  return order.filterNot { it in removedRawIndices }.map { raw ->
+    val shift = sortedRemoved.count { it < raw }
+    raw - shift
+  }
+}
+
 internal fun nextUnfailed(order: List<String>, current: String, failed: Set<String>, wrap: Boolean): String? {
   val index = order.indexOf(current)
   if (index < 0) return null

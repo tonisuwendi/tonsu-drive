@@ -23,7 +23,12 @@ import {
   useCatalogPage,
   type CatalogRow,
 } from '../../media-library/useCatalogPage';
-import { useMusicLibrary, useMusicSession } from '../MusicContext';
+import { snapshotFromMediaEntry } from '../collectionsModel';
+import {
+  useMusicFeedback,
+  useMusicLibrary,
+  useMusicSession,
+} from '../MusicContext';
 import {
   friendlySourceName,
   friendlySourceStatus,
@@ -53,6 +58,7 @@ export function FoldersView() {
 
   const library = useMusicLibrary();
   const session = useMusicSession();
+  const feedback = useMusicFeedback();
 
   const [selectedSourceId, setSelectedSourceId] = useState<string>();
   const [trail, setTrail] = useState<Breadcrumb[]>([]);
@@ -213,6 +219,16 @@ export function FoldersView() {
     ? 'rgba(255, 255, 255, 0.025)'
     : 'rgba(16, 24, 36, 0.025)';
 
+  const handleTrackMore = useCallback(
+    (entry: MediaEntry) => {
+      feedback.openTrackActions({
+        snapshot: snapshotFromMediaEntry(entry),
+        available: true,
+      });
+    },
+    [feedback],
+  );
+
   const renderRow = useCallback(
     ({ item }: { item: CatalogRow }) => {
       if (item.type === 'folder') {
@@ -260,6 +276,7 @@ export function FoldersView() {
           active={isActive}
           playing={isActive && session.playing}
           onPress={handleTrackPress}
+          onMorePress={handleTrackMore}
         />
       );
     },
@@ -269,6 +286,7 @@ export function FoldersView() {
       colors.accent,
       colors.textMuted,
       dark,
+      handleTrackMore,
       handleTrackPress,
       hairline,
       openFolder,

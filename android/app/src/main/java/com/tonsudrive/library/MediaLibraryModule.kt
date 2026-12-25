@@ -27,6 +27,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
   private val repository = lazy { MediaLibrary(context) }
   private val library by repository
   private val artwork = lazy { MediaArtwork(context) }
+  private val collections = lazy { CollectionsStore(context) }
   private val reader = Executors.newSingleThreadExecutor()
   private val writer = Executors.newSingleThreadExecutor()
   private val artworkWorker = Executors.newFixedThreadPool(2)
@@ -148,6 +149,48 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod
   fun getEntry(id: String, source: String?, promise: Promise) = submit(reader, promise) {
     library.page(LibraryQuery(source, null, null, "", "name", 0, 1, id)).firstOrNull()?.toMap()
+  }
+
+  @ReactMethod
+  fun readCollections(promise: Promise) = submit(writer, promise, "collections_read", "Unable to load saved collections.") {
+    collections.value.read()
+  }
+
+  @ReactMethod
+  fun writeCollections(payload: String, promise: Promise) = submit(writer, promise, "collections_write", "Unable to save collections.") {
+    collections.value.write(payload)
+    null
+  }
+
+  @ReactMethod
+  fun resolveEntries(refs: com.facebook.react.bridge.ReadableArray, promise: Promise) = submit(reader, promise) {
+    val requests = linkedMapOf<String, MutableSet<String>>()
+    val pairs = mutableListOf<Pair<String, String>>()
+    val limit = minOf(refs.size(), 2000)
+    for (i in 0 until limit) {
+      val item = refs.getMap(i) ?: continue
+      val mediaId = item.optionalString("mediaId") ?: continue
+      val sourceId = item.optionalString("sourceId") ?: continue
+      pairs += mediaId to sourceId
+      requests.getOrPut(sourceId) { linkedSetOf() }.add(mediaId)
+    }
+    val resolvedBySource = if (requests.isNotEmpty()) library.playbackEntries(requests) else emptyMap()
+    arrayOfMaps(pairs.map { (mediaId, sourceId) ->
+      val bucket = resolvedBySource[sourceId]
+      val entry = bucket?.entries?.get(mediaId)
+      val status = when {
+        entry != null -> "available"
+        bucket == null || bucket.source.availability == Availability.OFFLINE -> "offline"
+        !bucket.source.readable -> "offline"
+        else -> "missing"
+      }
+      Arguments.createMap().apply {
+        putString("mediaId", mediaId)
+        putString("sourceId", sourceId)
+        putString("status", status)
+        if (entry != null) putMap("entry", entry.toMap()) else putNull("entry")
+      }
+    })
   }
 
   @ReactMethod

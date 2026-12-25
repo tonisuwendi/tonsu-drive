@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { radius, spacing } from '../../../design-system/tokens';
+import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 import type { MediaEntry } from '../../media-library/mediaLibrary';
 import {
   entryDisplayMetadata,
@@ -19,9 +19,16 @@ type Props = {
   active: boolean;
   playing: boolean;
   onPress: (entry: MediaEntry) => void;
+  onMorePress?: (entry: MediaEntry) => void;
 };
 
-function TrackRowComponent({ entry, active, playing, onPress }: Props) {
+function TrackRowComponent({
+  entry,
+  active,
+  playing,
+  onPress,
+  onMorePress,
+}: Props) {
   const { colors, mode } = useTheme();
   const formatted = entryDisplayMetadata(entry);
   const title = formatted.title;
@@ -36,101 +43,119 @@ function TrackRowComponent({ entry, active, playing, onPress }: Props) {
     mode === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(16, 24, 36, 0.07)';
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
-      accessibilityState={{ selected: active }}
-      onPress={() => onPress(entry)}
-      style={({ pressed }) => [
-        styles.row,
-        active && { backgroundColor: activeBg },
-        pressed && { backgroundColor: pressedBg },
-      ]}
-    >
+    <View style={[styles.rowShell, active && { backgroundColor: activeBg }]}>
       {active && (
         <View style={[styles.activeBar, { backgroundColor: colors.accent }]} />
       )}
 
-      <View style={styles.artWrap}>
-        <TrackArtwork
-          mediaId={entry.id}
-          sourceId={entry.sourceId}
-          kind={entry.kind}
-          size={46}
-          borderRadius={9}
-        />
-      </View>
-
-      <View style={[styles.content, { borderBottomColor: dividerColor }]}>
-        <View style={styles.meta}>
-          <AppText
-            numberOfLines={1}
-            style={[
-              styles.title,
-              active && styles.activeTitle,
-              active && { color: colors.accent },
-            ]}
-          >
-            {title}
-          </AppText>
-          {subtitle && (
-            <AppText
-              variant="caption"
-              muted
-              numberOfLines={1}
-              style={styles.subtitle}
-            >
-              {subtitle}
-            </AppText>
-          )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
+        accessibilityState={{ selected: active }}
+        onPress={() => onPress(entry)}
+        style={({ pressed }) => [
+          styles.mainArea,
+          pressed && { backgroundColor: pressedBg },
+        ]}
+      >
+        <View style={styles.artWrap}>
+          <TrackArtwork
+            mediaId={entry.id}
+            sourceId={entry.sourceId}
+            kind={entry.kind}
+            size={46}
+            borderRadius={9}
+          />
         </View>
 
-        <View style={styles.trailing}>
-          {active && (
-            <View
+        <View style={[styles.content, { borderBottomColor: dividerColor }]}>
+          <View style={styles.meta}>
+            <AppText
+              numberOfLines={1}
               style={[
-                styles.liveBadge,
-                mode === 'dark' ? styles.liveBadgeDark : styles.liveBadgeLight,
-                { borderColor: colors.glassBorderActive },
+                styles.title,
+                active && styles.activeTitle,
+                active && { color: colors.accent },
               ]}
             >
-              <MusicIcon
-                name={playing ? 'pause' : 'play'}
-                size={11}
-                color={colors.accent}
-              />
+              {title}
+            </AppText>
+            {subtitle && (
               <AppText
                 variant="caption"
-                style={[styles.liveBadgeText, { color: colors.accent }]}
+                muted
+                numberOfLines={1}
+                style={styles.subtitle}
               >
-                {playing ? 'Playing' : 'Paused'}
+                {subtitle}
               </AppText>
-            </View>
-          )}
-          {duration && (
-            <AppText
-              variant="caption"
-              muted
-              style={[styles.duration, active && { color: colors.accent }]}
-            >
-              {duration}
-            </AppText>
-          )}
+            )}
+          </View>
+
+          <View style={styles.trailing}>
+            {active && (
+              <View
+                style={[
+                  styles.liveBadge,
+                  mode === 'dark'
+                    ? styles.liveBadgeDark
+                    : styles.liveBadgeLight,
+                  { borderColor: colors.glassBorderActive },
+                ]}
+              >
+                <MusicIcon
+                  name={playing ? 'pause' : 'play'}
+                  size={11}
+                  color={colors.accent}
+                />
+                <AppText
+                  variant="caption"
+                  style={[styles.liveBadgeText, { color: colors.accent }]}
+                >
+                  {playing ? 'Playing' : 'Paused'}
+                </AppText>
+              </View>
+            )}
+            {duration && (
+              <AppText
+                variant="caption"
+                muted
+                style={[styles.duration, active && { color: colors.accent }]}
+              >
+                {duration}
+              </AppText>
+            )}
+          </View>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+
+      {/* Sibling overflow menu button so tapping it never accidentally starts playback */}
+      {onMorePress && (
+        <Pressable
+          testID={`track-more-${entry.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`More options for ${title}`}
+          onPress={() => onMorePress(entry)}
+          style={({ pressed }) => [
+            styles.moreButton,
+            { borderBottomColor: dividerColor },
+            pressed && { backgroundColor: pressedBg },
+          ]}
+        >
+          <MusicIcon name="more" size={18} color={colors.textSecondary} />
+        </Pressable>
+      )}
+    </View>
   );
 }
 
 export const TrackRow = memo(TrackRowComponent);
 
 const styles = StyleSheet.create({
-  row: {
+  rowShell: {
     height: TRACK_ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: spacing.md,
-    paddingRight: spacing.lg,
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
@@ -141,6 +166,14 @@ const styles = StyleSheet.create({
     bottom: 12,
     width: 3.5,
     borderRadius: 2,
+    zIndex: 1,
+  },
+  mainArea: {
+    flex: 1,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: spacing.md,
   },
   artWrap: {
     marginRight: spacing.sm + 2,
@@ -152,6 +185,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+    paddingRight: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   meta: {
@@ -204,5 +238,13 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     minWidth: 38,
     textAlign: 'right',
+  },
+  moreButton: {
+    width: touchTarget.minimum,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginRight: spacing.xs,
   },
 });

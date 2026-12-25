@@ -37,6 +37,9 @@ jest.mock('../src/features/media-library/mediaLibrary', () => ({
       getMedia: jest.fn(),
       getEntry: jest.fn(),
       resolveArtwork: jest.fn(),
+      readCollections: jest.fn(),
+      writeCollections: jest.fn(),
+      resolveEntries: jest.fn(),
       pickFolder: jest.fn(),
       removeSource: jest.fn(),
       scanSource: jest.fn(),
@@ -66,6 +69,8 @@ jest.mock('../src/features/playback/playback', () => ({
     append: jest.fn(),
     insertNext: jest.fn(),
     remove: jest.fn(),
+    move: jest.fn(),
+    clearUpcoming: jest.fn(),
     select: jest.fn(),
     clear: jest.fn(),
     subscribe: jest.fn(() => ({ remove: jest.fn() })),
@@ -209,6 +214,16 @@ beforeEach(() => {
   jest
     .mocked(nativeLib.resolveArtwork!)
     .mockResolvedValue({ uri: null, palette: null });
+  jest
+    .mocked(nativeLib.readCollections!)
+    .mockResolvedValue('{"version":1,"favorites":[],"playlists":[]}');
+  jest.mocked(nativeLib.writeCollections!).mockResolvedValue(undefined);
+  jest.mocked(nativeLib.resolveEntries!).mockResolvedValue([]);
+  jest.mocked(playback.getQueue).mockResolvedValue({
+    entries: [],
+    total: 0,
+    revision: 0,
+  });
   jest.mocked(playback.toggle).mockResolvedValue(true);
   jest.mocked(playback.next).mockResolvedValue(true);
   jest.mocked(playback.previous).mockResolvedValue(true);
@@ -216,6 +231,12 @@ beforeEach(() => {
   jest.mocked(playback.setRepeat).mockResolvedValue(true);
   jest.mocked(playback.playQueue).mockResolvedValue(true);
   jest.mocked(playback.seek).mockResolvedValue(true);
+  jest.mocked(playback.move).mockResolvedValue(true);
+  jest.mocked(playback.clearUpcoming).mockResolvedValue(true);
+  jest.mocked(playback.insertNext).mockResolvedValue(true);
+  jest.mocked(playback.append).mockResolvedValue(true);
+  jest.mocked(playback.remove).mockResolvedValue(true);
+  jest.mocked(playback.select).mockResolvedValue(true);
 });
 
 afterEach(() => {

@@ -124,9 +124,6 @@ export function playbackStatusNote(state?: PlaybackState): string | null {
   if (state.status === 'sourceUnavailable') {
     return 'Storage disconnected. Reconnect to resume.';
   }
-  if (state.status === 'buffering' || state.status === 'loading') {
-    return 'Loading audio…';
-  }
   if (state.status === 'ended') {
     return 'Playback finished';
   }

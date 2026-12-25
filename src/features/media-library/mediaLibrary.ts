@@ -64,6 +64,13 @@ export interface ResolvedArtwork {
   palette: ArtworkPalette | null;
 }
 
+export interface ResolvedCollectionEntry {
+  mediaId: string;
+  sourceId: string;
+  status: 'available' | 'offline' | 'missing';
+  entry: MediaEntry | null;
+}
+
 export interface MediaCounts {
   audio: number;
   video: number;
@@ -99,6 +106,11 @@ interface NativeLibrary {
   ): Promise<MediaFolder[]>;
   getMedia(query: MediaQuery): Promise<MediaEntry[]>;
   getEntry(id: string, source: string | null): Promise<MediaEntry | null>;
+  readCollections?(): Promise<string>;
+  writeCollections?(payload: string): Promise<void>;
+  resolveEntries?(
+    refs: readonly { mediaId: string; sourceId: string }[],
+  ): Promise<ResolvedCollectionEntry[]>;
   resolveArtwork?(
     id: string,
     source: string | null,
