@@ -59,6 +59,7 @@ internal data class LibraryQuery(
   val offset: Int,
   val limit: Int,
   val id: String? = null,
+  val includeSubfolders: Boolean = false,
 )
 
 internal data class ScanStats(val audio: Int, val video: Int, val folders: Int, val skippedFolders: Int)

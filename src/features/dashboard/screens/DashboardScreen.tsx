@@ -47,6 +47,7 @@ import {
   type TripTab,
 } from '../../trip/TripComputerScreen';
 import { tripComputer } from '../../trip/trips';
+import { TonsuMusicScreen } from '../../music/TonsuMusicScreen';
 
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
@@ -196,11 +197,19 @@ export function DashboardScreen({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tripTab, setTripTab] = useState<TripTab>();
+  const [musicOpen, setMusicOpen] = useState(false);
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
+    setMusicOpen(false);
     setTripTab(tab);
   }, []);
   const closeTrip = useCallback(() => setTripTab(undefined), []);
+  const openTonsuMusic = useCallback(() => {
+    setSettingsOpen(false);
+    setTripTab(undefined);
+    setMusicOpen(true);
+  }, []);
+  const closeTonsuMusic = useCallback(() => setMusicOpen(false), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
@@ -567,6 +576,7 @@ export function DashboardScreen({
           onReplay={replayIntro}
           onRunSetup={onRunSetup}
           onOpenTrip={tripComputer ? openTrip : undefined}
+          onOpenMusic={openTonsuMusic}
           driving={driving}
         />
       )}
@@ -579,6 +589,7 @@ export function DashboardScreen({
           onClose={closeTrip}
         />
       )}
+      {musicOpen && <TonsuMusicScreen onClose={closeTonsuMusic} />}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
       {isPlaying && (
         <Pressable

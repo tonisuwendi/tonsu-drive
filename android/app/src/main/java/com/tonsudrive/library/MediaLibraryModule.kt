@@ -26,8 +26,10 @@ import java.util.concurrent.RejectedExecutionException
 class MediaLibraryModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private val repository = lazy { MediaLibrary(context) }
   private val library by repository
+  private val artwork = lazy { MediaArtwork(context) }
   private val reader = Executors.newSingleThreadExecutor()
   private val writer = Executors.newSingleThreadExecutor()
+  private val artworkWorker = Executors.newFixedThreadPool(2)
   private val lock = Any()
   private var scan: ActiveScan? = null
   private var picker: Promise? = null
@@ -138,6 +140,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
       MediaKind.entries.firstOrNull { it.value == options.optionalString("kind") },
       options.optionalString("search").orEmpty().take(256), options.optionalString("sort").orEmpty(),
       options.getInt("offset").coerceAtLeast(0), options.getInt("limit").coerceIn(1, MAX_PAGE),
+      includeSubfolders = options.optionalBoolean("includeSubfolders"),
     )
     arrayOfMaps(library.page(query).map { it.toMap() })
   }
@@ -145,6 +148,38 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod
   fun getEntry(id: String, source: String?, promise: Promise) = submit(reader, promise) {
     library.page(LibraryQuery(source, null, null, "", "name", 0, 1, id)).firstOrNull()?.toMap()
+  }
+
+  @ReactMethod
+  fun resolveArtwork(
+    id: String,
+    source: String?,
+    maxSize: Int,
+    includePalette: Boolean,
+    promise: Promise,
+  ) = submit(artworkWorker, promise, "artwork_error", "Unable to load artwork.") {
+    val entry = library.page(LibraryQuery(source, null, null, "", "name", 0, 1, id)).firstOrNull()
+      ?: if (source != null) library.page(LibraryQuery(null, null, null, "", "name", 0, 1, id)).firstOrNull()
+      else null
+    val resolved = if (entry != null) {
+      artwork.value.resolve(entry, maxSize.coerceIn(64, 512), includePalette)
+    } else {
+      ArtworkResult(null, null)
+    }
+    Arguments.createMap().apply {
+      putString("uri", resolved.uri)
+      val palette = resolved.palette
+      if (palette != null) {
+        putMap("palette", Arguments.createMap().apply {
+          putString("primary", palette.primary)
+          putString("secondary", palette.secondary)
+          putString("accent", palette.accent)
+          putBoolean("isNeutral", palette.isNeutral)
+        })
+      } else {
+        putNull("palette")
+      }
+    }
   }
 
   @ReactMethod
@@ -240,7 +275,8 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
       scan
     }
     current?.cancel?.cancel()
-    // Queue cleanup behind in-flight work on both executors.
+    // Queue cleanup behind in-flight work on executors.
+    artworkWorker.shutdown()
     runCatching {
       writer.execute {
         runCatching { reader.execute { if (repository.isInitialized()) library.close() } }
@@ -292,6 +328,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
 private fun event(type: String) = Arguments.createMap().apply { putString("type", type) }
 private fun arrayOfMaps(values: List<WritableMap>) = Arguments.createArray().apply { values.forEach(::pushMap) }
 private fun ReadableMap.optionalString(key: String) = if (hasKey(key)) getString(key) else null
+private fun ReadableMap.optionalBoolean(key: String) = hasKey(key) && !isNull(key) && getBoolean(key)
 private fun WritableMap.putNumber(key: String, value: Long?) {
   if (value == null) putNull(key) else putDouble(key, value.toDouble())
 }

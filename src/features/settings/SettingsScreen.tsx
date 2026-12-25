@@ -293,12 +293,14 @@ export function SettingsScreen({
   onReplay,
   onRunSetup,
   onOpenTrip,
+  onOpenMusic,
   driving = false,
 }: {
   onClose: () => void;
   onReplay: () => void;
   onRunSetup?: () => void;
   onOpenTrip?: (tab: TripTab) => void;
+  onOpenMusic?: () => void;
   driving?: boolean;
 }) {
   const { colors } = useTheme();
@@ -507,6 +509,7 @@ export function SettingsScreen({
                 {category.id === 'system' && (
                   <SystemSettings
                     onRunSetup={onRunSetup}
+                    onOpenMusic={onOpenMusic}
                     onOpenMediaLibrary={() => setSystemTool('library')}
                     onOpenPlayback={() => setSystemTool('playback')}
                   />

@@ -44,11 +44,24 @@ export interface MediaFolder {
 export interface MediaQuery {
   source?: string;
   folder?: string;
+  includeSubfolders?: boolean;
   kind?: MediaKind;
   search?: string;
   sort?: MediaSort;
   offset: number;
   limit: number;
+}
+
+export interface ArtworkPalette {
+  primary: string;
+  secondary: string;
+  accent: string;
+  isNeutral: boolean;
+}
+
+export interface ResolvedArtwork {
+  uri: string | null;
+  palette: ArtworkPalette | null;
 }
 
 export interface MediaCounts {
@@ -86,6 +99,12 @@ interface NativeLibrary {
   ): Promise<MediaFolder[]>;
   getMedia(query: MediaQuery): Promise<MediaEntry[]>;
   getEntry(id: string, source: string | null): Promise<MediaEntry | null>;
+  resolveArtwork?(
+    id: string,
+    source: string | null,
+    maxSize: number,
+    includePalette: boolean,
+  ): Promise<ResolvedArtwork>;
   pickFolder(): Promise<MediaSource | null>;
   removeSource(source: string): Promise<void>;
   scanSource(source: string, token: string): Promise<ScanResult>;

@@ -19,5 +19,10 @@ class DashboardPackage : ReactPackage {
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext) =
-    listOf(SpeedometerManager(), PreviewRoadManager())
+    listOf(
+      SpeedometerManager(),
+      PreviewRoadManager(),
+      WaveProgressManager(),
+      VinylArtworkManager(),
+    )
 }

@@ -7,10 +7,12 @@ import { AppPairProbe } from './AppPairProbe';
 
 export function SystemSettings({
   onRunSetup,
+  onOpenMusic,
   onOpenMediaLibrary,
   onOpenPlayback,
 }: {
   onRunSetup?: () => void;
+  onOpenMusic?: () => void;
   onOpenMediaLibrary?: () => void;
   onOpenPlayback?: () => void;
 }) {
@@ -52,6 +54,14 @@ export function SystemSettings({
               onPress={confirmSetup}
               disabled={savingSetup}
             />
+          </SettingsRow>
+        )}
+        {Platform.OS === 'android' && onOpenMusic && (
+          <SettingsRow
+            title="Tonsu Music"
+            detail="Local music player for device and USB audio."
+          >
+            <SettingsAction label="Open Tonsu Music" onPress={onOpenMusic} />
           </SettingsRow>
         )}
       </SettingsGroup>

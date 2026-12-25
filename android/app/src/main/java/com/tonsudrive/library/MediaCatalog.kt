@@ -93,11 +93,35 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
   // Only currently accessible occurrences are eligible. An overlapping tree remains usable
   // if MediaStore access is lost. Ranking within the requested scope preserves folder browsing.
   fun page(query: LibraryQuery, access: CatalogAccess): List<CatalogEntry> {
+    val cteArgs = mutableListOf<String>()
+    val cte = if (query.includeSubfolders && !query.folder.isNullOrEmpty() && query.source != null) {
+      cteArgs += query.folder
+      cteArgs += query.source
+      """
+      WITH RECURSIVE subtree(id) AS (
+        SELECT ?
+        UNION ALL
+        SELECT f.id FROM folders f JOIN subtree s ON f.parent = s.id WHERE f.source = ?
+      )
+      """.trimIndent()
+    } else ""
+
     val filters = mutableListOf(access.sql)
-    val args = access.args.toMutableList()
+    val args = mutableListOf<String>()
+    args += cteArgs
+    args += access.args
     query.id?.let { filters += "m.id = ?"; args += it }
     query.source?.let { filters += "m.source = ?"; args += it }
-    query.folder?.let { filters += "m.folder = ?"; args += it }
+    query.folder?.let { folder ->
+      if (query.includeSubfolders) {
+        if (folder.isNotEmpty() && query.source != null) {
+          filters += "m.folder IN (SELECT id FROM subtree)"
+        }
+      } else {
+        filters += "m.folder = ?"
+        args += folder
+      }
+    }
     // A kind filter is applied after identity ranking so a provider disagreement cannot make
     // the same item appear once in each kind.
     val resultFilters = mutableListOf<String>()
@@ -116,6 +140,7 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     // GROUP BY with one MIN picks its associated row. Includes URI as a deterministic tie breaker.
     val ranked = rankedEntries(filters.joinToString(" AND "))
     val sql = """
+      $cte
       SELECT id, source, uri, filename, kind, mime, size, modified, folder,
         title, artist, album, duration, artwork, has_audio
       FROM ($ranked) WHERE 1=1 $where
