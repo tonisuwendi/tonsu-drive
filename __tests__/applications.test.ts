@@ -7,8 +7,11 @@ import {
   launchApp,
   launcher,
 } from '../src/features/dock/applications';
-import type { InstalledApp } from '../src/features/dock/model';
-const app: InstalledApp = {
+import {
+  builtInApps,
+  type ExternalInstalledApp,
+} from '../src/features/dock/model';
+const app: ExternalInstalledApp = {
   kind: 'app',
   packageName: 'test.app',
   componentName: 'test.app/.Main',
@@ -17,19 +20,29 @@ const app: InstalledApp = {
   oemMusic: false,
   videoRestricted: false,
 };
-test('launches the saved component and reports removed apps and parking restrictions', async () => {
+test('launches installed apps including video-capable apps and reports unavailable targets', async () => {
+  const youtube: ExternalInstalledApp = {
+    kind: 'app',
+    packageName: 'com.google.android.youtube',
+    componentName: 'com.google.android.youtube/.HomeActivity',
+    label: 'YouTube',
+    oemVideo: false,
+    oemMusic: false,
+    videoRestricted: true,
+  };
   jest
     .mocked(launcher!.launch)
     .mockResolvedValueOnce('launched')
-    .mockResolvedValueOnce('unavailable')
-    .mockResolvedValueOnce('video-blocked');
+    .mockResolvedValueOnce('launched')
+    .mockResolvedValueOnce('unavailable');
   await expect(launchApp(app)).resolves.toBeUndefined();
   expect(launcher!.launch).toHaveBeenCalledWith(app.componentName);
+  await expect(launchApp(youtube)).resolves.toBeUndefined();
+  expect(launcher!.launch).toHaveBeenCalledWith(youtube.componentName);
   await expect(launchApp(app)).rejects.toThrow('unavailable');
-  await expect(launchApp(app)).rejects.toThrow('verified parking');
 });
-test('discovery sorts native app labels without replacing component identities', async () => {
+test('discovery sorts native and built-in app labels without replacing identities', async () => {
   const first = { ...app, label: 'Alpha', componentName: 'test.app/.Alpha' };
   jest.mocked(launcher!.discover).mockResolvedValue([app, first]);
-  expect(await discoverApps()).toEqual([first, app]);
+  expect(await discoverApps()).toEqual([first, app, ...builtInApps]);
 });

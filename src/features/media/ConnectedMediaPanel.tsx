@@ -1,88 +1,91 @@
-import { useState, useEffect, useRef, type ComponentProps } from 'react';
-import { MediaPanel } from '../dashboard/components/MediaPanel';
+import { useState, type ComponentProps } from 'react';
+import { Platform } from 'react-native';
 import {
-  activeMedia,
-  playbackPosition,
-  type TransportAction,
-} from './activeMedia';
-import { useActiveMediaSession } from './useActiveMediaSession';
+  MediaPanel,
+  type MediaSession,
+} from '../dashboard/components/MediaPanel';
+import { activeMedia } from './activeMedia';
+import { DashboardQueuePopup } from './DashboardQueuePopup';
+import { useUnifiedMedia } from './useUnifiedMedia';
+
 type Props = Omit<ComponentProps<typeof MediaPanel>, 'session'> & {
   enabled: boolean;
-  preview?: ComponentProps<typeof MediaPanel>['session'];
+  preview?: MediaSession;
 };
-export function ConnectedMediaPanel({ enabled, preview, ...props }: Props) {
-  const { snapshot, elapsedMs } = useActiveMediaSession(enabled);
-  const [error, setError] = useState<string>();
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useEffect(() => {
-    setError(undefined);
-  }, [snapshot.status, snapshot.session?.id]);
-  const native = snapshot.session;
-  const send = (action: TransportAction) => async () => {
-    const success = await activeMedia
-      ?.transport(native!.id, action)
-      .catch(() => false);
-    if (mounted.current)
-      setError(success ? undefined : 'Playback control is unavailable.');
-    activeMedia?.refreshSessions();
-  };
-  const toggle = native?.playback === 'playing' ? 'pause' : 'play';
-  const session =
-    snapshot.status === 'ready' && native
-      ? {
-          title: native.title?.trim() || undefined,
-          artist: native.artist?.trim() || native.sourceLabel,
-          artworkUri: native.artworkUri,
-          playing: native.playback === 'playing',
-          elapsedSeconds: playbackPosition(native, elapsedMs),
-          durationSeconds:
-            native.duration > 0 ? native.duration / 1000 : undefined,
-          previous: native.actions.includes('previous')
-            ? send('previous')
-            : undefined,
-          next: native.actions.includes('next') ? send('next') : undefined,
-          togglePlayback: native.actions.includes(toggle)
-            ? send(toggle)
-            : undefined,
-        }
-      : activeMedia
-      ? undefined
-      : preview;
-  const permission = !session && snapshot.status === 'permission-required';
-  const message =
-    error ||
-    (permission
-      ? 'Allow notification access to show and control your music.'
-      : !session && snapshot.status === 'loading'
-      ? 'Connecting to media…'
-      : !session && snapshot.status === 'unavailable' && activeMedia
-      ? 'Media access is disconnected. Check notification access.'
-      : undefined);
-  return (
-    <MediaPanel
-      {...props}
-      session={session}
-      statusMessage={message}
-      accessRequired={permission}
-      onEnableMediaAccess={
-        !session &&
-        activeMedia &&
-        (permission || snapshot.status === 'unavailable')
-          ? async () => {
-              const opened = await activeMedia
-                ?.openAccessSettings()
-                .catch(() => false);
-              if (!opened && mounted.current)
-                setError('Unable to open media access settings.');
-            }
-          : undefined
+
+export function ConnectedMediaPanel({
+  enabled,
+  preview,
+  onOpenMusic,
+  ...props
+}: Props) {
+  const unified = useUnifiedMedia({
+    enabled,
+    onOpenTonsuMusic: onOpenMusic,
+  });
+  const [queueOpen, setQueueOpen] = useState(false);
+
+  const active = unified.session;
+  const session: MediaSession | undefined = active
+    ? {
+        id: active.id,
+        origin: active.origin,
+        sourceName: active.sourceName,
+        sourceIconUri: active.sourceIconUri,
+        mediaId: active.mediaId,
+        mediaSourceId: active.mediaSourceId,
+        mediaKind: active.mediaKind,
+        title: active.title,
+        artist: active.artist,
+        artworkUri: active.artworkUri,
+        artworkPalette: active.artworkPalette,
+        playing: active.playing,
+        buffering: active.buffering,
+        unavailable: active.status === 'unavailable',
+        positionMs: active.positionMs,
+        durationMs: active.durationMs,
+        canSeek: active.canSeek,
+        shuffle: active.shuffle,
+        canShuffle: active.canShuffle,
+        canViewQueue: active.canViewQueue,
+        previous: unified.previous,
+        togglePlayback: unified.togglePlayback,
+        next: unified.next,
+        seek: unified.seek,
+        toggleShuffle: unified.toggleShuffle,
+        openQueue: active.canViewQueue ? () => setQueueOpen(true) : undefined,
+        openApp: unified.openActiveApp,
       }
-    />
+    : activeMedia || Platform.OS === 'android'
+    ? undefined
+    : preview;
+
+  const accessRequired =
+    !session && unified.externalStatus === 'permission-required';
+
+  const statusMessage =
+    unified.commandError ??
+    active?.statusMessage ??
+    (!session && unified.externalStatus === 'unavailable'
+      ? 'External media access disconnected.'
+      : undefined);
+
+  return (
+    <>
+      <MediaPanel
+        {...props}
+        session={session}
+        onOpenMusic={onOpenMusic}
+        statusMessage={statusMessage}
+        accessRequired={accessRequired}
+        onEnableMediaAccess={unified.enableExternalAccess}
+      />
+      <DashboardQueuePopup
+        visible={queueOpen}
+        session={active}
+        onSelectEntry={unified.selectQueueEntry}
+        onClose={() => setQueueOpen(false)}
+      />
+    </>
   );
 }

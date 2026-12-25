@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -39,6 +40,8 @@ internal class PlaybackEngine(
   private var restoredAt: Long? = null
   private var restoredPlayIntent = false
   private var replayOnResume = false
+  private var lastActivityElapsedMs = 0L
+  private var wasPlaying = false
   private var revision = 0
   private var lastCheckpoint: PlaybackCheckpoint? = null
   private val failed = mutableSetOf<String>()
@@ -164,6 +167,7 @@ internal class PlaybackEngine(
     stopped = false
     replayOnResume = ended
     recoveryPending = false
+    if (play) lastActivityElapsedMs = SystemClock.elapsedRealtime()
     queue.clear()
     queue.addAll(items)
     revision++
@@ -297,6 +301,7 @@ internal class PlaybackEngine(
       replayOnResume || player.playbackState == Player.STATE_ENDED)
     failed.clear()
     stopped = false
+    lastActivityElapsedMs = SystemClock.elapsedRealtime()
     resolve(listOf(item.ref), item.ref.id) { results ->
       if (current?.ref?.id != item.ref.id) return@resolve
       replayOnResume = false
@@ -361,6 +366,8 @@ internal class PlaybackEngine(
     failed.clear()
     restoredAt = null
     restoredPlayIntent = false
+    wasPlaying = false
+    lastActivityElapsedMs = 0L
     revision++
     player.clearMediaItems()
     setShuffle(ShuffleOrder.DefaultShuffleOrder(0))
@@ -393,6 +400,7 @@ internal class PlaybackEngine(
     stopped = false
     replayOnResume = false
     failed.clear()
+    if (player.playWhenReady) lastActivityElapsedMs = SystemClock.elapsedRealtime()
     player.seekToDefaultPosition(index)
     prepareCurrent(player.playWhenReady)
     return true
@@ -514,7 +522,12 @@ internal class PlaybackEngine(
       fail(failure, player.playWhenReady)
       return
     }
-    if (player.isPlaying && player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) failed.clear()
+    val nowPlaying = player.isPlaying && player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && error == null
+    if (nowPlaying != wasPlaying) {
+      wasPlaying = nowPlaying
+      lastActivityElapsedMs = SystemClock.elapsedRealtime()
+    }
+    if (nowPlaying) failed.clear()
     if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
       main.removeCallbacks(checkpoint)
       if (player.isPlaying) main.postDelayed(checkpoint, 5_000)
@@ -579,6 +592,7 @@ internal class PlaybackEngine(
       putBoolean("videoSelected", player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO))
       if (restoredAt != null) putLong("restoredAt", restoredAt!!)
       putBoolean("restoredPlayIntent", restoredPlayIntent)
+      putLong("lastActivityElapsedMs", lastActivityElapsedMs)
       if (failure != null) putBundle("error", Bundle().apply {
         putString("code", failure.code)
         putString("message", failure.message)

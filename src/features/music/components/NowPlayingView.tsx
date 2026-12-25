@@ -20,6 +20,7 @@ import {
   useMusicReducedMotion,
   useMusicSession,
 } from '../MusicContext';
+import { useDelayedBuffering } from '../../media/useDelayedBuffering';
 import {
   friendlyPlaybackError,
   playbackStatusNote,
@@ -83,19 +84,13 @@ export function NowPlayingView({
   const { width, height } = useWindowDimensions();
 
   const [queueOpen, setQueueOpen] = useState(false);
-  const [showLoadingSpinner, setShowLoadingSpinner] = useState(false);
 
   const isLoadingAudio = session.buffering || session.status === 'loading';
-  useEffect(() => {
-    if (!isLoadingAudio) {
-      setShowLoadingSpinner(false);
-      return;
-    }
-    // Debounce transient local/USB buffering (<350ms) so fast track switches
-    // and pause/resume never flash or cause visual jitter.
-    const timer = setTimeout(() => setShowLoadingSpinner(true), 350);
-    return () => clearTimeout(timer);
-  }, [isLoadingAudio]);
+  const showLoadingSpinner = useDelayedBuffering(
+    isLoadingAudio,
+    session.current?.entryId,
+    500,
+  );
 
   const current = session.current;
   const playScale = useRef(new Animated.Value(1)).current;

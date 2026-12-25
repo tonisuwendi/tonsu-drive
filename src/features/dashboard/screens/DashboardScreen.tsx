@@ -14,7 +14,6 @@ import {
   Pressable,
   StatusBar,
   StyleSheet,
-  ToastAndroid,
   View,
   useWindowDimensions,
 } from 'react-native';
@@ -39,7 +38,6 @@ import { SettingsScreen } from '../../settings/SettingsScreen';
 import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import { useVehicle } from '../../settings/useVehicle';
 import { hudAt } from '../scene/startupTiming';
-import { dashboardDevice } from '../native/dashboardDevice';
 
 import { dashboardComposition } from '../personalization';
 import {
@@ -48,20 +46,10 @@ import {
 } from '../../trip/TripComputerScreen';
 import { tripComputer } from '../../trip/trips';
 import { TonsuMusicScreen } from '../../music/TonsuMusicScreen';
+import type { BuiltInAppId } from '../../dock/model';
 
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
-
-async function openMusic() {
-  const device = dashboardDevice;
-  if (!device) return;
-  const shortcut = await device.getShortcut(null).catch(() => null);
-  const opened =
-    shortcut &&
-    (await device.launchShortcut(shortcut.packageName).catch(() => false));
-  if (!opened)
-    ToastAndroid.show('Music app is unavailable', ToastAndroid.SHORT);
-}
 
 function Clock({
   compact,
@@ -210,6 +198,12 @@ export function DashboardScreen({
     setMusicOpen(true);
   }, []);
   const closeTonsuMusic = useCallback(() => setMusicOpen(false), []);
+  const openBuiltInApp = useCallback(
+    (id: BuiltInAppId) => {
+      if (id === 'tonsu-music') openTonsuMusic();
+    },
+    [openTonsuMusic],
+  );
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
@@ -555,7 +549,7 @@ export function DashboardScreen({
                 enabled={!isPlaying}
                 preview={mediaSession}
                 backdrop={mediaBackdrop}
-                onOpenMusic={dashboardDevice ? openMusic : undefined}
+                onOpenMusic={openTonsuMusic}
               />
             </Animated.View>
           )}
@@ -566,6 +560,7 @@ export function DashboardScreen({
             availableWidth={available - margin * 2}
             ready={!isPlaying}
             onOpenSettings={openSettings}
+            onOpenBuiltIn={openBuiltInApp}
           />
         </Animated.View>
         {available >= 840 && drivePreview}

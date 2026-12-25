@@ -36,9 +36,10 @@ const session: NativeMediaSession = {
   updatedAt: 0,
   actions: ['pause', 'next'],
 };
-test('progress uses speed, freezes paused, clamps duration and hides unknown positions', () => {
+test('progress uses speed, freezes paused and stopped, clamps duration and hides unknown positions', () => {
   expect(playbackPosition(session, 2000)).toBe(14);
   expect(playbackPosition({ ...session, playback: 'paused' }, 2000)).toBe(10);
+  expect(playbackPosition({ ...session, playback: 'stopped' }, 2000)).toBe(10);
   expect(playbackPosition(session, 100000)).toBe(60);
   expect(
     playbackPosition({ ...session, position: undefined }, 1000),

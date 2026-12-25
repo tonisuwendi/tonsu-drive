@@ -90,13 +90,11 @@ class LauncherAppsModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod
   fun launch(componentName: String, promise: Promise) {
     // Revalidate against launchable activities, including disabled/uninstalled targets.
+    // Standard third-party app launching is delegated to Android and any platform/OEM
+    // safety policies; unknown parking or GPS state must not blanket-block app launches.
     val component = ComponentName.unflattenFromString(componentName)
     val info = launchableActivity(component)
     if (info == null || component == null) { promise.resolve("unavailable"); return }
-    // There is no trusted parked-state provider yet. Fail closed for video-capable apps.
-    if (isVideoRestricted(info)) {
-      promise.resolve("video-blocked"); return
-    }
     val activity = reactApplicationContext.currentActivity
     if (activity == null) { promise.resolve("unavailable"); return }
     activity.runOnUiThread {

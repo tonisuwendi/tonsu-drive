@@ -16,12 +16,25 @@ import { HudIcon } from '../dashboard/components/HudIcon';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { AppIcon } from './AppIcon';
 import { launchApp } from './applications';
-import { addApp, removeApp, type InstalledApp } from './model';
+import {
+  addApp,
+  appKey,
+  removeApp,
+  type BuiltInAppId,
+  type InstalledApp,
+} from './model';
 import type { useDock } from './useDock';
 export type DockController = ReturnType<typeof useDock>;
 const notices = new Set<(message: string) => void>();
-export function openApplication(app: InstalledApp) {
+export function openApplication(
+  app: InstalledApp,
+  onOpenBuiltIn?: (id: BuiltInAppId) => void,
+) {
   Keyboard.dismiss();
+  if (app.kind === 'builtin') {
+    onOpenBuiltIn?.(app.id);
+    return;
+  }
   launchApp(app).catch(error => notices.forEach(show => show(error.message)));
 }
 function Action({
@@ -57,10 +70,12 @@ export function DockScreens({
   screen,
   close,
   dock,
+  onOpenBuiltIn,
 }: {
   screen: 'apps' | null;
   close: () => void;
   dock: DockController;
+  onOpenBuiltIn?: (id: BuiltInAppId) => void;
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -84,8 +99,7 @@ export function DockScreens({
     app.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
   const pinned =
-    selected &&
-    dock.pins.some(pin => pin.componentName === selected.componentName);
+    selected && dock.pins.some(pin => appKey(pin) === appKey(selected));
   const dismissContext = () => {
     setSelected(undefined);
     setNotice(undefined);
@@ -167,7 +181,7 @@ export function DockScreens({
               key={columns}
               numColumns={columns}
               data={apps}
-              keyExtractor={app => app.componentName}
+              keyExtractor={appKey}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentContainerStyle={styles.grid}
@@ -202,7 +216,7 @@ export function DockScreens({
               }
               renderItem={({ item }) => {
                 const isPinned = dock.pins.some(
-                  pin => pin.componentName === item.componentName,
+                  pin => appKey(pin) === appKey(item),
                 );
                 return (
                   <Pressable
@@ -210,7 +224,10 @@ export function DockScreens({
                     accessibilityLabel={`Open ${item.label}`}
                     accessibilityHint="Hold for dock options"
                     accessibilityState={{ selected: isPinned }}
-                    onPress={() => openApplication(item)}
+                    onPress={() => {
+                      if (item.kind === 'builtin') dismiss();
+                      openApplication(item, onOpenBuiltIn);
+                    }}
                     onLongPress={() => {
                       Keyboard.dismiss();
                       setSelected(item);
@@ -286,7 +303,7 @@ export function DockScreens({
                       const app = selected;
                       dock.update(pins =>
                         pinned
-                          ? removeApp(pins, app.componentName)
+                          ? removeApp(pins, appKey(app))
                           : addApp(pins, app),
                       );
                       dismissContext();

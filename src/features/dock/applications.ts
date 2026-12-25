@@ -1,8 +1,14 @@
 import { NativeModules, Platform } from 'react-native';
-import type { InstalledApp } from './model';
+import {
+  appKey,
+  builtInApps,
+  type ExternalInstalledApp,
+  type InstalledApp,
+} from './model';
 import type { PreferenceStorage } from './preferences';
+
 type Launcher = PreferenceStorage & {
-  discover(): Promise<InstalledApp[]>;
+  discover(): Promise<ExternalInstalledApp[]>;
   launch(
     componentName: string,
   ): Promise<'launched' | 'unavailable' | 'video-blocked'>;
@@ -17,22 +23,30 @@ type Launcher = PreferenceStorage & {
     | 'video-blocked'
   >;
 };
+
 export const launcher: Launcher | undefined =
   Platform.OS === 'android' ? NativeModules.LauncherApps : undefined;
-export async function discoverApps() {
-  if (!launcher)
+
+export async function discoverApps(): Promise<InstalledApp[]> {
+  if (!launcher) {
     throw new Error('Installed applications are available on Android only.');
-  return (await launcher.discover()).sort(
+  }
+  const external = await launcher.discover();
+  return [...builtInApps, ...external].sort(
     (a, b) =>
-      a.label.localeCompare(b.label) ||
-      a.componentName.localeCompare(b.componentName),
+      a.label.localeCompare(b.label) || appKey(a).localeCompare(appKey(b)),
   );
 }
+
 export async function launchApp(app: InstalledApp) {
+  if (app.kind === 'builtin') {
+    throw new Error(`${app.label} must be opened through Tonsu Drive.`);
+  }
   const result = await launcher?.launch(app.componentName);
-  if (result === 'video-blocked')
+  if (result === 'video-blocked') {
     throw new Error(
       'Video apps require verified parking. Parking status is unavailable on this device.',
     );
+  }
   if (result !== 'launched') throw new Error(`${app.label} is unavailable.`);
 }

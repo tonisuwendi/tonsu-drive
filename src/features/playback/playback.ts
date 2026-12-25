@@ -71,6 +71,8 @@ export interface PlaybackState {
   videoSelected: boolean;
   restoredAt?: number;
   restoredPlayIntent: boolean;
+  /** Comparable monotonic SystemClock.elapsedRealtime() ms of last genuine playback activity. */
+  lastActivityElapsedMs?: number;
   error?: PlaybackError;
 }
 

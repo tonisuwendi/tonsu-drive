@@ -115,7 +115,7 @@ test('the normal showroom has device and media status with no preview control', 
     });
     const rendered = JSON.stringify(tree!.toJSON());
     expect(rendered).toContain('Device status');
-    expect(rendered).toContain('Nothing playing');
+    expect(rendered).toContain('No media playing');
     expect(rendered).not.toContain('Media preview');
     expect(rendered).toContain('TONSU DRIVE');
     expect(

@@ -1,12 +1,15 @@
 import {
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
   type RefObject,
 } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
   Image,
   Pressable,
   StyleSheet,
@@ -17,51 +20,236 @@ import {
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { touchTarget } from '../../../design-system/tokens';
+import { BuiltInAppIcon } from '../../dock/AppIcon';
+import type { ResolvedArtwork } from '../../media-library/mediaLibrary';
+import { useDelayedBuffering } from '../../media/useDelayedBuffering';
+import {
+  fallbackArtworkColors,
+  resolveAmbientPalette,
+} from '../../music/ambientPalette';
+import { MusicIcon } from '../../music/components/MusicIcon';
+import { WaveProgressBar } from '../../music/components/WaveProgressBar';
 import { GlassPanel } from './GlassPanel';
-import { HudIcon, type HudIconName } from './HudIcon';
+import { HudIcon } from './HudIcon';
 
 export type MediaSession = {
+  id?: string;
+  origin?: 'internal' | 'external';
+  sourceName?: string;
+  sourceIconUri?: string;
+  mediaId?: string;
+  mediaSourceId?: string;
+  mediaKind?: 'audio' | 'video';
   title?: string;
   artist?: string;
   artworkUri?: string;
+  artworkPalette?: ResolvedArtwork['palette'];
   playing: boolean;
+  buffering?: boolean;
+  unavailable?: boolean;
   elapsedSeconds?: number;
   durationSeconds?: number;
+  positionMs?: number;
+  durationMs?: number;
+  canSeek?: boolean;
+  shuffle?: boolean;
+  canShuffle?: boolean;
+  canViewQueue?: boolean;
   preview?: boolean;
   previous?: () => void;
   togglePlayback?: () => void;
   next?: () => void;
+  seek?: (positionMs: number) => void;
+  toggleShuffle?: () => void;
+  openQueue?: () => void;
+  openApp?: () => void;
 };
 
-const waveAsset = require('../assets/icons/progress-wave.png');
-
 function formatTime(seconds: number) {
-  const total = Math.floor(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  const total = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(
+      2,
+      '0',
+    )}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-function TrackProgress({
-  elapsed,
-  duration,
-}: {
-  elapsed?: number;
-  duration?: number;
-}) {
-  const { colors } = useTheme();
-  const [width, setWidth] = useState(0);
-  if (
-    elapsed === undefined ||
-    duration === undefined ||
-    !Number.isFinite(elapsed) ||
-    !Number.isFinite(duration) ||
-    elapsed < 0 ||
-    duration <= 0
-  )
-    return null;
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(142, 197, 255, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
-  const position = Math.min(elapsed, duration);
-  const fraction = position / duration;
-  const edge = `${fraction * 100}%` as const;
+/**
+ * Refined square dashboard artwork:
+ * - Displays real album artwork, static video thumbnail, or external artwork when available.
+ * - Falls back to a deliberate tonal square with a clean music-note symbol (no vinyl disc).
+ */
+function DashboardSquareArtwork({
+  session,
+  size,
+  borderRadius,
+}: {
+  session: MediaSession;
+  size: number;
+  borderRadius: number;
+}) {
+  const { colors, mode } = useTheme();
+  const dark = mode === 'dark';
+  const [failedUri, setFailedUri] = useState<string>();
+
+  const showImage = Boolean(
+    session.artworkUri && failedUri !== session.artworkUri,
+  );
+  const fallback = useMemo(
+    () =>
+      fallbackArtworkColors(
+        session.mediaId ?? session.id ?? session.title ?? 'media',
+        mode,
+        colors,
+      ),
+    [colors, mode, session.id, session.mediaId, session.title],
+  );
+
+  const fallbackBg = dark
+    ? `linear-gradient(145deg, ${hexToRgba(
+        fallback.primaryHex,
+        0.26,
+      )} 0%, rgba(18, 28, 44, 0.92) 100%)`
+    : `linear-gradient(145deg, ${hexToRgba(
+        fallback.primaryHex,
+        0.18,
+      )} 0%, rgba(232, 240, 250, 0.96) 100%)`;
+
+  return (
+    <View
+      testID="dashboard-square-artwork"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        styles.artworkFrame,
+        {
+          width: size,
+          height: size,
+          borderRadius,
+          backgroundColor: colors.surfaceElevated,
+          experimental_backgroundImage: showImage ? undefined : fallbackBg,
+          borderColor: colors.glassBorder,
+        },
+      ]}
+    >
+      {showImage ? (
+        <Image
+          accessible={false}
+          source={{ uri: session.artworkUri }}
+          resizeMethod="resize"
+          resizeMode="cover"
+          fadeDuration={150}
+          onError={() => setFailedUri(session.artworkUri)}
+          style={styles.artworkImage}
+        />
+      ) : (
+        <View
+          style={[
+            styles.fallbackGlyphRing,
+            {
+              width: Math.round(size * 0.54),
+              height: Math.round(size * 0.54),
+              borderRadius: Math.round(size * 0.27),
+              backgroundColor: hexToRgba(
+                fallback.primaryHex,
+                dark ? 0.2 : 0.14,
+              ),
+            },
+          ]}
+        >
+          <MusicIcon
+            name="media"
+            size={Math.round(size * 0.3)}
+            color={dark ? '#F5F7FA' : fallback.primaryHex}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function SourceBadge({ session }: { session: MediaSession }) {
+  const { colors } = useTheme();
+  const [iconFailed, setIconFailed] = useState<string>();
+
+  const label = session.preview
+    ? 'Media preview'
+    : session.sourceName?.trim() || undefined;
+  if (!label) return null;
+
+  return (
+    <View style={styles.sourceRow}>
+      {session.origin === 'internal' ? (
+        <BuiltInAppIcon id="tonsu-music" size={14} />
+      ) : session.sourceIconUri && iconFailed !== session.sourceIconUri ? (
+        <Image
+          accessible={false}
+          source={{ uri: session.sourceIconUri }}
+          fadeDuration={0}
+          onError={() => setIconFailed(session.sourceIconUri)}
+          style={styles.sourceAppIcon}
+        />
+      ) : (
+        <MusicIcon name="media" size={12} color={colors.textMuted} />
+      )}
+      <AppText
+        variant="caption"
+        muted
+        numberOfLines={1}
+        style={styles.sourceLabel}
+      >
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
+function DashboardProgress({
+  positionMs,
+  durationMs,
+  playing,
+  buffering,
+  canSeek,
+  accentColor,
+  onSeek,
+}: {
+  positionMs?: number;
+  durationMs?: number;
+  playing: boolean;
+  buffering: boolean;
+  canSeek: boolean;
+  accentColor: string;
+  onSeek?: (positionMs: number) => void;
+}) {
+  const validDuration =
+    durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0
+      ? durationMs
+      : 0;
+  const validPosition =
+    positionMs !== undefined && Number.isFinite(positionMs) && positionMs >= 0
+      ? Math.min(positionMs, validDuration || positionMs)
+      : undefined;
+
+  if (validDuration <= 0 || validPosition === undefined) return null;
+
+  const fraction = Math.max(0, Math.min(1, validPosition / validDuration));
+  const elapsedSec = validPosition / 1000;
+  const durationSec = validDuration / 1000;
+
   return (
     <View
       accessible
@@ -71,96 +259,30 @@ function TrackProgress({
         min: 0,
         max: 100,
         now: Math.round(fraction * 100),
-        text: `${formatTime(position)} of ${formatTime(duration)}`,
+        text: `${formatTime(elapsedSec)} of ${formatTime(durationSec)}`,
       }}
-      style={styles.progress}
+      style={styles.progressSection}
     >
-      <View
-        style={styles.waveLane}
-        onLayout={event => setWidth(event.nativeEvent.layout.width)}
-      >
-        <Image
-          accessible={false}
-          source={waveAsset}
-          resizeMode="stretch"
-          style={[styles.waveTrack, { tintColor: colors.textSecondary }]}
-        />
-        {width > 0 && position > 0 && (
-          <>
-            <View style={[styles.waveClip, { width: edge }]}>
-              <Image
-                accessible={false}
-                source={waveAsset}
-                resizeMode="stretch"
-                style={[styles.wave, { width, tintColor: colors.accent }]}
-              />
-            </View>
-            <View
-              style={[
-                styles.waveTip,
-                {
-                  left: edge,
-                  top: 3 + 3.25 * Math.sin(20 * Math.PI * fraction),
-                  backgroundColor: colors.accent,
-                },
-              ]}
-            />
-          </>
-        )}
-      </View>
-      <View style={styles.times}>
-        <AppText variant="caption" muted style={styles.time}>
-          {formatTime(position)}
+      <WaveProgressBar
+        positionMs={validPosition}
+        durationMs={validDuration}
+        playing={playing}
+        buffering={buffering}
+        canSeek={Boolean(canSeek && onSeek)}
+        accentColor={accentColor}
+        compact
+        showTimestamps={false}
+        onSeek={onSeek}
+      />
+      <View style={styles.timesRow}>
+        <AppText variant="caption" muted style={styles.timeText}>
+          {formatTime(elapsedSec)}
         </AppText>
-        <AppText variant="caption" muted style={styles.time}>
-          {formatTime(duration)}
+        <AppText variant="caption" muted style={styles.timeText}>
+          {formatTime(durationSec)}
         </AppText>
       </View>
     </View>
-  );
-}
-
-function TrackControl({
-  action,
-  icon,
-  label,
-  preview,
-  featured,
-}: {
-  action?: () => void;
-  icon: HudIconName;
-  label: string;
-  preview?: boolean;
-  featured: boolean;
-}) {
-  const { colors } = useTheme();
-  if (!action) {
-    return (
-      <View
-        style={[styles.control, featured && styles.featuredControl]}
-        importantForAccessibility="no-hide-descendants"
-      >
-        {preview && <HudIcon name={icon} color={colors.textMuted} size={21} />}
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={action}
-      style={({ pressed }) => [
-        styles.control,
-        featured && styles.featuredControl,
-        pressed && styles.pressed,
-      ]}
-    >
-      <HudIcon
-        name={icon}
-        color={colors.textPrimary}
-        size={featured ? 25 : 21}
-      />
-    </Pressable>
   );
 }
 
@@ -192,6 +314,16 @@ export function MediaPanel({
   const featuredFull = featured && !compact;
   const surfaceRef = useRef<ComponentRef<typeof View>>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number }>();
+  const [panelWidth, setPanelWidth] = useState(0);
+  const playScale = useRef(new Animated.Value(1)).current;
+
+  // Delayed buffering presentation (500ms) prevents transient flicker on track changes/resume.
+  const showBufferingIndicator = useDelayedBuffering(
+    Boolean(session?.buffering),
+    session?.id,
+    500,
+  );
+
   const root = backdrop?.root;
   const measureBackdrop = useCallback(() => {
     if (!root?.current) return;
@@ -201,14 +333,87 @@ export function MediaPanel({
       ),
     );
   }, [root]);
+
   useLayoutEffect(() => {
     measureBackdrop();
   }, [measureBackdrop, width, height]);
-  const showTransport =
-    session && (session.previous || session.togglePlayback || session.next);
+
+  const ambientTint = useMemo(() => {
+    if (!session) return undefined;
+    const seed = session.mediaId ?? session.id ?? session.title ?? 'media';
+    const resolved = resolveAmbientPalette(
+      session.artworkPalette ?? null,
+      seed,
+      mode,
+      colors,
+    );
+    const primary = resolved.atmosphericTint || colors.accent;
+    return dark
+      ? `linear-gradient(135deg, ${hexToRgba(primary, 0.2)} 0%, ${hexToRgba(
+          primary,
+          0.06,
+        )} 46%, rgba(8, 14, 24, 0.0) 100%)`
+      : `linear-gradient(135deg, ${hexToRgba(primary, 0.12)} 0%, ${hexToRgba(
+          primary,
+          0.03,
+        )} 48%, rgba(255, 255, 255, 0.0) 100%)`;
+  }, [colors, dark, mode, session]);
+
+  const animatePlay = (toValue: number) => {
+    Animated.spring(playScale, {
+      toValue,
+      useNativeDriver: true,
+      speed: 38,
+      bounciness: 4,
+    }).start();
+  };
+
+  const positionMs =
+    session?.positionMs !== undefined
+      ? session.positionMs
+      : session?.elapsedSeconds !== undefined
+      ? session.elapsedSeconds * 1000
+      : undefined;
+  const durationMs =
+    session?.durationMs !== undefined
+      ? session.durationMs
+      : session?.durationSeconds !== undefined
+      ? session.durationSeconds * 1000
+      : undefined;
+
+  const hasTransport = Boolean(
+    session && (session.previous || session.togglePlayback || session.next),
+  );
+  // Show Shuffle & Queue for supported internal sessions whenever width comfortably fits 5 controls.
+  const showExtendedControls = Boolean(
+    session &&
+      (session.canShuffle || session.canViewQueue) &&
+      (!compact || panelWidth === 0 || panelWidth >= 220),
+  );
+
+  const artworkSize = featuredFull ? 84 : compact ? 46 : 58;
+  const artworkRadius = featuredFull ? 15 : compact ? 10 : 12;
+  const openTarget = session?.openApp ?? onOpenMusic;
+
+  const hairline = dark
+    ? 'rgba(255, 255, 255, 0.09)'
+    : 'rgba(16, 24, 36, 0.08)';
+  const subtlePill = dark
+    ? 'rgba(255, 255, 255, 0.08)'
+    : 'rgba(16, 24, 36, 0.06)';
+  const mutedControlColor = dark
+    ? 'rgba(245, 247, 250, 0.64)'
+    : 'rgba(16, 24, 36, 0.56)';
 
   return (
-    <View ref={surfaceRef} collapsable={false} onLayout={measureBackdrop}>
+    <View
+      ref={surfaceRef}
+      collapsable={false}
+      onLayout={event => {
+        setPanelWidth(event.nativeEvent.layout.width);
+        measureBackdrop();
+      }}
+    >
       <GlassPanel
         style={[
           styles.panel,
@@ -241,226 +446,428 @@ export function MediaPanel({
             />
           </View>
         )}
+
+        {/* Restrained artwork-derived ambient wash */}
+        {ambientTint && (
+          <View
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              StyleSheet.absoluteFill,
+              { experimental_backgroundImage: ambientTint },
+            ]}
+          />
+        )}
+
+        {/* IDLE STATE */}
         {!session && (
           <View
+            testID="media-panel-idle"
             style={[
-              styles.emptyState,
-              compact && styles.emptyCompact,
-              featuredFull && styles.featuredEmpty,
+              styles.idleContainer,
+              compact && styles.idleCompact,
+              featuredFull && styles.idleFeatured,
             ]}
           >
-            <View style={styles.emptyHeader}>
+            <View style={styles.idleHeader}>
               <View
                 style={[
-                  styles.emptyIcon,
-                  { backgroundColor: colors.glassHighlight },
+                  styles.idleEmblem,
+                  featuredFull && styles.idleEmblemFeatured,
+                  {
+                    backgroundColor: hexToRgba(
+                      colors.accent,
+                      dark ? 0.16 : 0.12,
+                    ),
+                    borderColor: hexToRgba(colors.accent, dark ? 0.28 : 0.2),
+                  },
                 ]}
               >
-                <HudIcon name="media" color={colors.accent} size={22} />
+                <MusicIcon
+                  name="media"
+                  color={colors.accent}
+                  size={featuredFull ? 26 : 21}
+                />
               </View>
-              <View style={styles.emptyCopy}>
+              <View style={styles.idleCopy}>
                 <AppText
                   variant="heading"
-                  style={[styles.emptyTitle, compact && styles.compactTitle]}
+                  style={[
+                    styles.idleTitle,
+                    compact && styles.compactTitle,
+                    featuredFull && styles.featuredIdleTitle,
+                  ]}
                 >
-                  {accessRequired ? 'Connect your music' : 'Nothing playing'}
+                  No media playing
                 </AppText>
                 <AppText
                   variant="caption"
                   muted
-                  style={styles.emptyDescription}
+                  numberOfLines={2}
+                  style={styles.idleSubtitle}
                 >
-                  {statusMessage ||
-                    (accessRequired
-                      ? 'Allow access to control playback.'
-                      : 'Choose a music app')}
+                  {statusMessage || 'Play local music or open an app'}
                 </AppText>
               </View>
             </View>
-            {(onEnableMediaAccess || onOpenMusic) && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  onEnableMediaAccess ? 'Enable Media Access' : 'Open Music'
-                }
-                onPress={onEnableMediaAccess || onOpenMusic}
-                style={({ pressed }) => [
-                  styles.emptyAction,
-                  {
-                    borderTopColor: colors.glassBorder,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppText
-                  variant="label"
-                  style={[styles.openLabel, { color: colors.accent }]}
-                >
-                  {onEnableMediaAccess ? 'Enable Media Access' : 'Open Music'}
-                </AppText>
-                <HudIcon name="arrow" color={colors.textMuted} size={14} />
-              </Pressable>
-            )}
-          </View>
-        )}
-        {session && (
-          <View
-            style={[
-              styles.cover,
-              compact && styles.compactCover,
-              featuredFull && styles.featuredCover,
-            ]}
-          >
-            <View style={styles.metadata}>
-              {session?.preview && (
-                <AppText variant="caption" muted style={styles.kickerText}>
-                  Media preview
-                </AppText>
-              )}
-              <AppText
-                variant="heading"
-                numberOfLines={2}
-                style={[
-                  styles.title,
-                  compact && styles.compactTitle,
-                  featured &&
-                    (compact
-                      ? styles.featuredTitleCompact
-                      : styles.featuredTitle),
-                ]}
-              >
-                {session
-                  ? session.title || 'Untitled track'
-                  : accessRequired
-                  ? 'Media access required'
-                  : 'Nothing playing'}
-              </AppText>
-              {!!statusMessage && (
-                <AppText variant="caption" muted>
-                  {statusMessage}
-                </AppText>
-              )}
-              {!!session?.artist && (
-                <AppText
-                  variant={featuredFull ? 'label' : 'caption'}
-                  muted
-                  numberOfLines={1}
-                >
-                  {session.artist}
-                </AppText>
-              )}
-            </View>
-            <View
-              accessible={false}
-              importantForAccessibility="no-hide-descendants"
-              style={[
-                styles.artworkFrame,
-                compact && styles.artworkFrameCompact,
-                featured &&
-                  (compact
-                    ? styles.featuredArtworkCompact
-                    : styles.featuredArtwork),
-                { borderColor: colors.glassBorder },
-              ]}
-            >
-              <View
-                style={[
-                  styles.record,
-                  dark ? styles.recordDark : styles.recordLight,
-                  { borderColor: colors.glassBorderActive },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.groove,
-                    { borderColor: colors.glassBorderActive },
+
+            <View style={[styles.idleFooter, { borderTopColor: hairline }]}>
+              {onOpenMusic && (
+                <Pressable
+                  testID="media-panel-open-music"
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Music"
+                  onPress={onOpenMusic}
+                  style={({ pressed }) => [
+                    styles.idleActionRow,
+                    pressed && styles.pressed,
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.recordLabel,
-                      { backgroundColor: colors.glassHighlight },
-                    ]}
-                  >
-                    <HudIcon
-                      name="media"
-                      color={colors.accent}
-                      size={compact ? 16 : 23}
-                    />
+                  <View style={styles.idleActionLeft}>
+                    <BuiltInAppIcon id="tonsu-music" size={20} />
+                    <AppText
+                      variant="label"
+                      style={[styles.openLabel, { color: colors.accent }]}
+                    >
+                      Open Music
+                    </AppText>
                   </View>
-                </View>
-              </View>
-              {session?.artworkUri && (
-                <Image
-                  accessible={false}
-                  source={{ uri: session.artworkUri }}
-                  resizeMethod="resize"
-                  resizeMode="cover"
-                  fadeDuration={0}
-                  style={styles.artwork}
-                />
+                  <HudIcon name="arrow" color={colors.textMuted} size={14} />
+                </Pressable>
+              )}
+
+              {onEnableMediaAccess && accessRequired && (
+                <Pressable
+                  testID="media-panel-enable-external"
+                  accessibilityRole="button"
+                  accessibilityLabel="Enable Media Access"
+                  onPress={onEnableMediaAccess}
+                  style={({ pressed }) => [
+                    styles.secondaryActionRow,
+                    { borderTopColor: hairline },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    muted
+                    numberOfLines={1}
+                    style={styles.secondaryActionLabel}
+                  >
+                    Allow external media apps
+                  </AppText>
+                  <HudIcon name="arrow" color={colors.textMuted} size={12} />
+                </Pressable>
               )}
             </View>
           </View>
         )}
-        {(showTransport ||
-          (session?.elapsedSeconds !== undefined &&
-            session.durationSeconds !== undefined)) && (
+
+        {/* ACTIVE MEDIA SESSION */}
+        {session && (
           <View
+            testID="media-panel-active"
             style={[
-              styles.deck,
-              compact && styles.compactDeck,
-              featuredFull && styles.featuredDeck,
+              styles.activeBody,
+              compact && styles.activeBodyCompact,
+              featuredFull && styles.activeBodyFeatured,
             ]}
           >
-            {session && (
-              <TrackProgress
-                elapsed={session.elapsedSeconds}
-                duration={session.durationSeconds}
-              />
-            )}
-            {showTransport && (
+            {/* Tappable Source + Metadata (left) + Square Artwork (right) */}
+            <Pressable
+              testID="media-panel-header-open"
+              accessibilityRole={openTarget ? 'button' : 'none'}
+              accessibilityLabel={
+                openTarget
+                  ? `Open ${session.sourceName || 'music app'}`
+                  : undefined
+              }
+              disabled={!openTarget}
+              onPress={openTarget}
+              style={({ pressed }) => [
+                styles.headerPressable,
+                pressed && openTarget && styles.pressed,
+              ]}
+            >
+              <SourceBadge session={session} />
+
               <View
-                style={[styles.transport, compact && styles.compactTransport]}
+                style={[
+                  styles.heroRow,
+                  compact && styles.heroRowCompact,
+                  featuredFull && styles.heroRowFeatured,
+                ]}
               >
-                <TrackControl
-                  action={session.previous}
-                  preview={session.preview}
-                  featured={featuredFull}
-                  icon="prev"
-                  label="Previous track"
-                />
-                {session.togglePlayback && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      session.playing ? 'Pause playback' : 'Play'
-                    }
-                    onPress={session.togglePlayback}
-                    style={({ pressed }) => [
-                      styles.transportButton,
-                      featured && styles.featuredPlay,
-                      featuredFull && styles.featuredPlayFull,
-                      featured && { backgroundColor: colors.accent },
-                      pressed && styles.pressed,
+                <View style={styles.metaColumn}>
+                  <AppText
+                    variant="heading"
+                    numberOfLines={2}
+                    style={[
+                      styles.title,
+                      compact && styles.compactTitle,
+                      featuredFull && styles.featuredTitle,
                     ]}
                   >
-                    <HudIcon
-                      name={session.playing ? 'pause' : 'play'}
+                    {session.title || 'Untitled track'}
+                  </AppText>
+                  {!!session.artist && (
+                    <AppText
+                      variant={featuredFull ? 'label' : 'caption'}
+                      muted
+                      numberOfLines={1}
+                      style={styles.artist}
+                    >
+                      {session.artist}
+                    </AppText>
+                  )}
+                  {!!statusMessage && (
+                    <AppText
+                      variant="caption"
+                      numberOfLines={1}
+                      style={[
+                        styles.statusLine,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      {statusMessage}
+                    </AppText>
+                  )}
+                </View>
+
+                <DashboardSquareArtwork
+                  session={session}
+                  size={artworkSize}
+                  borderRadius={artworkRadius}
+                />
+              </View>
+            </Pressable>
+
+            {/* Full-width Signature Native Wave Progress Bar */}
+            <DashboardProgress
+              positionMs={positionMs}
+              durationMs={durationMs}
+              playing={session.playing}
+              buffering={Boolean(session.buffering)}
+              canSeek={Boolean(session.canSeek && session.seek)}
+              accentColor={colors.accent}
+              onSeek={session.seek}
+            />
+
+            {/* Balanced Playback Controls Row */}
+            {hasTransport && (
+              <View
+                style={[
+                  styles.transportRow,
+                  showExtendedControls && styles.transportRowExtended,
+                  compact && styles.transportRowCompact,
+                  featuredFull && styles.transportRowFeatured,
+                ]}
+              >
+                {/* Shuffle (Internal Tonsu Music only) */}
+                {showExtendedControls && (
+                  <Pressable
+                    testID="media-panel-shuffle"
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      session.shuffle ? 'Shuffle on' : 'Shuffle off'
+                    }
+                    accessibilityState={{
+                      selected: Boolean(session.shuffle),
+                      disabled: !session.toggleShuffle,
+                    }}
+                    disabled={!session.toggleShuffle}
+                    onPress={session.toggleShuffle}
+                    hitSlop={6}
+                    style={({ pressed }) => [
+                      styles.auxButton,
+                      featuredFull && styles.auxButtonFeatured,
+                      session.shuffle && { backgroundColor: subtlePill },
+                      !session.toggleShuffle && styles.disabledControl,
+                      pressed && { backgroundColor: subtlePill },
+                    ]}
+                  >
+                    <MusicIcon
+                      name="shuffle"
+                      size={featuredFull ? 20 : 17}
                       color={
-                        featured ? colors.accentContrast : colors.textPrimary
+                        session.shuffle ? colors.accent : mutedControlColor
                       }
-                      size={featuredFull ? 34 : compact ? 24 : 29}
+                    />
+                    <View
+                      style={[
+                        styles.shuffleDot,
+                        session.shuffle
+                          ? { backgroundColor: colors.accent }
+                          : styles.shuffleDotHidden,
+                      ]}
                     />
                   </Pressable>
                 )}
-                <TrackControl
-                  action={session.next}
-                  preview={session.preview}
-                  featured={featuredFull}
-                  icon="next"
-                  label="Next track"
-                />
+
+                {/* Previous */}
+                {session.previous ? (
+                  <Pressable
+                    testID="media-panel-previous"
+                    accessibilityRole="button"
+                    accessibilityLabel="Previous track"
+                    onPress={session.previous}
+                    hitSlop={4}
+                    style={({ pressed }) => [
+                      styles.skipButton,
+                      showExtendedControls && styles.skipButtonCompact,
+                      featuredFull && styles.skipButtonFeatured,
+                      pressed && { backgroundColor: subtlePill },
+                    ]}
+                  >
+                    <MusicIcon
+                      name="prev"
+                      size={featuredFull ? 24 : compact ? 18 : 20}
+                      color={colors.textPrimary}
+                    />
+                  </Pressable>
+                ) : (
+                  <View
+                    style={[
+                      styles.skipButton,
+                      showExtendedControls && styles.skipButtonCompact,
+                      featuredFull && styles.skipButtonFeatured,
+                      styles.disabledControl,
+                    ]}
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <MusicIcon
+                      name="prev"
+                      size={featuredFull ? 24 : compact ? 18 : 20}
+                      color={colors.textMuted}
+                    />
+                  </View>
+                )}
+
+                {/* Primary Play / Pause (hosts unobtrusive delayed buffering spinner) */}
+                {session.togglePlayback ? (
+                  <Animated.View style={{ transform: [{ scale: playScale }] }}>
+                    <Pressable
+                      testID="media-panel-toggle"
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        session.playing ? 'Pause playback' : 'Play'
+                      }
+                      onPress={session.togglePlayback}
+                      onPressIn={() => animatePlay(0.92)}
+                      onPressOut={() => animatePlay(1)}
+                      style={[
+                        styles.playButton,
+                        compact && styles.playButtonCompact,
+                        featuredFull && styles.playButtonFeatured,
+                        dark ? styles.playShadowDark : styles.playShadowLight,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    >
+                      {showBufferingIndicator ? (
+                        <ActivityIndicator
+                          testID="media-panel-buffering-indicator"
+                          size="small"
+                          color={colors.accentContrast}
+                        />
+                      ) : (
+                        <View
+                          style={
+                            !session.playing
+                              ? styles.playIconOpticalOffset
+                              : undefined
+                          }
+                        >
+                          <MusicIcon
+                            name={session.playing ? 'pause' : 'play'}
+                            size={featuredFull ? 26 : compact ? 19 : 21}
+                            color={colors.accentContrast}
+                          />
+                        </View>
+                      )}
+                    </Pressable>
+                  </Animated.View>
+                ) : (
+                  <View
+                    style={[
+                      styles.playButton,
+                      compact && styles.playButtonCompact,
+                      featuredFull && styles.playButtonFeatured,
+                      styles.disabledControl,
+                      { backgroundColor: subtlePill },
+                    ]}
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <MusicIcon
+                      name={session.playing ? 'pause' : 'play'}
+                      size={featuredFull ? 26 : compact ? 19 : 21}
+                      color={colors.textMuted}
+                    />
+                  </View>
+                )}
+
+                {/* Next */}
+                {session.next ? (
+                  <Pressable
+                    testID="media-panel-next"
+                    accessibilityRole="button"
+                    accessibilityLabel="Next track"
+                    onPress={session.next}
+                    hitSlop={4}
+                    style={({ pressed }) => [
+                      styles.skipButton,
+                      showExtendedControls && styles.skipButtonCompact,
+                      featuredFull && styles.skipButtonFeatured,
+                      pressed && { backgroundColor: subtlePill },
+                    ]}
+                  >
+                    <MusicIcon
+                      name="next"
+                      size={featuredFull ? 24 : compact ? 18 : 20}
+                      color={colors.textPrimary}
+                    />
+                  </Pressable>
+                ) : (
+                  <View
+                    style={[
+                      styles.skipButton,
+                      showExtendedControls && styles.skipButtonCompact,
+                      featuredFull && styles.skipButtonFeatured,
+                      styles.disabledControl,
+                    ]}
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <MusicIcon
+                      name="next"
+                      size={featuredFull ? 24 : compact ? 18 : 20}
+                      color={colors.textMuted}
+                    />
+                  </View>
+                )}
+
+                {/* Queue Popup Button (Internal Tonsu Music only) */}
+                {showExtendedControls && (
+                  <Pressable
+                    testID="media-panel-queue"
+                    accessibilityRole="button"
+                    accessibilityLabel="Open Up Next queue"
+                    accessibilityState={{ disabled: !session.openQueue }}
+                    disabled={!session.openQueue}
+                    onPress={session.openQueue}
+                    hitSlop={6}
+                    style={({ pressed }) => [
+                      styles.auxButton,
+                      featuredFull && styles.auxButtonFeatured,
+                      !session.openQueue && styles.disabledControl,
+                      pressed && { backgroundColor: subtlePill },
+                    ]}
+                  >
+                    <MusicIcon
+                      name="queue"
+                      size={featuredFull ? 20 : 18}
+                      color={mutedControlColor}
+                    />
+                  </Pressable>
+                )}
               </View>
             )}
           </View>
@@ -471,173 +878,312 @@ export function MediaPanel({
 }
 
 const styles = StyleSheet.create({
-  emptyState: {
+  panel: {
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  panelDark: {
+    backgroundColor: 'rgba(11, 18, 30, 0.80)',
+    experimental_backgroundImage: undefined,
+  },
+  panelLight: {
+    backgroundColor: 'rgba(246, 250, 254, 0.84)',
+    experimental_backgroundImage: undefined,
+  },
+  compact: {
+    borderRadius: 18,
+  },
+  backdrop: {
+    position: 'absolute',
+  },
+  tintDark: {
+    backgroundColor: 'rgba(9, 15, 26, 0.72)',
+  },
+  tintLight: {
+    backgroundColor: 'rgba(248, 252, 255, 0.72)',
+  },
+  // Idle state
+  idleContainer: {
     paddingHorizontal: 18,
     paddingTop: 18,
-    paddingBottom: 4,
+    paddingBottom: 6,
     gap: 14,
   },
-  emptyCompact: {
+  idleCompact: {
     paddingHorizontal: 12,
     paddingTop: 12,
-    paddingBottom: 2,
+    paddingBottom: 4,
     gap: 10,
   },
-  emptyHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  emptyIcon: {
-    width: 42,
-    height: 42,
-    flexShrink: 0,
-    borderRadius: 13,
+  idleFeatured: {
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 8,
+    gap: 18,
+  },
+  idleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+  },
+  idleEmblem: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  emptyCopy: { flex: 1, gap: 3 },
-  emptyTitle: { fontSize: 17, lineHeight: 22, letterSpacing: -0.3 },
-  emptyDescription: { fontSize: 12, lineHeight: 18 },
-  emptyAction: {
-    minHeight: 48,
-    paddingHorizontal: 2,
+  idleEmblemFeatured: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  idleCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  idleTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  featuredIdleTitle: {
+    fontSize: 20,
+    lineHeight: 25,
+  },
+  idleSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  idleFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  idleActionRow: {
+    minHeight: touchTarget.minimum,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  idleActionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  openLabel: {
+    fontSize: 13.5,
+  },
+  secondaryActionRow: {
+    minHeight: 38,
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  panel: { borderRadius: 23, overflow: 'hidden' },
-  panelDark: {
-    backgroundColor: 'rgba(11,19,32,0.78)',
-    experimental_backgroundImage: undefined,
+  secondaryActionLabel: {
+    fontSize: 11.5,
   },
-  panelLight: {
-    backgroundColor: 'rgba(245,249,253,0.81)',
-    experimental_backgroundImage: undefined,
-  },
-  compact: { borderRadius: 16 },
-  backdrop: { position: 'absolute' },
-  tintDark: { backgroundColor: 'rgba(10,18,32,0.72)' },
-  tintLight: { backgroundColor: 'rgba(249,252,255,0.71)' },
-  cover: {
+  // Active state
+  activeBody: {
     paddingHorizontal: 15,
-    paddingTop: 14,
-    paddingBottom: 8,
+    paddingTop: 13,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  activeBodyCompact: {
+    paddingHorizontal: 11,
+    paddingTop: 10,
+    paddingBottom: 9,
+    gap: 5,
+  },
+  activeBodyFeatured: {
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
     gap: 11,
+  },
+  headerPressable: {
+    gap: 6,
+  },
+  heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  compactCover: {
-    paddingHorizontal: 9,
-    paddingTop: 9,
-    paddingBottom: 6,
-    gap: 7,
+  heroRowCompact: {
+    gap: 8,
+  },
+  heroRowFeatured: {
+    gap: 16,
   },
   artworkFrame: {
-    width: 70,
-    height: 70,
-    borderWidth: 1,
-    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    boxShadow: '0 5px 12px rgba(2, 10, 28, 0.22)',
+    flexShrink: 0,
+    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.20)',
   },
-  artworkFrameCompact: { width: 49, height: 49, borderRadius: 7 },
-  artwork: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  kickerText: {
+  artworkImage: {
+    ...StyleSheet.absoluteFill,
+    width: '100%',
+    height: '100%',
+  },
+  fallbackGlyphRing: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaColumn: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  sourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sourceAppIcon: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+  },
+  sourceLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '500',
+    flexShrink: 1,
+  },
+  title: {
+    fontSize: 17,
+    lineHeight: 21,
+    fontWeight: '600',
+    letterSpacing: -0.35,
+  },
+  compactTitle: {
+    fontSize: 14.5,
+    lineHeight: 18,
+  },
+  featuredTitle: {
+    fontSize: 21,
+    lineHeight: 25,
+    letterSpacing: -0.45,
+  },
+  artist: {
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  statusLine: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  progressSection: {
+    gap: 1,
+    marginTop: 2,
+  },
+  timesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: -2,
+  },
+  timeText: {
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '600',
-    marginBottom: 3,
+    fontVariant: ['tabular-nums'],
   },
-  record: {
-    width: '90%',
-    height: '90%',
-    borderRadius: 50,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recordDark: {
-    experimental_backgroundImage:
-      'linear-gradient(132deg, #0D192E, #254561 48%, #11233A 66%, #081529)',
-  },
-  recordLight: {
-    experimental_backgroundImage:
-      'linear-gradient(132deg, #B9DAF0, #F8FCFF 48%, #BCD8ED 66%, #E4F4FB)',
-  },
-  groove: {
-    width: '81%',
-    height: '81%',
-    borderRadius: 50,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recordLabel: {
-    width: '68%',
-    height: '68%',
-    borderRadius: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deck: { gap: 4, paddingHorizontal: 15, paddingBottom: 8 },
-  compactDeck: {
-    paddingHorizontal: 8,
-    paddingBottom: 4,
-    gap: 4,
-  },
-  metadata: { flex: 1, minWidth: 0, gap: 2 },
-  title: { fontSize: 20, lineHeight: 23, letterSpacing: -0.4 },
-  compactTitle: { fontSize: 16, lineHeight: 19 },
-  progress: { gap: 4 },
-  waveLane: { height: 12, justifyContent: 'center' },
-  waveTrack: { width: '100%', height: 12, opacity: 0.47 },
-  waveClip: {
-    position: 'absolute',
-    height: 12,
-    left: 0,
-    top: 0,
-    overflow: 'hidden',
-  },
-  wave: { height: 12 },
-  waveTip: {
-    position: 'absolute',
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginLeft: -3,
-  },
-  times: { flexDirection: 'row', justifyContent: 'space-between' },
-  time: { fontSize: 11, lineHeight: 15, fontVariant: ['tabular-nums'] },
-  transport: {
+  transportRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    gap: 14,
+    justifyContent: 'space-evenly',
+    marginTop: 2,
   },
-  compactTransport: { gap: 0, marginHorizontal: -8 },
-  control: {
+  transportRowExtended: {
+    justifyContent: 'space-between',
+  },
+  transportRowCompact: {
+    justifyContent: 'space-between',
+    marginTop: 0,
+  },
+  transportRowFeatured: {
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginTop: 4,
+  },
+  auxButton: {
+    width: 40,
+    height: 44,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  auxButtonFeatured: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  shuffleDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  shuffleDotHidden: {
+    backgroundColor: 'transparent',
+  },
+  skipButton: {
     width: touchTarget.minimum,
     height: touchTarget.minimum,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  transportButton: {
-    minWidth: touchTarget.minimum,
-    minHeight: touchTarget.minimum,
+  skipButtonCompact: {
+    width: 42,
+    height: 44,
+    borderRadius: 21,
+  },
+  skipButtonFeatured: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+  },
+  playButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  featuredEmpty: { padding: 22, paddingBottom: 8, gap: 18 },
-  featuredCover: { padding: 18, gap: 16 },
-  featuredArtwork: { width: 126, height: 126, borderRadius: 15 },
-  featuredArtworkCompact: { width: 74, height: 74, borderRadius: 10 },
-  featuredTitle: { fontSize: 26, lineHeight: 30 },
-  featuredTitleCompact: { fontSize: 18, lineHeight: 21 },
-  featuredDeck: { paddingHorizontal: 18, paddingBottom: 14, gap: 10 },
-  featuredControl: { width: 56, height: 56 },
-  featuredPlay: { borderRadius: 30 },
-  featuredPlayFull: { minWidth: 66, minHeight: 60 },
-  openLabel: { fontSize: 13 },
-  pressed: { opacity: 0.72 },
+  playButtonCompact: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+  },
+  playButtonFeatured: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  playShadowDark: {
+    boxShadow: '0 6px 18px rgba(0, 0, 0, 0.36)',
+  },
+  playShadowLight: {
+    boxShadow: '0 6px 16px rgba(16, 30, 56, 0.16)',
+  },
+  playIconOpticalOffset: {
+    marginLeft: 2,
+  },
+  disabledControl: {
+    opacity: 0.28,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
 });

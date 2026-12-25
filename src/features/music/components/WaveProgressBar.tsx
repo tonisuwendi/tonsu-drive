@@ -346,14 +346,14 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   touchZoneCompact: {
-    height: 24,
+    height: 34,
   },
   nativeCanvas: {
     width: '100%',
     height: 36,
   },
   nativeCanvasCompact: {
-    height: 18,
+    height: 22,
   },
   fallbackTrackWrap: {
     height: 24,

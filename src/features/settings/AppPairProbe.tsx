@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AppText } from '../../components/ui/AppText';
 import { discoverApps, launcher } from '../dock/applications';
-import type { InstalledApp } from '../dock/model';
+import type { ExternalInstalledApp } from '../dock/model';
 import { Options, SettingsAction, SettingsRow } from './SettingsControls';
 
 const feedback = {
@@ -17,7 +17,7 @@ const feedback = {
 };
 
 export function AppPairProbe() {
-  const [apps, setApps] = useState<InstalledApp[]>();
+  const [apps, setApps] = useState<ExternalInstalledApp[]>();
   const [first, setFirst] = useState('');
   const [adjacent, setAdjacent] = useState('');
   const [message, setMessage] = useState('');
@@ -28,7 +28,8 @@ export function AppPairProbe() {
     setMessage('');
     try {
       const installed = (await discoverApps()).filter(
-        app => !app.videoRestricted,
+        (app): app is ExternalInstalledApp =>
+          app.kind === 'app' && !app.videoRestricted,
       );
       setApps(installed);
       setFirst(

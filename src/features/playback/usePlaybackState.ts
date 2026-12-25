@@ -43,7 +43,7 @@ export function usePlaybackState(enabled = true) {
     return () => {
       active = false;
       listener?.remove();
-      app.remove();
+      app?.remove();
     };
   }, [enabled]);
 

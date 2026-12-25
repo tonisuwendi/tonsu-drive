@@ -1,77 +1,158 @@
-export type AppIdentity = {
+export type BuiltInAppId = 'tonsu-music';
+
+export type ExternalAppIdentity = {
   kind: 'app';
   packageName: string;
   componentName: string;
 };
-export type InstalledApp = AppIdentity & {
+
+export type BuiltInAppIdentity = {
+  kind: 'builtin';
+  id: BuiltInAppId;
+};
+
+export type AppIdentity = ExternalAppIdentity | BuiltInAppIdentity;
+
+export type ExternalInstalledApp = ExternalAppIdentity & {
   label: string;
   iconUri?: string;
   oemVideo: boolean;
   oemMusic: boolean;
   videoRestricted: boolean;
 };
+
+export type BuiltInApp = BuiltInAppIdentity & {
+  label: string;
+  videoRestricted: false;
+};
+
+export type InstalledApp = ExternalInstalledApp | BuiltInApp;
+
 export type SystemShortcut = { kind: 'system'; id: 'apps' | 'settings' };
+
 export const systemShortcuts: readonly SystemShortcut[] = [
   { kind: 'system', id: 'apps' },
   { kind: 'system', id: 'settings' },
 ];
-export const identity = ({
-  packageName,
-  componentName,
-}: AppIdentity): AppIdentity => ({
-  kind: 'app',
-  packageName,
-  componentName,
-});
-export function addApp(pins: AppIdentity[], app: AppIdentity) {
-  return pins.some(pin => pin.componentName === app.componentName)
+
+/**
+ * First-class built-in Tonsu Drive applications.
+ * Future milestones (e.g. M6 Tonsu Video) register new BuiltInApp entries here.
+ */
+export const builtInApps: readonly BuiltInApp[] = [
+  {
+    kind: 'builtin',
+    id: 'tonsu-music',
+    label: 'Tonsu Music',
+    videoRestricted: false,
+  },
+];
+
+export function isBuiltInAppId(value: unknown): value is BuiltInAppId {
+  return builtInApps.some(app => app.id === value);
+}
+
+export function isBuiltInApp(app: AppIdentity): app is BuiltInAppIdentity {
+  return app.kind === 'builtin';
+}
+
+export function appKey(app: AppIdentity): string {
+  return app.kind === 'builtin' ? `builtin:${app.id}` : app.componentName;
+}
+
+export function identity(app: AppIdentity): AppIdentity {
+  return app.kind === 'builtin'
+    ? { kind: 'builtin', id: app.id }
+    : {
+        kind: 'app',
+        packageName: app.packageName,
+        componentName: app.componentName,
+      };
+}
+
+export function addApp(pins: AppIdentity[], app: AppIdentity): AppIdentity[] {
+  const key = appKey(app);
+  return pins.some(pin => appKey(pin) === key)
     ? pins
     : [...pins, identity(app)];
 }
-export function removeApp(pins: AppIdentity[], component: string) {
-  return pins.filter(pin => pin.componentName !== component);
+
+export function removeApp(pins: AppIdentity[], key: string): AppIdentity[] {
+  return pins.filter(pin => appKey(pin) !== key);
 }
+
 export function moveApp(
   pins: AppIdentity[],
-  component: string,
+  key: string,
   offset: number,
-) {
-  const from = pins.findIndex(pin => pin.componentName === component);
+): AppIdentity[] {
+  const from = pins.findIndex(pin => appKey(pin) === key);
   const to = from + offset;
   if (from < 0 || to < 0 || to >= pins.length) return pins;
   const next = [...pins];
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
+
 export function defaultDock(apps: InstalledApp[]): AppIdentity[] {
   const result: AppIdentity[] = [];
+  const external = apps.filter(
+    (app): app is ExternalInstalledApp => app.kind === 'app',
+  );
+  const tonsuMusic = apps.find(
+    (app): app is BuiltInApp =>
+      app.kind === 'builtin' && app.id === 'tonsu-music',
+  );
+
+  const maps = external.find(
+    candidate => candidate.packageName === 'com.google.android.apps.maps',
+  );
+  if (maps) result.push(identity(maps));
+
+  // Include Tonsu Music as a default dock app on fresh installations while
+  // keeping slot count compact and avoiding duplicate OEM music slots.
+  if (tonsuMusic) result.push(identity(tonsuMusic));
+
   for (const pkg of [
-    'com.google.android.apps.maps',
     'com.google.android.youtube',
     'com.google.android.apps.youtube.music',
   ]) {
-    const app = apps.find(candidate => candidate.packageName === pkg);
+    const app = external.find(candidate => candidate.packageName === pkg);
     if (app) result.push(identity(app));
   }
-  for (const role of ['oemVideo', 'oemMusic'] as const) {
-    const candidates = apps.filter(
+
+  const roles: readonly ('oemVideo' | 'oemMusic')[] = tonsuMusic
+    ? ['oemVideo']
+    : ['oemVideo', 'oemMusic'];
+  for (const role of roles) {
+    const candidates = external.filter(
       app => app[role] && app.packageName !== 'org.videolan.vlc',
     );
     // Multiple launcher activities or multiple OEM candidates are ambiguous.
     if (
       candidates.length === 1 &&
-      !result.some(pin => pin.componentName === candidates[0].componentName)
-    )
+      !result.some(pin => appKey(pin) === appKey(candidates[0]))
+    ) {
       result.push(identity(candidates[0]));
+    }
   }
   return result;
 }
-export function availablePins(pins: AppIdentity[], apps: InstalledApp[]) {
+
+export function availablePins(
+  pins: AppIdentity[],
+  apps: InstalledApp[],
+): InstalledApp[] {
   return pins.flatMap(pin =>
-    apps.filter(
-      app =>
+    apps.filter(app => {
+      if (pin.kind === 'builtin') {
+        return app.kind === 'builtin' && app.id === pin.id;
+      }
+      return (
+        app.kind === 'app' &&
         app.componentName === pin.componentName &&
-        app.packageName === pin.packageName,
-    ),
+        app.packageName === pin.packageName
+      );
+    }),
   );
 }

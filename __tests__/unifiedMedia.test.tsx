@@ -1,0 +1,878 @@
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { ConnectedMediaPanel } from '../src/features/media/ConnectedMediaPanel';
+import { MediaPanel } from '../src/features/dashboard/components/MediaPanel';
+import {
+  activeMedia,
+  type NativeMediaSession,
+} from '../src/features/media/activeMedia';
+import * as externalHook from '../src/features/media/useActiveMediaSession';
+import {
+  arbitrateActiveMedia,
+  buildExternalUnifiedSession,
+  buildInternalUnifiedSession,
+  type ArbitrationCandidate,
+} from '../src/features/media/unifiedMedia';
+import {
+  playback,
+  type PlaybackState,
+} from '../src/features/playback/playback';
+import * as playbackHook from '../src/features/playback/usePlaybackState';
+import * as artworkHook from '../src/features/music/useTrackArtwork';
+
+jest.mock('../src/features/media/activeMedia', () => ({
+  ...jest.requireActual('../src/features/media/activeMedia'),
+  activeMedia: {
+    transport: jest.fn().mockResolvedValue(true),
+    seekTo: jest.fn().mockResolvedValue(true),
+    openSession: jest.fn().mockResolvedValue(true),
+    openAccessSettings: jest.fn().mockResolvedValue(true),
+    refreshSessions: jest.fn(),
+    start: jest.fn(),
+    stop: jest.fn(),
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
+  },
+}));
+
+jest.mock('../src/features/playback/playback', () => ({
+  ...jest.requireActual('../src/features/playback/playback'),
+  playback: {
+    getState: jest.fn(),
+    getQueue: jest.fn().mockResolvedValue({
+      revision: 1,
+      total: 2,
+      entries: [
+        {
+          entryId: 'e-1',
+          mediaId: 'm-1',
+          sourceId: 'usb-1',
+          title: 'SANES (Live)',
+          artist: 'DENNY CAKNAN',
+          album: null,
+          kind: 'audio',
+        },
+        {
+          entryId: 'e-2',
+          mediaId: 'm-2',
+          sourceId: 'usb-1',
+          title: 'WAHDANA (Cover)',
+          artist: 'ALFINA NINDIYYANI',
+          album: null,
+          kind: 'audio',
+        },
+      ],
+    }),
+    play: jest.fn().mockResolvedValue(true),
+    toggle: jest.fn().mockResolvedValue(true),
+    previous: jest.fn().mockResolvedValue(true),
+    next: jest.fn().mockResolvedValue(true),
+    seek: jest.fn().mockResolvedValue(true),
+    setShuffle: jest.fn().mockResolvedValue(true),
+    select: jest.fn().mockResolvedValue(true),
+    subscribe: jest.fn(() => ({ remove: jest.fn() })),
+  },
+}));
+
+const internalPlayingState: PlaybackState = {
+  status: 'playing',
+  mode: 'audioOnly',
+  current: {
+    entryId: 'e-1',
+    mediaId: 'm-1',
+    sourceId: 'usb-1',
+    title: 'DENNY CAKNAN - SANES (OFFICIAL LIVE MUSIC).mp3',
+    artist: null,
+    album: null,
+    kind: 'audio',
+  },
+  playing: true,
+  playIntent: true,
+  togglePauses: true,
+  buffering: false,
+  position: 45000,
+  duration: 240000,
+  index: 0,
+  effectiveIndex: 0,
+  queueSize: 3,
+  queueRevision: 1,
+  shuffle: false,
+  repeat: 0,
+  canSeek: true,
+  hasNext: true,
+  hasPrevious: true,
+  audioSelected: true,
+  videoDisabled: true,
+  videoSelected: false,
+  restoredPlayIntent: false,
+  lastActivityElapsedMs: 24_376_458,
+};
+
+const externalPlayingSession: NativeMediaSession = {
+  id: 'ext-1',
+  packageName: 'com.google.android.apps.youtube.music',
+  sourceLabel: 'YouTube Music',
+  title: 'Night Drive - Live Session',
+  artist: 'Synthwave Collective',
+  playback: 'playing',
+  position: 30000,
+  duration: 200000,
+  speed: 1,
+  updatedAt: 1000,
+  lastActivityElapsedMs: 25_308_217,
+  hasObservedPlayback: true,
+  actions: ['pause', 'next', 'seek'],
+};
+
+const youtubeStoppedSession: NativeMediaSession = {
+  id: 'yt-1',
+  packageName: 'com.google.android.youtube',
+  sourceLabel: 'YouTube',
+  title: 'Indonesia Road Trip 4K',
+  artist: 'Drive Channel',
+  playback: 'stopped',
+  position: 55_759,
+  duration: 600_000,
+  speed: 1,
+  updatedAt: 2000,
+  lastActivityElapsedMs: 25_355_604,
+  hasObservedPlayback: true,
+  actions: ['play', 'next', 'previous'],
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(artworkHook, 'useTrackArtwork').mockReturnValue({
+    artwork: { uri: null, palette: null },
+    loading: false,
+  });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe('arbitrateActiveMedia deterministic policy', () => {
+  const empty: ArbitrationCandidate = {
+    valid: false,
+    phase: 'stopped',
+    lastActivityElapsedMs: 0,
+  };
+
+  test('1 & 2: selects PLAYING source over PAUSED source regardless of origin', () => {
+    // 1. Internal PLAYING vs external PAUSED -> internal
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 100,
+        },
+        external: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 500,
+        },
+        currentOrigin: 'external',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+
+    // 2. Internal PAUSED vs external PLAYING -> external
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 500,
+        },
+        external: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 100,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('external');
+  });
+
+  test('3: older internal PAUSED vs newer external STOPPED selects external', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 24_376_458,
+        },
+        external: {
+          valid: true,
+          phase: 'stopped',
+          lastActivityElapsedMs: 25_355_604,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('external');
+  });
+
+  test('4: older external STOPPED vs explicitly started internal PLAYING selects internal', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 26_000_000,
+          playIntent: true,
+        },
+        external: {
+          valid: true,
+          phase: 'stopped',
+          lastActivityElapsedMs: 25_355_604,
+        },
+        currentOrigin: 'external',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+  });
+
+  test('7: selected session stays stable through PLAYING -> BUFFERING -> PLAYING', () => {
+    // Selected external transitions to buffering while older internal is paused
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 24_376_458,
+        },
+        external: {
+          valid: true,
+          phase: 'buffering',
+          lastActivityElapsedMs: 25_308_217,
+          playIntent: true,
+        },
+        currentOrigin: 'external',
+        explicitAction: null,
+      }),
+    ).toBe('external');
+
+    // Unrelated background buffering does NOT override genuinely PLAYING session
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 24_376_458,
+        },
+        external: {
+          valid: true,
+          phase: 'buffering',
+          lastActivityElapsedMs: 25_500_000,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+
+    // Unrelated background buffering without newer activity does NOT override paused current session
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 24_376_458,
+        },
+        external: {
+          valid: true,
+          phase: 'buffering',
+          lastActivityElapsedMs: 0,
+          playIntent: false,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+  });
+
+  test('8: destroyed external session falls back to remaining valid internal session', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 100,
+        },
+        external: empty,
+        currentOrigin: 'external',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+  });
+
+  test('11: opening an idle external app without playing does not steal focus', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 200,
+        },
+        external: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 0,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('internal');
+  });
+
+  test('10: stale paused callback with older timestamp does not override newer session', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'paused',
+          lastActivityElapsedMs: 24_376_458,
+        },
+        external: {
+          valid: true,
+          phase: 'stopped',
+          lastActivityElapsedMs: 25_355_604,
+        },
+        currentOrigin: 'external',
+        explicitAction: null,
+      }),
+    ).toBe('external');
+  });
+
+  test('breaks simultaneous active playback ties by most recent monotonic activity then explicit action', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 100,
+        },
+        external: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 250,
+        },
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBe('external');
+
+    expect(
+      arbitrateActiveMedia({
+        internal: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 250,
+        },
+        external: {
+          valid: true,
+          phase: 'playing',
+          lastActivityElapsedMs: 250,
+        },
+        currentOrigin: 'external',
+        explicitAction: { origin: 'internal', seq: 1 },
+      }),
+    ).toBe('internal');
+  });
+
+  test('15: returns null when neither source has an eligible session', () => {
+    expect(
+      arbitrateActiveMedia({
+        internal: empty,
+        external: empty,
+        currentOrigin: 'internal',
+        explicitAction: null,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('unified presentation builders', () => {
+  test('formats internal metadata cleanly and marks unavailable storage without faking playback', () => {
+    const playing = buildInternalUnifiedSession(internalPlayingState);
+    expect(playing?.sourceName).toBe('Tonsu Music');
+    expect(playing?.title).toBe('SANES (Live)');
+    expect(playing?.artist).toBe('DENNY CAKNAN');
+    expect(playing?.canSeek).toBe(true);
+
+    const offline = buildInternalUnifiedSession({
+      ...internalPlayingState,
+      status: 'sourceUnavailable',
+      playing: false,
+      error: { code: 'sourceUnavailable', message: 'unmounted' },
+    });
+    expect(offline?.status).toBe('unavailable');
+    expect(offline?.playing).toBe(false);
+    expect(offline?.canSeek).toBe(false);
+    expect(offline?.canPlayPause).toBe(false);
+    expect(offline?.statusMessage).toContain('Storage disconnected');
+  });
+
+  test('preserves external metadata verbatim and represents STOPPED YouTube accurately without fake progress', () => {
+    const stoppedYt = buildExternalUnifiedSession(youtubeStoppedSession, 5000);
+    expect(stoppedYt.status).toBe('stopped');
+    expect(stoppedYt.playing).toBe(false);
+    expect(stoppedYt.buffering).toBe(false);
+    // Position remains frozen when stopped (does not add elapsedMs)
+    expect(stoppedYt.positionMs).toBe(55_759);
+    expect(stoppedYt.canShuffle).toBe(false);
+    expect(stoppedYt.canViewQueue).toBe(false);
+    expect(stoppedYt.canOpenApp).toBe(true);
+    expect(stoppedYt.canPlayPause).toBe(true);
+
+    const limitedExt = buildExternalUnifiedSession(
+      {
+        ...externalPlayingSession,
+        title: 'Band - Song Name (Official Video)',
+        artist: undefined,
+        duration: 0,
+        position: undefined,
+        actions: ['pause'],
+      },
+      2000,
+    );
+    expect(limitedExt.title).toBe('Band - Song Name (Official Video)');
+    expect(limitedExt.artist).toBeUndefined();
+    expect(limitedExt.sourceName).toBe('YouTube Music');
+    expect(limitedExt.durationMs).toBeUndefined();
+    expect(limitedExt.positionMs).toBeUndefined();
+    expect(limitedExt.canSeek).toBe(false);
+    expect(limitedExt.canPrevious).toBe(false);
+    expect(limitedExt.canNext).toBe(false);
+    expect(limitedExt.canPlayPause).toBe(true);
+  });
+});
+
+describe('ConnectedMediaPanel unified routing and lifecycle', () => {
+  test('9: returning to foreground with older PAUSED Tonsu Music and newer STOPPED YouTube displays YouTube without autoplaying internal', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: {
+        ...internalPlayingState,
+        status: 'paused',
+        playing: false,
+        playIntent: false,
+        position: 2106,
+        lastActivityElapsedMs: 24_376_458,
+      },
+      error: undefined,
+    });
+    jest.spyOn(externalHook, 'useActiveMediaSession').mockReturnValue({
+      snapshot: { status: 'ready', session: youtubeStoppedSession },
+      elapsedMs: 3000,
+    });
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const panelProps = tree.root.findByType(MediaPanel).props;
+      expect(panelProps.session?.origin).toBe('external');
+      expect(panelProps.session?.sourceName).toBe('YouTube');
+      expect(panelProps.session?.title).toBe('Indonesia Road Trip 4K');
+      expect(panelProps.session?.playing).toBe(false);
+      expect(panelProps.session?.positionMs).toBe(55_759);
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-shuffle' }),
+      ).toHaveLength(0);
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-queue' }),
+      ).toHaveLength(0);
+
+      // Tapping header opens YouTube; tapping play targets YouTube, NEVER resumes Tonsu Music
+      await act(async () => {
+        panelProps.session.openApp();
+        await panelProps.session.togglePlayback();
+      });
+      expect(activeMedia!.openSession).toHaveBeenCalledWith('yt-1');
+      expect(activeMedia!.transport).toHaveBeenCalledWith('yt-1', 'play');
+      expect(playback.toggle).not.toHaveBeenCalled();
+      expect(playback.play).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('8 & 12: destroyed external session falls back without autoplay; session switch guards stale closures and closes Queue popup', async () => {
+    const internalSpy = jest.spyOn(playbackHook, 'usePlaybackState');
+    const externalSpy = jest.spyOn(externalHook, 'useActiveMediaSession');
+
+    // Start on internal Tonsu Music playing with Queue popup open
+    internalSpy.mockReturnValue({
+      state: internalPlayingState,
+      error: undefined,
+    });
+    externalSpy.mockReturnValue({
+      snapshot: { status: 'empty' },
+      elapsedMs: 0,
+    });
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      // Open Queue popup and capture stale internal toggle closure
+      const staleInternalToggle =
+        tree.root.findByType(MediaPanel).props.session.togglePlayback;
+      await act(async () => {
+        tree.root.findByProps({ testID: 'media-panel-queue' }).props.onPress();
+      });
+      expect(
+        tree.root.findAllByProps({ testID: 'dashboard-queue-popup' }).length,
+      ).toBeGreaterThan(0);
+
+      // Switch to external YouTube (Tonsu Music pauses, YouTube becomes active/stopped newer)
+      internalSpy.mockReturnValue({
+        state: {
+          ...internalPlayingState,
+          status: 'paused',
+          playing: false,
+          playIntent: false,
+          lastActivityElapsedMs: 24_376_458,
+        },
+        error: undefined,
+      });
+      externalSpy.mockReturnValue({
+        snapshot: { status: 'ready', session: youtubeStoppedSession },
+        elapsedMs: 0,
+      });
+
+      await act(async () => {
+        tree.update(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      // Queue popup closed automatically when switching to external
+      expect(
+        tree.root.findAllByProps({ testID: 'dashboard-queue-popup' }),
+      ).toHaveLength(0);
+      expect(tree.root.findByType(MediaPanel).props.session.origin).toBe(
+        'external',
+      );
+
+      // Invoking stale internal closure after switch must NOT touch Tonsu Music
+      await act(async () => {
+        await staleInternalToggle();
+      });
+      expect(playback.toggle).not.toHaveBeenCalled();
+
+      // Current dashboard command targets YouTube
+      await act(async () => {
+        await tree.root.findByType(MediaPanel).props.session.togglePlayback();
+      });
+      expect(activeMedia!.transport).toHaveBeenCalledWith('yt-1', 'play');
+
+      // External YouTube session is destroyed -> falls back to paused Tonsu Music WITHOUT autoplaying
+      externalSpy.mockReturnValue({
+        snapshot: { status: 'empty' },
+        elapsedMs: 0,
+      });
+      await act(async () => {
+        tree.update(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const fallbackSession = tree.root.findByType(MediaPanel).props.session;
+      expect(fallbackSession.origin).toBe('internal');
+      expect(fallbackSession.playing).toBe(false);
+      expect(playback.play).not.toHaveBeenCalled();
+      expect(playback.toggle).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('13: controls internal Tonsu Music even when external notification permission is revoked', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: internalPlayingState,
+      error: undefined,
+    });
+    jest.spyOn(externalHook, 'useActiveMediaSession').mockReturnValue({
+      snapshot: { status: 'permission-required' },
+      elapsedMs: 0,
+    });
+    const onOpenMusic = jest.fn();
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={onOpenMusic}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const panelProps = tree.root.findByType(MediaPanel).props;
+      expect(panelProps.session?.origin).toBe('internal');
+      expect(panelProps.session?.sourceName).toBe('Tonsu Music');
+
+      await act(async () => {
+        await panelProps.session.togglePlayback();
+        await panelProps.session.previous();
+        await panelProps.session.next();
+        panelProps.session.seek(60000);
+        panelProps.session.openApp();
+      });
+
+      expect(playback.toggle).toHaveBeenCalledTimes(1);
+      expect(playback.previous).toHaveBeenCalledTimes(1);
+      expect(playback.next).toHaveBeenCalledTimes(1);
+      expect(playback.seek).toHaveBeenCalledWith(60000);
+      expect(onOpenMusic).toHaveBeenCalledTimes(1);
+      expect(activeMedia!.transport).not.toHaveBeenCalled();
+
+      // Internal session exposes Shuffle and Queue controls
+      await act(async () => {
+        await tree.root
+          .findByProps({ testID: 'media-panel-shuffle' })
+          .props.onPress();
+      });
+      expect(playback.setShuffle).toHaveBeenCalledWith(true);
+
+      // Queue is not queried while popup is closed
+      expect(playback.getQueue).not.toHaveBeenCalled();
+
+      // Open Dashboard Queue Popup -> loads effective queue & selects upcoming track by entryId
+      await act(async () => {
+        tree.root.findByProps({ testID: 'media-panel-queue' }).props.onPress();
+      });
+      expect(playback.getQueue).toHaveBeenCalledWith(0, true);
+      expect(
+        tree.root.findByProps({ testID: 'dashboard-queue-popup' }),
+      ).toBeDefined();
+
+      await act(async () => {
+        tree.root
+          .findByProps({ testID: 'dashboard-queue-item-e-2' })
+          .props.onPress();
+      });
+      expect(playback.select).toHaveBeenCalledWith('e-2');
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('routes transport, seek, and openSession to external MediaSession when external is playing', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: { ...internalPlayingState, status: 'paused', playing: false },
+      error: undefined,
+    });
+    jest.spyOn(externalHook, 'useActiveMediaSession').mockReturnValue({
+      snapshot: { status: 'ready', session: externalPlayingSession },
+      elapsedMs: 1000,
+    });
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const panelProps = tree.root.findByType(MediaPanel).props;
+      expect(panelProps.session?.origin).toBe('external');
+      expect(panelProps.session?.sourceName).toBe('YouTube Music');
+      expect(panelProps.session?.previous).toBeUndefined();
+      // External sessions must not expose unsupported Shuffle or Queue controls
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-shuffle' }),
+      ).toHaveLength(0);
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-queue' }),
+      ).toHaveLength(0);
+
+      await act(async () => {
+        await panelProps.session.togglePlayback();
+        await panelProps.session.next();
+        panelProps.session.seek(90000);
+        panelProps.session.openApp();
+      });
+
+      expect(activeMedia!.transport).toHaveBeenCalledWith('ext-1', 'pause');
+      expect(activeMedia!.transport).toHaveBeenCalledWith('ext-1', 'next');
+      expect(activeMedia!.seekTo).toHaveBeenCalledWith('ext-1', 90000);
+      expect(activeMedia!.openSession).toHaveBeenCalledWith('ext-1');
+      expect(playback.toggle).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('15: idle state offers Open Music directly even when external notification access is required', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: undefined,
+      error: undefined,
+    });
+    jest.spyOn(externalHook, 'useActiveMediaSession').mockReturnValue({
+      snapshot: { status: 'permission-required' },
+      elapsedMs: 0,
+    });
+    const onOpenMusic = jest.fn();
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <ThemeProvider>
+            <ConnectedMediaPanel
+              enabled
+              compact={false}
+              onOpenMusic={onOpenMusic}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      expect(
+        tree.root.findByProps({ testID: 'media-panel-idle' }),
+      ).toBeDefined();
+      await act(async () => {
+        tree.root
+          .findByProps({ testID: 'media-panel-open-music' })
+          .props.onPress();
+      });
+      expect(onOpenMusic).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        tree.root
+          .findByProps({ testID: 'media-panel-enable-external' })
+          .props.onPress();
+      });
+      expect(activeMedia!.openAccessSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('delays buffering indicator by 500ms, preserves artist metadata, and cancels on rapid track changes', async () => {
+    jest.useFakeTimers();
+    const renderPanel = (
+      overrides: Partial<React.ComponentProps<typeof MediaPanel>['session']>,
+    ) => (
+      <ThemeProvider>
+        <MediaPanel
+          compact={false}
+          session={{
+            id: 'internal:e-1',
+            origin: 'internal',
+            sourceName: 'Tonsu Music',
+            title: 'SANES (Live)',
+            artist: 'DENNY CAKNAN',
+            playing: false,
+            buffering: true,
+            positionMs: 10000,
+            durationMs: 180000,
+            togglePlayback: jest.fn(),
+            ...overrides,
+          }}
+        />
+      </ThemeProvider>
+    );
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(renderPanel({ buffering: true }));
+      });
+
+      // Immediately after buffering begins (<500ms): no spinner, no "Buffering" text, artist intact
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-buffering-indicator' }),
+      ).toHaveLength(0);
+      const initialJson = JSON.stringify(tree.toJSON());
+      expect(initialJson).toContain('DENNY CAKNAN');
+      expect(initialJson).not.toContain('Buffering');
+
+      // Transient buffering resolves at 200ms -> timer cancelled, never flashes
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+      });
+      await act(async () => {
+        tree.update(renderPanel({ buffering: false, playing: true }));
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-buffering-indicator' }),
+      ).toHaveLength(0);
+
+      // Sustained buffering >= 500ms -> shows unobtrusive spinner inside Play button while keeping artist
+      await act(async () => {
+        tree.update(renderPanel({ id: 'internal:e-2', buffering: true }));
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(520);
+      });
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-buffering-indicator' })
+          .length,
+      ).toBeGreaterThan(0);
+      expect(JSON.stringify(tree.toJSON())).toContain('DENNY CAKNAN');
+
+      // Rapid track skip resets timer immediately
+      await act(async () => {
+        tree.update(renderPanel({ id: 'internal:e-3', buffering: true }));
+      });
+      expect(
+        tree.root.findAllByProps({ testID: 'media-panel-buffering-indicator' }),
+      ).toHaveLength(0);
+    } finally {
+      await act(async () => tree.unmount());
+      jest.useRealTimers();
+    }
+  });
+});

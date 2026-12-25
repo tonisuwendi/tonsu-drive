@@ -11,8 +11,8 @@ import {
   DockScreens,
   type DockController,
 } from '../src/features/dock/DockScreens';
-import type { InstalledApp } from '../src/features/dock/model';
-const apps: InstalledApp[] = ['Maps', 'Music', 'Clock'].map(label => ({
+import { appKey, type ExternalInstalledApp } from '../src/features/dock/model';
+const apps: ExternalInstalledApp[] = ['Maps', 'Music', 'Clock'].map(label => ({
   kind: 'app',
   packageName: label,
   componentName: `${label}/.Main`,
@@ -64,16 +64,9 @@ test('dock distinguishes tap, hold/drag/drop and cancellation without launching 
     });
     expect(launch).not.toHaveBeenCalled();
     expect(dock.update).toHaveBeenCalledTimes(1);
-    expect(
-      jest
-        .mocked(dock.update)
-        .mock.calls[0][0](apps)
-        .map(pin => pin.componentName),
-    ).toEqual([
-      apps[1].componentName,
-      apps[0].componentName,
-      apps[2].componentName,
-    ]);
+    expect(jest.mocked(dock.update).mock.calls[0][0](apps).map(appKey)).toEqual(
+      [apps[1].componentName, apps[0].componentName, apps[2].componentName],
+    );
     await act(async () => {
       config.onPanResponderGrant!(event, state);
       jest.advanceTimersByTime(450);
@@ -167,16 +160,9 @@ test('upward drag shows Remove, removes only on release, and restores when pulle
       config.onPanResponderMove!(event, across);
       config.onPanResponderRelease!(event, across);
     });
-    expect(
-      jest
-        .mocked(dock.update)
-        .mock.calls[0][0](apps)
-        .map(pin => pin.componentName),
-    ).toEqual([
-      apps[1].componentName,
-      apps[0].componentName,
-      apps[2].componentName,
-    ]);
+    expect(jest.mocked(dock.update).mock.calls[0][0](apps).map(appKey)).toEqual(
+      [apps[1].componentName, apps[0].componentName, apps[2].componentName],
+    );
     jest.mocked(dock.update).mockClear();
     await act(async () => {
       config.onPanResponderGrant!(event, up);
@@ -192,16 +178,9 @@ test('upward drag shows Remove, removes only on release, and restores when pulle
       config.onPanResponderMove!(event, across);
       config.onPanResponderRelease!(event, across);
     });
-    expect(
-      jest
-        .mocked(dock.update)
-        .mock.calls[0][0](apps)
-        .map(pin => pin.componentName),
-    ).toEqual([
-      apps[1].componentName,
-      apps[0].componentName,
-      apps[2].componentName,
-    ]);
+    expect(jest.mocked(dock.update).mock.calls[0][0](apps).map(appKey)).toEqual(
+      [apps[1].componentName, apps[0].componentName, apps[2].componentName],
+    );
     jest.mocked(dock.update).mockClear();
     await act(async () => {
       config.onPanResponderGrant!(event, up);

@@ -13,7 +13,7 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { AppText } from '../../components/ui/AppText';
 import { dockAppearance } from './appearance';
 import { AppIcon } from './AppIcon';
-import { moveApp, removeApp, type InstalledApp } from './model';
+import { appKey, moveApp, removeApp, type InstalledApp } from './model';
 import type { DockController } from './DockScreens';
 
 type Props = {
@@ -73,8 +73,9 @@ export function DockStrip(props: Props) {
     if (!selected) return;
     list.splice(g.target, 0, selected);
     list.forEach((app, index) => {
-      if (app.componentName !== g.key)
-        Animated.spring(value(app.componentName), {
+      const key = appKey(app);
+      if (key !== g.key)
+        Animated.spring(value(key), {
           toValue: index * size,
           useNativeDriver: true,
           friction: 9,
@@ -102,10 +103,11 @@ export function DockStrip(props: Props) {
       latest.current.dock.update(pins => removeApp(pins, g.key));
     } else if (g.dragging && !cancel && g.start !== g.target) {
       const key = g.key;
-      const destination = latest.current.apps[g.target]?.componentName;
+      const destApp = latest.current.apps[g.target];
+      const destination = destApp ? appKey(destApp) : undefined;
       latest.current.dock.update(pins => {
-        const from = pins.findIndex(pin => pin.componentName === key);
-        const to = pins.findIndex(pin => pin.componentName === destination);
+        const from = pins.findIndex(pin => appKey(pin) === key);
+        const to = pins.findIndex(pin => appKey(pin) === destination);
         return moveApp(pins, key, to - from);
       });
     }
@@ -119,7 +121,7 @@ export function DockStrip(props: Props) {
     setRemoveTarget(false);
     if (!cancel && g.moved) setEditing(undefined);
     settled.forEach((app, index) =>
-      Animated.spring(value(app.componentName), {
+      Animated.spring(value(appKey(app)), {
         toValue: index * metrics.current.size,
         useNativeDriver: true,
         friction: 9,
@@ -127,9 +129,7 @@ export function DockStrip(props: Props) {
     );
   }
   useEffect(() => {
-    apps.forEach((app, index) =>
-      value(app.componentName).setValue(index * size),
-    );
+    apps.forEach((app, index) => value(appKey(app)).setValue(index * size));
     setEditing(undefined);
     // Stop an interrupted drag when discovery or saved order changes.
     gesture.current.dragging = false;
@@ -138,7 +138,7 @@ export function DockStrip(props: Props) {
     clearTimeout(timer.current);
     clearInterval(auto.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apps.map(app => app.componentName).join('|'), size, dock.error]);
+  }, [apps.map(appKey).join('|'), size, dock.error]);
   useEffect(() => {
     const animationValues = positions.current;
     const sub = AppState.addEventListener('change', state => {
@@ -162,8 +162,9 @@ export function DockStrip(props: Props) {
     g.dragging = true;
     ghostX.setValue(index * size + g.dx - g.base);
     ghostY.setValue(g.dy);
-    setActive(app.componentName);
-    setEditing(app.componentName);
+    const key = appKey(app);
+    setActive(key);
+    setEditing(key);
     auto.current = setInterval(() => {
       const current = gesture.current;
       if (!current.dragging || current.remove) return;
@@ -190,7 +191,7 @@ export function DockStrip(props: Props) {
       onStartShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         gesture.current = {
-          key: app.componentName,
+          key: appKey(app),
           start: index,
           target: index,
           dx: 0,
@@ -296,7 +297,7 @@ export function DockStrip(props: Props) {
       )}
       {active &&
         (() => {
-          const dragged = apps.find(app => app.componentName === active);
+          const dragged = apps.find(app => appKey(app) === active);
           return dragged ? (
             <Animated.View
               pointerEvents="none"
@@ -350,63 +351,66 @@ export function DockStrip(props: Props) {
         style={[styles.strip, { width }]}
       >
         <View style={[{ height }, { width: apps.length * size }]}>
-          {apps.map((app, index) => (
-            <Animated.View
-              key={app.componentName}
-              {...responder(app, index)}
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={app.label}
-              accessibilityHint="Hold to drag. Swipe to scroll."
-              accessibilityActions={[
-                { name: 'increment', label: 'Move later' },
-                { name: 'decrement', label: 'Move earlier' },
-                { name: 'activate' },
-                { name: 'longpress', label: 'Edit dock' },
-              ]}
-              onAccessibilityAction={event => {
-                if (event.nativeEvent.actionName === 'activate')
-                  latest.current.launch(app);
-                else if (
-                  event.nativeEvent.actionName === 'increment' ||
-                  event.nativeEvent.actionName === 'decrement'
-                )
-                  dock.update(pins =>
-                    moveApp(
-                      pins,
-                      app.componentName,
-                      event.nativeEvent.actionName === 'increment' ? 1 : -1,
-                    ),
-                  );
-                else setEditing(app.componentName);
-              }}
-              style={[
-                styles.icon,
-                { height, rowGap: labelGap },
-                active === app.componentName && styles.lifted,
-                active === app.componentName && styles.hidden,
-                {
-                  width: size,
-                  transform: [
-                    { translateX: value(app.componentName) },
-                    { scale: active === app.componentName ? 1.1 : 1 },
-                    { translateY: active === app.componentName ? -3 : 0 },
-                  ],
-                },
-              ]}
-            >
-              <AppIcon app={app} size={icon} />
-              {showLabels && (
-                <AppText
-                  variant="caption"
-                  style={styles.label}
-                  numberOfLines={1}
-                >
-                  {app.label}
-                </AppText>
-              )}
-            </Animated.View>
-          ))}
+          {apps.map((app, index) => {
+            const key = appKey(app);
+            return (
+              <Animated.View
+                key={key}
+                {...responder(app, index)}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={app.label}
+                accessibilityHint="Hold to drag. Swipe to scroll."
+                accessibilityActions={[
+                  { name: 'increment', label: 'Move later' },
+                  { name: 'decrement', label: 'Move earlier' },
+                  { name: 'activate' },
+                  { name: 'longpress', label: 'Edit dock' },
+                ]}
+                onAccessibilityAction={event => {
+                  if (event.nativeEvent.actionName === 'activate')
+                    latest.current.launch(app);
+                  else if (
+                    event.nativeEvent.actionName === 'increment' ||
+                    event.nativeEvent.actionName === 'decrement'
+                  )
+                    dock.update(pins =>
+                      moveApp(
+                        pins,
+                        key,
+                        event.nativeEvent.actionName === 'increment' ? 1 : -1,
+                      ),
+                    );
+                  else setEditing(key);
+                }}
+                style={[
+                  styles.icon,
+                  { height, rowGap: labelGap },
+                  active === key && styles.lifted,
+                  active === key && styles.hidden,
+                  {
+                    width: size,
+                    transform: [
+                      { translateX: value(key) },
+                      { scale: active === key ? 1.1 : 1 },
+                      { translateY: active === key ? -3 : 0 },
+                    ],
+                  },
+                ]}
+              >
+                <AppIcon app={app} size={icon} />
+                {showLabels && (
+                  <AppText
+                    variant="caption"
+                    style={styles.label}
+                    numberOfLines={1}
+                  >
+                    {app.label}
+                  </AppText>
+                )}
+              </Animated.View>
+            );
+          })}
         </View>
       </ScrollView>
     </View>

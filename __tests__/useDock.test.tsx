@@ -3,15 +3,16 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { launcher, discoverApps } from '../src/features/dock/applications';
 import {
   addApp,
+  appKey,
   removeApp,
-  type InstalledApp,
+  type ExternalInstalledApp,
 } from '../src/features/dock/model';
 import { useDock } from '../src/features/dock/useDock';
 jest.mock('../src/features/dock/applications', () => ({
   discoverApps: jest.fn(),
   launcher: { readPreferences: jest.fn(), writePreferences: jest.fn() },
 }));
-const maps: InstalledApp = {
+const maps: ExternalInstalledApp = {
   kind: 'app',
   packageName: 'com.google.android.apps.maps',
   componentName: 'com.google.android.apps.maps/.Main',
@@ -50,39 +51,29 @@ test('initializes once, serializes rapid edits, restores customization on restar
     await act(async () => {
       tree = create(<Harness />);
     });
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      maps.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([maps.componentName]);
     await act(async () => {
       current.update(pins => addApp(pins, other));
       current.update(pins => removeApp(pins, maps.componentName));
     });
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      other.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([other.componentName]);
     await act(async () => {
       tree!.unmount();
     });
     await act(async () => {
       tree = create(<Harness />);
     });
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      other.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([other.componentName]);
     jest.mocked(discoverApps).mockResolvedValue([maps]);
     await act(async () => {
       onForeground!('active');
     });
     expect(current!.apps).toEqual([maps]);
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      other.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([other.componentName]);
     await act(async () => {
       current.restore();
     });
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      maps.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([maps.componentName]);
     jest
       .mocked(launcher!.writePreferences)
       .mockRejectedValueOnce(new Error('Disk full'));
@@ -90,9 +81,7 @@ test('initializes once, serializes rapid edits, restores customization on restar
       current.update(() => []);
     });
     expect(current!.error).toBe('Disk full');
-    expect(current!.pins.map(pin => pin.componentName)).toEqual([
-      maps.componentName,
-    ]);
+    expect(current!.pins.map(appKey)).toEqual([maps.componentName]);
   } finally {
     await act(async () => tree?.unmount());
     subscription.mockRestore();

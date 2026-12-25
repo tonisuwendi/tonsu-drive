@@ -6,7 +6,11 @@ import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvid
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { DockStrip } from '../../dock/DockStrip';
 import { DockScreens, openApplication } from '../../dock/DockScreens';
-import { availablePins, systemShortcuts } from '../../dock/model';
+import {
+  availablePins,
+  systemShortcuts,
+  type BuiltInAppId,
+} from '../../dock/model';
 import { useDock } from '../../dock/useDock';
 import { GlassPanel } from './GlassPanel';
 import { HudIcon } from './HudIcon';
@@ -16,11 +20,13 @@ export function DockBar({
   availableWidth,
   ready,
   onOpenSettings,
+  onOpenBuiltIn,
 }: {
   compact: boolean;
   availableWidth?: number;
   ready: boolean;
   onOpenSettings: () => void;
+  onOpenBuiltIn?: (id: BuiltInAppId) => void;
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -58,7 +64,7 @@ export function DockBar({
             dock={dock}
             compact={compact}
             appearance={appearance}
-            launch={openApplication}
+            launch={app => openApplication(app, onOpenBuiltIn)}
           />
         )}
         <View
@@ -113,7 +119,12 @@ export function DockBar({
           ))}
         </View>
       </GlassPanel>
-      <DockScreens screen={screen} close={() => setScreen(null)} dock={dock} />
+      <DockScreens
+        screen={screen}
+        close={() => setScreen(null)}
+        dock={dock}
+        onOpenBuiltIn={onOpenBuiltIn}
+      />
     </>
   );
 }
