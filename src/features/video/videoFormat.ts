@@ -78,3 +78,33 @@ export function videoSecondaryMeta(
 }
 
 export { formatDurationMs as formatVideoDuration, formatPositionMs };
+
+/** Labels only codec families and profiles explicitly identified by Media3. */
+export function videoCodecLabel(raw?: string | null): string | undefined {
+  const code = raw?.trim();
+  if (!code) return undefined;
+  const normalized = code.toLowerCase();
+  const family = normalized.split('.')[0];
+  const label = /^mp4a\.40\.2$/.test(normalized)
+    ? 'AAC-LC'
+    : normalized === 'mp4a.40.5'
+    ? 'HE-AAC'
+    : normalized === 'mp4a.40.29'
+    ? 'HE-AAC v2'
+    : ['avc1', 'avc3', 'video/avc'].includes(family)
+    ? 'H.264 (AVC)'
+    : ['hev1', 'hvc1', 'video/hevc'].includes(family)
+    ? 'H.265 (HEVC)'
+    : ['av01', 'video/av01'].includes(family)
+    ? 'AV1'
+    : ['vp09', 'vp9'].includes(family) || normalized === 'video/x-vnd.on2.vp9'
+    ? 'VP9'
+    : ['opus', 'audio/opus'].includes(family)
+    ? 'Opus'
+    : ['flac', 'audio/flac'].includes(family)
+    ? 'FLAC'
+    : normalized === 'audio/mp4a-latm' || normalized.startsWith('mp4a.40.')
+    ? 'AAC'
+    : undefined;
+  return label ? `${label} · ${code}` : code;
+}

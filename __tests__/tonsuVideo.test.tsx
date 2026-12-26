@@ -23,6 +23,7 @@ import { TonsuVideoScreen } from '../src/features/video/TonsuVideoScreen';
 import { VideoPlayerView } from '../src/features/video/components/VideoPlayerView';
 import { VideoProvider } from '../src/features/video/VideoContext';
 import {
+  videoCodecLabel,
   videoContainerLabel,
   videoDisplayTitle,
   videoResolutionLabel,
@@ -91,6 +92,8 @@ jest.mock('../src/features/playback/playback', () => ({
     playVideoEntry: jest.fn().mockResolvedValue(true),
     playVideoQueue: jest.fn().mockResolvedValue(true),
     setMode: jest.fn().mockResolvedValue(true),
+    setVideoSpeed: jest.fn().mockResolvedValue(true),
+    selectVideoTrack: jest.fn().mockResolvedValue(true),
     suspendVideo: jest.fn().mockResolvedValue(true),
     play: jest.fn().mockResolvedValue(true),
     pause: jest.fn().mockResolvedValue(true),
@@ -323,6 +326,14 @@ describe('Tonsu Video formatting and preferences', () => {
     expect(videoMeta.album).toBeNull();
   });
 
+  test('labels declared codecs and preserves unrecognized identifiers', () => {
+    expect(videoCodecLabel('avc1.4D401F')).toBe('H.264 (AVC) · avc1.4D401F');
+    expect(videoCodecLabel('mp4a.40.2')).toBe('AAC-LC · mp4a.40.2');
+    expect(videoCodecLabel('audio/mp4a-latm')).toBe('AAC · audio/mp4a-latm');
+    expect(videoCodecLabel('mp4a.69')).toBe('mp4a.69');
+    expect(videoCodecLabel(null)).toBeUndefined();
+  });
+
   test('persists videoViewMode preference with backward-compatible default', () => {
     expect(decodePreferences(null).videoViewMode).toBe('grid');
     const encoded = encodePreferences({
@@ -330,6 +341,29 @@ describe('Tonsu Video formatting and preferences', () => {
       videoViewMode: 'list',
     });
     expect(decodePreferences(encoded).videoViewMode).toBe('list');
+  });
+
+  test('persists gesture and aspect preferences and validates existing snapshots', () => {
+    const older = decodePreferences(JSON.stringify({ version: 1 }));
+    expect(older).toMatchObject({ videoGestures: true, videoAspect: 'fit' });
+    const saved = encodePreferences({
+      ...defaultPreferences,
+      videoGestures: false,
+      videoAspect: 'original',
+    });
+    expect(decodePreferences(saved)).toMatchObject({
+      videoGestures: false,
+      videoAspect: 'original',
+    });
+    expect(
+      decodePreferences(
+        JSON.stringify({
+          version: 1,
+          videoGestures: 'false',
+          videoAspect: 'stretch',
+        }),
+      ),
+    ).toMatchObject({ videoGestures: true, videoAspect: 'fit' });
   });
 });
 
@@ -430,8 +464,111 @@ describe('TonsuVideoScreen library, folders, and contextual actions', () => {
 });
 
 describe('VideoPlayerView fullscreen controls, split queue, and mode switching', () => {
+  test('keeps the surface mounted and controls visible while settings are open', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: {
+        ...playingVideoState,
+        speed: 1.25,
+        videoDetails: {
+          version: 3,
+          audio: [{ id: '0:0', language: 'English', selected: true }],
+          text: [{ id: '1:0', language: 'Indonesian', selected: false }],
+        },
+      },
+      error: undefined,
+    });
+    const backAction = { current: null as (() => void) | null };
+    let tree!: ReactTestRenderer;
+    const click = async (
+      key: 'testID' | 'accessibilityLabel',
+      label: string,
+    ) => {
+      await act(async () => {
+        const scope =
+          key === 'accessibilityLabel'
+            ? tree.root.findByProps({ testID: 'video-settings-popup' })
+            : tree.root;
+        const control = scope
+          .findAllByProps({ [key]: label })
+          .find(node => typeof node.props.onPress === 'function');
+        expect(control).toBeDefined();
+        control?.props.onPress();
+      });
+    };
+
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView
+                backAction={backAction}
+                onExit={jest.fn()}
+                onListenAsAudio={jest.fn()}
+              />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+      const surface = tree.root.findByType(VideoSurfaceView);
+      await click('testID', 'video-settings');
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('box-none');
+      expect(surface.props.interactionEnabled).toBe(false);
+      await click('accessibilityLabel', 'Gesture controls');
+      expect(surface.props.gesturesEnabled).toBe(false);
+      await click('accessibilityLabel', 'Aspect ratio, Fit');
+      await click('accessibilityLabel', 'Original');
+      expect(surface.props.aspect).toBe('original');
+      await click('testID', 'video-settings-back');
+      await click('accessibilityLabel', 'Subtitles, Off');
+      await click('accessibilityLabel', 'Indonesian');
+      expect(playback.selectVideoTrack).toHaveBeenCalledWith(
+        've-1',
+        3,
+        'text',
+        '1:0',
+      );
+      await click('testID', 'video-settings-back');
+      await click('accessibilityLabel', 'Playback speed, 1.25×');
+      await click('accessibilityLabel', '1.75×');
+      expect(playback.setVideoSpeed).toHaveBeenCalledWith('ve-1', 1.75);
+      await click('testID', 'video-settings-close');
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surface);
+      expect(surface.props.interactionEnabled).toBe(true);
+      await click('testID', 'video-stage-tap');
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('none');
+      await act(async () => {
+        surface.props.onVideoGesture({
+          nativeEvent: {
+            kind: 'seek',
+            target: 3,
+            targetMs: 44_000,
+            deltaMs: -11_000,
+            durationMs: 180_000,
+          },
+        });
+      });
+      const hud = tree.root.findByProps({ testID: 'video-gesture-hud' });
+      expect(hud.findAllByProps({ children: '0:44' }).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('none');
+    } finally {
+      await act(async () => tree?.unmount());
+    }
+  });
+
   test('auto-hides controls after 4s while playing, keeps visible when paused, preserves surface across split queue open/close', async () => {
-    jest.useFakeTimers();
+    const timeouts = jest.spyOn(globalThis, 'setTimeout');
     const stateSpy = jest
       .spyOn(playbackHook, 'usePlaybackState')
       .mockReturnValue({
@@ -459,15 +596,29 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
 
       // Capture single native VideoSurfaceView instance
       const surfaceBefore = tree.root.findByType(VideoSurfaceView);
-
-      // Auto-hides after 4000ms of uninterrupted playback
       await act(async () => {
-        jest.advanceTimersByTime(4100);
+        tree.root
+          .findByProps({ testID: 'video-bottom-overlay' })
+          .props.onLayout({
+            nativeEvent: { layout: { height: 118 } },
+          });
+      });
+
+      // Run the scheduled overlay timer without advancing React Native's animation timers.
+      const hideCall = timeouts.mock.calls.findIndex(
+        ([, delay]) => delay === 4000,
+      );
+      expect(hideCall).toBeGreaterThanOrEqual(0);
+      clearTimeout(timeouts.mock.results[hideCall].value);
+      await act(async () => {
+        timeouts.mock.calls[hideCall][0]();
       });
       expect(
         tree.root.findByProps({ testID: 'video-controls-overlay' }).props
           .pointerEvents,
       ).toBe('none');
+      expect(surfaceBefore.props.subtitleInset).toBe(118);
+      expect(surfaceBefore.props.immersive).toBe(true);
 
       // Single tap toggles controls back on
       await act(async () => {
@@ -490,6 +641,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
       ).toBeDefined();
       expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
       expect(playback.getQueue).toHaveBeenCalledWith(0, true);
+      expect(surfaceBefore.props.immersive).toBe(false);
 
       // Close Split-View Queue -> VideoSurfaceView STILL preserved
       await act(async () => {
@@ -508,6 +660,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
         },
         error: undefined,
       });
+      timeouts.mockClear();
       await act(async () => {
         tree.update(
           <TestProviders>
@@ -517,16 +670,15 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
           </TestProviders>,
         );
       });
-      await act(async () => {
-        jest.advanceTimersByTime(6000);
-      });
+      expect(timeouts.mock.calls.some(([, delay]) => delay === 4000)).toBe(
+        false,
+      );
       expect(
         tree.root.findByProps({ testID: 'video-controls-overlay' }).props
           .pointerEvents,
       ).toBe('box-none');
     } finally {
       await act(async () => tree.unmount());
-      jest.useRealTimers();
     }
   });
 
@@ -592,7 +744,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
     } finally {
       await act(async () => tree.unmount());
     }
-    // Because we exited via Listen as Audio, unmount must NOT call suspendVideo()
+    // The production player leaves suspension to the native surface lifecycle.
     expect(playback.suspendVideo).not.toHaveBeenCalled();
   });
 

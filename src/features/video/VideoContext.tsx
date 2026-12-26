@@ -27,6 +27,7 @@ import {
   type PlaybackStatus,
   type QueueEntry,
   type RepeatMode,
+  type VideoDetails,
 } from '../playback/playback';
 import { usePlaybackState } from '../playback/usePlaybackState';
 
@@ -56,6 +57,8 @@ export interface VideoSessionSnapshot {
   hasVideo?: boolean;
   audioSelected: boolean;
   videoSelected: boolean;
+  speed: number;
+  videoDetails?: VideoDetails | null;
   videoWidth?: number;
   videoHeight?: number;
   canWatchVideo: boolean;
@@ -67,6 +70,7 @@ export interface VideoSessionSnapshot {
 
 export interface VideoProgressSnapshot {
   position: number;
+  speed: number;
   duration?: number;
   playing: boolean;
   buffering: boolean;
@@ -86,7 +90,6 @@ export interface VideoControls {
   toggleShuffle: () => Promise<void>;
   cycleRepeat: () => Promise<void>;
   setMode: (mode: PlaybackMode) => Promise<boolean>;
-  suspendVideo: () => Promise<boolean>;
   playVideoCollection: (
     scope: VideoCollectionScope,
     options?: { selected?: MediaEntry; shuffle?: boolean },
@@ -153,6 +156,8 @@ function sessionEqual(
     a.hasVideo === b.hasVideo &&
     a.audioSelected === b.audioSelected &&
     a.videoSelected === b.videoSelected &&
+    a.speed === b.speed &&
+    a.videoDetails?.version === b.videoDetails?.version &&
     a.videoWidth === b.videoWidth &&
     a.videoHeight === b.videoHeight &&
     a.canWatchVideo === b.canWatchVideo &&
@@ -166,7 +171,9 @@ function sessionEqual(
     a.current?.sourceId === b.current?.sourceId &&
     a.current?.filename === b.current?.filename &&
     a.current?.title === b.current?.title &&
-    a.current?.kind === b.current?.kind
+    a.current?.kind === b.current?.kind &&
+    a.current?.mime === b.current?.mime &&
+    a.current?.size === b.current?.size
   );
 }
 
@@ -202,6 +209,8 @@ function toSessionSnapshot(
     hasVideo: state?.hasVideo,
     audioSelected: Boolean(state?.audioSelected),
     videoSelected: Boolean(state?.videoSelected),
+    speed: state?.speed ?? 1,
+    videoDetails: state?.videoDetails,
     videoWidth: state?.videoWidth,
     videoHeight: state?.videoHeight,
     canWatchVideo: Boolean(state?.canWatchVideo),
@@ -299,6 +308,7 @@ export function VideoProvider({ children }: PropsWithChildren) {
   const progressValue = useMemo<VideoProgressSnapshot>(
     () => ({
       position: state?.position ?? 0,
+      speed: state?.speed ?? 1,
       duration: state?.duration,
       playing: Boolean(state?.playing),
       buffering: Boolean(state?.buffering),
@@ -311,6 +321,7 @@ export function VideoProvider({ children }: PropsWithChildren) {
       state?.duration,
       state?.playing,
       state?.position,
+      state?.speed,
     ],
   );
 
@@ -388,13 +399,6 @@ export function VideoProvider({ children }: PropsWithChildren) {
             ? 'Listen as Audio is unavailable for this video.'
             : 'Watch Video is unavailable for this item.';
         return runAction(() => playback.setMode(mode), msg);
-      },
-      suspendVideo: async () => {
-        try {
-          return await playback.suspendVideo();
-        } catch {
-          return false;
-        }
       },
       playVideoCollection: async (scope, options) => {
         return runAction(async () => {

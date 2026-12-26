@@ -28,6 +28,8 @@ export const clockFormats = ['12-hour', '24-hour'] as const;
 export const showroomDelays = [30, 60, 180, 300] as const;
 export const tripCompletionDelays = [15, 30, 60] as const;
 export const videoViewModes = ['grid', 'list'] as const;
+export const videoAspects = ['fit', 'fill', 'original'] as const;
+export type VideoAspect = (typeof videoAspects)[number];
 export type VideoViewMode = (typeof videoViewModes)[number];
 
 type DashboardPreferences = {
@@ -63,6 +65,8 @@ export type LauncherPreferences = DashboardPreferences & {
   automaticTripRecording: boolean;
   tripCompletionDelayMinutes: (typeof tripCompletionDelays)[number];
   videoViewMode: VideoViewMode;
+  videoGestures: boolean;
+  videoAspect: VideoAspect;
 };
 
 export const defaultPreferences: LauncherPreferences = {
@@ -77,6 +81,8 @@ export const defaultPreferences: LauncherPreferences = {
   automaticTripRecording: true,
   tripCompletionDelayMinutes: 30,
   videoViewMode: 'grid',
+  videoGestures: true,
+  videoAspect: 'fit',
 };
 
 function option<T>(options: readonly T[], value: unknown, fallback: T): T {
@@ -193,6 +199,16 @@ export function decodeLauncherSnapshot(raw: string | null): {
         showroomDelays,
         saved.showroomDelaySeconds,
         defaultPreferences.showroomDelaySeconds,
+      ),
+      videoGestures: option(
+        [true, false],
+        saved.videoGestures,
+        defaultPreferences.videoGestures,
+      ),
+      videoAspect: option(
+        videoAspects,
+        saved.videoAspect,
+        defaultPreferences.videoAspect,
       ),
       videoViewMode: option(
         videoViewModes,

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import { Modal, Pressable, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
@@ -30,11 +30,13 @@ function TonsuVideoShell({
   autoSwitchToVideo = false,
   onClose,
   onOpenMusicNowPlaying,
+  backAction,
 }: {
   initialPlayerOpen?: boolean;
   autoSwitchToVideo?: boolean;
   onClose: () => void;
   onOpenMusicNowPlaying: () => void;
+  backAction: RefObject<(() => void) | null>;
 }) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -248,6 +250,7 @@ function TonsuVideoShell({
           <VideoPlayerView
             autoSwitchToVideo={playerAutoSwitch}
             onExit={handleExitPlayer}
+            backAction={backAction}
             onListenAsAudio={onOpenMusicNowPlaying}
           />
         </View>
@@ -267,6 +270,9 @@ export function TonsuVideoScreen({
   onClose: () => void;
   onOpenMusicNowPlaying: () => void;
 }) {
+  const backAction = useRef<(() => void) | null>(null);
+  const onRequestClose = () => (backAction.current ?? onClose)();
+
   return (
     <Modal
       visible
@@ -275,13 +281,14 @@ export function TonsuVideoScreen({
       statusBarTranslucent
       navigationBarTranslucent
       supportedOrientations={['landscape', 'portrait']}
-      onRequestClose={onClose}
+      onRequestClose={onRequestClose}
     >
       <VideoProvider>
         <TonsuVideoShell
           initialPlayerOpen={initialPlayerOpen}
           autoSwitchToVideo={autoSwitchToVideo}
           onClose={onClose}
+          backAction={backAction}
           onOpenMusicNowPlaying={onOpenMusicNowPlaying}
         />
       </VideoProvider>

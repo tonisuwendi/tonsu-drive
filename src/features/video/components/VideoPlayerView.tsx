@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -8,6 +15,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../../components/ui/AppText';
@@ -16,7 +24,11 @@ import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 import { useDelayedBuffering } from '../../media/useDelayedBuffering';
 import { MusicIcon } from '../../music/components/MusicIcon';
 import { friendlyPlaybackError } from '../../music/musicFormat';
-import { VideoSurfaceView } from '../../playback/VideoSurfaceView';
+import {
+  VideoSurfaceView,
+  type VideoGestureEvent,
+} from '../../playback/VideoSurfaceView';
+import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import {
   useVideoLibrary,
   useVideoReducedMotion,
@@ -24,6 +36,14 @@ import {
 } from '../VideoContext';
 import { videoDisplayTitle, videoResolutionLabel } from '../videoFormat';
 import { VideoQueuePanel } from './VideoQueuePanel';
+import { VideoGestureHud, type VideoGestureHudHandle } from './VideoGestureHud';
+import {
+  aspectLabels,
+  speedLabel,
+  VideoSettingsPopup,
+  type VideoSettingsPage,
+  type VideoSettingsRoute,
+} from './VideoSettingsPopup';
 import { VideoSeekBar } from './VideoSeekBar';
 
 const AUTO_HIDE_MS = 4000;
@@ -32,6 +52,7 @@ type Props = {
   /** When true (e.g. arriving from Tonsu Music Watch Video), switches session to video mode once mounted. */
   autoSwitchToVideo?: boolean;
   onExit: () => void;
+  backAction?: RefObject<(() => void) | null>;
   onListenAsAudio: () => void;
 };
 
@@ -43,6 +64,7 @@ type Props = {
 export function VideoPlayerView({
   autoSwitchToVideo = false,
   onExit,
+  backAction,
   onListenAsAudio,
 }: Props) {
   const { colors } = useTheme();
@@ -51,11 +73,15 @@ export function VideoPlayerView({
   const session = useVideoSession();
   const library = useVideoLibrary();
   const reducedMotion = useVideoReducedMotion();
+  const { preferences } = useLauncherPreferences();
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [queueOpen, setQueueOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [interactionTick, setInteractionTick] = useState(0);
+  const [popup, setPopup] = useState<VideoSettingsRoute>();
+  const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
+  const gestureHud = useRef<VideoGestureHudHandle>(null);
 
   const switchingToAudioRef = useRef(false);
   const autoSwitchedRef = useRef(false);
@@ -86,26 +112,26 @@ export function VideoPlayerView({
     session.requestedMode,
   ]);
 
-  // Pause video presentation cleanly on background or unmount UNLESS transitioning
-  // explicitly via Listen as Audio.
+  // The native surface owns background suspension and window cleanup.
   useEffect(() => {
     const sub = AppState.addEventListener('change', next => {
-      if (next !== 'active' && !switchingToAudioRef.current) {
-        session.controls.suspendVideo();
+      if (next !== 'active') {
+        setPopup(undefined);
+        gestureHud.current?.update({ kind: 'hide' });
       }
     });
     return () => {
       sub.remove();
-      if (!switchingToAudioRef.current) {
-        session.controls.suspendVideo();
-      }
+      switchingToAudioRef.current = false;
     };
-  }, [session.controls]);
+  }, []);
 
   const mustKeepControls =
-    !session.playing ||
+    !session.playIntent ||
+    session.status === 'ended' ||
     scrubbing ||
     queueOpen ||
+    Boolean(popup) ||
     Boolean(session.error) ||
     session.status === 'error' ||
     session.status === 'sourceUnavailable' ||
@@ -158,27 +184,61 @@ export function VideoPlayerView({
       setControlsVisible(true);
       return;
     }
-    setControlsVisible(prev => {
-      const next = !prev;
-      if (next) setInteractionTick(t => t + 1);
-      return next;
-    });
+    setControlsVisible(prev => !prev);
   }, [mustKeepControls]);
 
-  const handleBack = useCallback(async () => {
+  const handleGesture = useCallback(
+    (event: NativeSyntheticEvent<VideoGestureEvent>) => {
+      if (event.nativeEvent.kind === 'tap') handleStageTap();
+      else gestureHud.current?.update(event.nativeEvent);
+    },
+    [handleStageTap],
+  );
+
+  const handleBack = useCallback(() => {
     switchingToAudioRef.current = false;
-    await session.controls.suspendVideo();
     onExit();
-  }, [onExit, session.controls]);
+  }, [onExit]);
+
+  const openPopup = useCallback(
+    (page: VideoSettingsPage) => {
+      bumpInteraction();
+      setPopup({ page });
+    },
+    [bumpInteraction],
+  );
+
+  const dismissPopup = useCallback(() => {
+    setPopup(undefined);
+    bumpInteraction();
+  }, [bumpInteraction]);
+
+  const backFromPopup = useCallback(() => {
+    if (popup?.fromSettings) setPopup({ page: 'settings' });
+    else dismissPopup();
+  }, [dismissPopup, popup?.fromSettings]);
+
+  useEffect(() => {
+    if (!backAction) return;
+    backAction.current = () => {
+      if (popup) backFromPopup();
+      else if (queueOpen) setQueueOpen(false);
+      else handleBack();
+    };
+    return () => {
+      backAction.current = null;
+    };
+  }, [backAction, backFromPopup, handleBack, popup, queueOpen]);
 
   const canListenAsAudio =
     session.canListenAsAudio && session.status !== 'error';
 
   const handleListenAsAudio = useCallback(async () => {
-    if (!canListenAsAudio) return;
+    if (!canListenAsAudio || switchingToAudioRef.current) return;
     bumpInteraction();
     switchingToAudioRef.current = true;
     const ok = await session.controls.setMode('audioOnly');
+    if (!switchingToAudioRef.current) return;
     if (ok) {
       onListenAsAudio();
     } else {
@@ -238,6 +298,7 @@ export function VideoPlayerView({
 
   const transportRow = (compact: boolean) => (
     <View
+      pointerEvents="box-none"
       style={[
         styles.transportControls,
         compact && styles.transportControlsCompact,
@@ -323,11 +384,25 @@ export function VideoPlayerView({
       <StatusBar hidden />
 
       {/* Left / Fullscreen Video Stage — single stable VideoSurfaceView instance */}
-      <View style={splitActive ? styles.splitLeft : styles.fullStage}>
+      <View
+        collapsable={false}
+        style={splitActive ? styles.splitLeft : styles.fullStage}
+        importantForAccessibility={popup ? 'no-hide-descendants' : 'auto'}
+      >
         <View style={styles.surfaceContainer}>
           <VideoSurfaceView
             testID="fullscreen-video-surface"
             active
+            aspect={preferences.videoAspect}
+            interactionEnabled={!popup && (!queueOpen || splitActive)}
+            gesturesEnabled={preferences.videoGestures}
+            immersive={!queueOpen && !effectiveControlsVisible}
+            subtitleInset={splitActive ? 0 : bottomOverlayHeight}
+            controlsLabel={
+              effectiveControlsVisible ? 'Hide controls' : 'Show controls'
+            }
+            onStageTap={handleStageTap}
+            onVideoGesture={handleGesture}
             style={StyleSheet.absoluteFill}
           />
 
@@ -342,19 +417,6 @@ export function VideoPlayerView({
                 Playing audio track in queue
               </AppText>
             </View>
-          )}
-
-          {/* Gesture tap target layer (prepared for M6.3 swipe/double-tap extensions) */}
-          {!splitActive && (
-            <Pressable
-              testID="video-stage-tap"
-              accessibilityRole="button"
-              accessibilityLabel={
-                effectiveControlsVisible ? 'Hide controls' : 'Show controls'
-              }
-              onPress={handleStageTap}
-              style={StyleSheet.absoluteFill}
-            />
           )}
 
           {/* Fullscreen Cinematic Controls Overlay */}
@@ -377,6 +439,7 @@ export function VideoPlayerView({
 
               {/* Top Controls Bar */}
               <View
+                pointerEvents="box-none"
                 style={[
                   styles.topBar,
                   {
@@ -386,7 +449,7 @@ export function VideoPlayerView({
                   },
                 ]}
               >
-                <View style={styles.topLeft}>
+                <View pointerEvents="box-none" style={styles.topLeft}>
                   <Pressable
                     testID="video-player-back"
                     accessibilityRole="button"
@@ -399,7 +462,7 @@ export function VideoPlayerView({
                   >
                     <MusicIcon name="back" size={22} color="#F5F7FA" />
                   </Pressable>
-                  <View style={styles.topTitleBlock}>
+                  <View pointerEvents="none" style={styles.topTitleBlock}>
                     <AppText numberOfLines={1} style={styles.playerTitle}>
                       {title}
                     </AppText>
@@ -501,6 +564,13 @@ export function VideoPlayerView({
 
               {/* Bottom Controls Area: Straight Seek Bar + Shuffle / Repeat / Queue */}
               <View
+                testID="video-bottom-overlay"
+                pointerEvents="box-none"
+                onLayout={event =>
+                  setBottomOverlayHeight(
+                    Math.ceil(event.nativeEvent.layout.height),
+                  )
+                }
                 style={[
                   styles.bottomBar,
                   {
@@ -520,8 +590,8 @@ export function VideoPlayerView({
                   onScrubbingChange={setScrubbing}
                 />
 
-                <View style={styles.bottomActions}>
-                  <View style={styles.bottomLeftModes}>
+                <View pointerEvents="box-none" style={styles.bottomActions}>
+                  <View pointerEvents="box-none" style={styles.bottomLeftModes}>
                     <Pressable
                       testID="video-shuffle"
                       accessibilityRole="button"
@@ -577,30 +647,96 @@ export function VideoPlayerView({
                     </Pressable>
                   </View>
 
-                  <Pressable
-                    testID="video-queue-toggle"
-                    accessibilityRole="button"
-                    accessibilityLabel="Show Up Next queue"
-                    onPress={() => {
-                      bumpInteraction();
-                      setQueueOpen(true);
-                    }}
-                    style={({ pressed }) => [
-                      styles.pillBtn,
-                      pressed && styles.btnPressed,
-                    ]}
+                  <View
+                    pointerEvents="box-none"
+                    style={styles.bottomRightActions}
                   >
-                    <MusicIcon name="queue" size={18} color="#F5F7FA" />
-                    <AppText variant="label" style={styles.pillText}>
-                      {upcomingCount > 0
-                        ? `Up Next · ${upcomingCount}`
-                        : 'Up Next'}
-                    </AppText>
-                  </Pressable>
+                    {width >= 620 && (
+                      <>
+                        <Pressable
+                          testID="video-speed"
+                          accessibilityRole="button"
+                          accessibilityLabel={`Playback speed, ${speedLabel(
+                            session.speed,
+                          )}`}
+                          onPress={() => openPopup('speed')}
+                          style={styles.pillBtn}
+                        >
+                          <AppText
+                            style={[
+                              styles.pillText,
+                              session.speed !== 1 && { color: colors.accent },
+                            ]}
+                          >
+                            {speedLabel(session.speed)}
+                          </AppText>
+                        </Pressable>
+                        <Pressable
+                          testID="video-aspect"
+                          accessibilityRole="button"
+                          accessibilityLabel={`Aspect ratio, ${
+                            aspectLabels[preferences.videoAspect]
+                          }`}
+                          onPress={() => openPopup('aspect')}
+                          style={styles.pillBtn}
+                        >
+                          <MusicIcon
+                            name="videoAudio"
+                            size={18}
+                            color={
+                              preferences.videoAspect !== 'fit'
+                                ? colors.accent
+                                : '#F5F7FA'
+                            }
+                          />
+                          <AppText style={styles.pillText}>
+                            {aspectLabels[preferences.videoAspect]}
+                          </AppText>
+                        </Pressable>
+                      </>
+                    )}
+                    <Pressable
+                      testID="video-settings"
+                      accessibilityRole="button"
+                      accessibilityLabel="Video settings"
+                      onPress={() => openPopup('settings')}
+                      style={({ pressed }) => [
+                        styles.circleBtn,
+                        pressed && styles.btnPressed,
+                      ]}
+                    >
+                      <MusicIcon name="settings" size={21} color="#F5F7FA" />
+                    </Pressable>
+                    <Pressable
+                      testID="video-queue-toggle"
+                      accessibilityRole="button"
+                      accessibilityLabel="Show Up Next queue"
+                      onPress={() => {
+                        bumpInteraction();
+                        setQueueOpen(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.pillBtn,
+                        pressed && styles.btnPressed,
+                      ]}
+                    >
+                      <MusicIcon name="queue" size={18} color="#F5F7FA" />
+                      <AppText variant="label" style={styles.pillText}>
+                        {upcomingCount > 0
+                          ? `Up Next · ${upcomingCount}`
+                          : 'Up Next'}
+                      </AppText>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             </Animated.View>
           )}
+          <VideoGestureHud
+            ref={gestureHud}
+            reducedMotion={reducedMotion}
+            transportVisible={!splitActive && effectiveControlsVisible}
+          />
         </View>
 
         {/* Compact Docked Controls below video when 60/40 Split-View Queue is open */}
@@ -670,41 +806,54 @@ export function VideoPlayerView({
             />
 
             <View style={styles.splitTransportRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  session.shuffle ? 'Shuffle on' : 'Shuffle off'
-                }
-                onPress={session.controls.toggleShuffle}
-                style={styles.modeBtn}
-              >
-                <MusicIcon
-                  name="shuffle"
-                  size={19}
-                  color={
-                    session.shuffle
-                      ? colors.accent
-                      : 'rgba(245, 247, 250, 0.72)'
+              <View style={styles.splitModes}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    session.shuffle ? 'Shuffle on' : 'Shuffle off'
                   }
-                />
-              </Pressable>
+                  onPress={session.controls.toggleShuffle}
+                  style={styles.modeBtn}
+                >
+                  <MusicIcon
+                    name="shuffle"
+                    size={19}
+                    color={
+                      session.shuffle
+                        ? colors.accent
+                        : 'rgba(245, 247, 250, 0.72)'
+                    }
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={repeatLabel}
+                  onPress={session.controls.cycleRepeat}
+                  style={styles.modeBtn}
+                >
+                  <MusicIcon
+                    name={session.repeat === 1 ? 'repeatOne' : 'repeat'}
+                    size={19}
+                    color={
+                      session.repeat !== 0
+                        ? colors.accent
+                        : 'rgba(245, 247, 250, 0.72)'
+                    }
+                  />
+                </Pressable>
+              </View>
               {transportRow(true)}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={repeatLabel}
-                onPress={session.controls.cycleRepeat}
-                style={styles.modeBtn}
-              >
-                <MusicIcon
-                  name={session.repeat === 1 ? 'repeatOne' : 'repeat'}
-                  size={19}
-                  color={
-                    session.repeat !== 0
-                      ? colors.accent
-                      : 'rgba(245, 247, 250, 0.72)'
-                  }
-                />
-              </Pressable>
+              <View style={styles.splitAdvanced}>
+                <Pressable
+                  testID="video-split-settings"
+                  accessibilityRole="button"
+                  accessibilityLabel="Video settings"
+                  onPress={() => openPopup('settings')}
+                  style={styles.modeBtn}
+                >
+                  <MusicIcon name="settings" size={21} color="#F5F7FA" />
+                </Pressable>
+              </View>
             </View>
           </View>
         )}
@@ -713,6 +862,8 @@ export function VideoPlayerView({
       {/* Right Split-View Up Next Queue (~40% width) */}
       {queueOpen && (
         <View
+          collapsable={false}
+          importantForAccessibility={popup ? 'no-hide-descendants' : 'auto'}
           style={[
             splitActive ? styles.splitRight : styles.narrowQueueOverlay,
             { paddingTop: insets.top, paddingRight: insets.right },
@@ -720,6 +871,15 @@ export function VideoPlayerView({
         >
           <VideoQueuePanel onClose={() => setQueueOpen(false)} />
         </View>
+      )}
+      {popup && (
+        <VideoSettingsPopup
+          key={popup.page}
+          page={popup.page}
+          goBack={backFromPopup}
+          dismiss={dismissPopup}
+          navigate={page => setPopup({ page, fromSettings: true })}
+        />
       )}
     </View>
   );
@@ -840,7 +1000,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   pillBtn: {
-    minHeight: 44,
+    minHeight: touchTarget.minimum,
+    minWidth: touchTarget.minimum,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(12, 16, 24, 0.62)',
@@ -887,9 +1049,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   skipBtnCompact: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: touchTarget.minimum,
+    height: touchTarget.minimum,
+    borderRadius: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderColor: 'rgba(255, 255, 255, 0.08)',
   },
@@ -966,6 +1128,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
+  bottomRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
   modeBtn: {
     width: touchTarget.minimum,
     height: touchTarget.minimum,
@@ -989,9 +1156,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   splitBackBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: touchTarget.minimum,
+    height: touchTarget.minimum,
+    borderRadius: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1025,6 +1192,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingTop: 2,
   },
+  splitModes: { flex: 1, flexDirection: 'row' },
+  splitAdvanced: { flex: 1, alignItems: 'flex-end' },
   btnPressed: {
     opacity: 0.72,
   },

@@ -19,11 +19,34 @@ export interface QueueEntry extends PlaybackMediaRef {
   album: string | null;
   kind: MediaKind | null;
   duration?: number;
+  mime?: string | null;
+  size?: number;
   artwork?: boolean;
   artworkUri?: string;
 }
 
 export type PlaybackMode = 'audioOnly' | 'video';
+export const videoSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export type VideoSpeed = (typeof videoSpeeds)[number];
+export type VideoTrackType = 'audio' | 'text';
+
+export interface VideoTrack {
+  id: string;
+  selected: boolean;
+  label?: string | null;
+  language?: string | null;
+  codec?: string | null;
+}
+
+export interface VideoDetails {
+  version: number;
+  audio: VideoTrack[];
+  text: VideoTrack[];
+  videoCodec?: string | null;
+  container?: string | null;
+  frameRate?: number;
+}
+
 export type RepeatMode = 0 | 1 | 2;
 export type PlaybackStatus =
   | 'idle'
@@ -81,6 +104,8 @@ export interface PlaybackState {
   audioSelected: boolean;
   videoDisabled: boolean;
   videoSelected: boolean;
+  speed?: number;
+  videoDetails?: VideoDetails | null;
   videoWidth?: number;
   videoHeight?: number;
   canWatchVideo?: boolean;
@@ -172,6 +197,14 @@ export const playback = {
   },
   setMode: (mode: PlaybackMode) => send('setMode', { mode }),
   suspendVideo: () => send('suspendVideo'),
+  setVideoSpeed: (entryId: string, speed: VideoSpeed) =>
+    send('setVideoSpeed', { entryId, speed }),
+  selectVideoTrack: (
+    entryId: string,
+    version: number,
+    type: VideoTrackType,
+    trackId: string | null,
+  ) => send('selectVideoTrack', { entryId, version, type, trackId }),
   play: () => send('play'),
   pause: () => send('pause'),
   toggle: () => send('toggle'),

@@ -10,6 +10,8 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.Tracks
+import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
@@ -35,6 +37,14 @@ internal class PlaybackEngine(
   private var attachedSurface: Surface? = null
   private var pendingTrackReevaluation = false
   private var pendingVideoResumeOnSurface = false
+  private var videoSpeed = 1f
+  private var itemGeneration = 0L
+  private var optionEntryId: String? = null
+  private var subtitlesEnabled = false
+  private var detailsTracks: Tracks? = null
+  private var detailsEntryId: String? = null
+  private var detailsVersion = 0
+  private var details: Bundle? = null
   private var videoWidth = 0
   private var videoHeight = 0
   private var loading = true
@@ -111,6 +121,8 @@ internal class PlaybackEngine(
 
   private fun applyTrackAndSurfacePolicy() {
     val effective = effectiveMode()
+    val speed = scopedPlaybackSpeed(effective, videoSpeed)
+    if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
     val surface = VideoSurfaceRegistry.currentSurface
     val enableVideo = shouldEnableVideoTrack(effective, surface != null)
 
@@ -124,20 +136,120 @@ internal class PlaybackEngine(
       attachedSurface = null
     }
 
-    val currentlyDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
-    val wantDisabled = !enableVideo
-    if (currentlyDisabled != wantDisabled) {
+    val parameters = player.trackSelectionParameters
+    val videoDisabled = !enableVideo
+    val textDisabled = !enableVideo || !subtitlesEnabled
+    val videoChanged = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != videoDisabled
+    if (videoChanged) {
       val tracks = player.currentTracks
-      val willChangeVideoSelection =
-        tracks.groups.isEmpty() || tracks.containsType(C.TRACK_TYPE_VIDEO)
-      if (willChangeVideoSelection) {
+      if (tracks.groups.isEmpty() || tracks.containsType(C.TRACK_TYPE_VIDEO)) {
         pendingTrackReevaluation = true
       }
-      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, wantDisabled)
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        .build()
     }
+    val next = parameters.buildUpon()
+      .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, videoDisabled)
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, textDisabled)
+    if (optionEntryId != player.currentMediaItem?.mediaId) {
+      optionEntryId = player.currentMediaItem?.mediaId
+      subtitlesEnabled = false
+      next.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+    }
+    val selection = next.build()
+    if (selection != parameters) player.trackSelectionParameters = selection
+    if (selection.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) VideoSurfaceRegistry.publishCues(emptyList())
+  }
+
+  private fun visibleVideoEntry(): String? =
+    current?.ref?.id?.takeIf {
+      effectiveMode() == PlaybackMode.VIDEO && attachedSurface != null &&
+        VideoSurfaceRegistry.isSurfaceReady && !stopped && error == null &&
+        player.playbackState != Player.STATE_IDLE
+    }
+
+  override fun videoSeekAnchor(): VideoSeekAnchor? {
+    val entry = visibleVideoEntry() ?: return null
+    if (loading || !player.isCurrentMediaItemSeekable ||
+      player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return null
+    return VideoSeekAnchor.fromPlayback(
+      entry, itemGeneration, player.currentPosition, player.duration, current?.media?.metadata?.duration,
+    )
+  }
+
+  override fun commitVideoSeek(anchor: VideoSeekAnchor, position: Long): Boolean {
+    val active = videoSeekAnchor()
+    return active != null && anchor.matches(active) && seek(active.clamp(position))
+  }
+
+  private fun setVideoSpeed(args: Bundle): Boolean {
+    val entryId = visibleVideoEntry() ?: return false
+    val speed = args.getFloat("speed", 1f)
+    if (loading || speed !in videoSpeeds || entryId != args.getString("entryId")) return false
+    videoSpeed = speed
+    applyTrackAndSurfacePolicy()
+    stateChanged()
+    return true
+  }
+
+  private fun selectVideoTrack(args: Bundle): Boolean {
+    val entryId = visibleVideoEntry() ?: return false
+    if (loading || args.getString("entryId") != entryId) return false
+    val type = when (args.getString("type")) {
+      "audio" -> C.TRACK_TYPE_AUDIO
+      "text" -> C.TRACK_TYPE_TEXT
+      else -> return false
+    }
+    val tracks = player.currentTracks
+    if (videoDetails(entryId, tracks) == null) return false
+    val selection = resolveVideoTrack(videoTrackChoices(tracks, type), type, args.getString("trackId"),
+      args.getInt("version", -1), detailsVersion, VideoTrackChoice::id) ?: return false
+    val selected = selection.choice
+    if (selected?.selected == true || (selected == null && !subtitlesEnabled)) return true
+
+    val parameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+    if (selected != null) parameters.addOverride(selected.override())
+    if (type == C.TRACK_TYPE_TEXT) {
+      subtitlesEnabled = selected != null
+      parameters.setTrackTypeDisabled(type, !subtitlesEnabled)
+      VideoSurfaceRegistry.publishCues(emptyList())
+    }
+    player.trackSelectionParameters = parameters.build()
+    return true
+  }
+
+  private fun videoDetails(entryId: String, tracks: Tracks): Bundle? {
+    if (tracks.groups.isEmpty()) return null
+    if (entryId != detailsEntryId || tracks != detailsTracks) {
+      detailsEntryId = entryId
+      detailsTracks = tracks
+      detailsVersion++
+      details = (tracks.selectedVideoFormat()?.videoDetails() ?: Bundle()).apply {
+        putInt("version", detailsVersion)
+        putParcelableArrayList("audio", ArrayList(videoTrackChoices(tracks, C.TRACK_TYPE_AUDIO).map { it.summary() }))
+        putParcelableArrayList("text", ArrayList(videoTrackChoices(tracks, C.TRACK_TYPE_TEXT).map { it.summary() }))
+      }
+    }
+    return details
+  }
+
+  private fun invalidateVideoGesture() {
+    itemGeneration++
+    VideoSurfaceRegistry.publishPresentation(visibleVideoEntry(), itemGeneration)
+  }
+
+  override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+    invalidateVideoGesture()
+    VideoSurfaceRegistry.publishCues(emptyList())
+  }
+
+  override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+    if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) invalidateVideoGesture()
+  }
+
+  override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    if (!playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) invalidateVideoGesture()
   }
 
   override fun onSurfaceAvailable(surface: Surface) {
@@ -202,6 +314,8 @@ internal class PlaybackEngine(
           "replace", "append", "insert" -> queueCommand(name, args)
           "setMode" -> setMode(args.getString("mode"))
           "suspendVideo" -> suspendVideo()
+          "setVideoSpeed" -> setVideoSpeed(args)
+          "selectVideoTrack" -> selectVideoTrack(args)
           "play" -> play()
           "pause" -> true.also { pause() }
           "toggle" -> if (togglePauses(player.playWhenReady, player.playbackState == Player.STATE_ENDED, loading)) {
@@ -317,6 +431,7 @@ internal class PlaybackEngine(
       player.clearVideoSurface(attachedSurface)
       attachedSurface = null
     }
+    VideoSurfaceRegistry.publishCues(emptyList())
     val disabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
     if (!disabled) {
       pendingTrackReevaluation = true
@@ -718,14 +833,18 @@ internal class PlaybackEngine(
     }
   }
 
-  override fun onVideoSizeChanged(videoSize: VideoSize) {
-    if (closed) return
+  private fun publishVideoSize(videoSize: VideoSize) {
     videoWidth = videoSize.width.coerceAtLeast(0)
     videoHeight = videoSize.height.coerceAtLeast(0)
     val ratio = if (videoSize.pixelWidthHeightRatio.isFinite() && videoSize.pixelWidthHeightRatio > 0f) {
       videoSize.pixelWidthHeightRatio
     } else 1f
     VideoSurfaceRegistry.publishVideoSize(videoWidth, videoHeight, ratio)
+  }
+
+  override fun onVideoSizeChanged(videoSize: VideoSize) {
+    if (closed) return
+    publishVideoSize(videoSize)
     stateChanged()
   }
 
@@ -781,8 +900,7 @@ internal class PlaybackEngine(
     if (closed) return
 
     if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-      videoWidth = 0
-      videoHeight = 0
+      publishVideoSize(player.videoSize)
       applyTrackAndSurfacePolicy()
       if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady && player.playWhenReady) {
         // Mixed queue transitioned into a video item while no video surface is active:
@@ -902,9 +1020,9 @@ internal class PlaybackEngine(
       putBoolean("buffering", playState == Player.STATE_BUFFERING)
       putLong("position", position)
       val playerDuration = if (playerMatchesActive && playState != Player.STATE_IDLE && !loading) {
-        player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+        player.duration
       } else null
-      val duration = playerDuration ?: active?.media?.metadata?.duration?.takeIf { it > 0L }
+      val duration = knownPlaybackDuration(playerDuration, active?.media?.metadata?.duration)
       if (duration != null) putLong("duration", duration)
       val effectiveList = effectiveIndices()
       val activeRawIndex = if (active == null) -1 else player.currentMediaItemIndex
@@ -915,6 +1033,10 @@ internal class PlaybackEngine(
       putBoolean("shuffle", player.shuffleModeEnabled)
       putInt("repeat", player.repeatMode)
       putBoolean("canSeek", !loading && player.isCurrentMediaItemSeekable)
+      putDouble("speed", player.playbackParameters.speed.toDouble())
+      if (effective == PlaybackMode.VIDEO && playerMatchesActive && !loading) {
+        putBundle("videoDetails", videoDetails(active.ref.id, tracks))
+      }
       putBoolean("hasNext", player.hasNextMediaItem())
       putBoolean("hasPrevious", player.hasPreviousMediaItem() || player.isCurrentMediaItemSeekable)
       if (hasAudioValue != null) putBoolean("hasAudio", hasAudioValue)
@@ -956,6 +1078,10 @@ internal class PlaybackEngine(
     putString("artist", resolveEffectiveArtist(media?.metadata?.artist))
     putString("album", media?.metadata?.album)
     putString("kind", media?.kind?.value)
+    if (media?.kind?.value == "video") {
+      putString("mime", media.mime)
+      media.size?.takeIf { it > 0L }?.let { putLong("size", it) }
+    }
     val dur = media?.metadata?.duration?.takeIf { it > 0L }
     if (dur != null) putLong("duration", dur)
     if (media?.metadata?.artwork != null) putBoolean("artwork", media.metadata.artwork)
@@ -973,6 +1099,11 @@ internal class PlaybackEngine(
   }
 
   private fun stateChanged() {
+    val visible = visibleVideoEntry()
+    VideoSurfaceRegistry.publishPresentation(visible, itemGeneration)
+    val cues = if (visible != null && subtitlesEnabled &&
+      player.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)) player.currentCues.cues else emptyList()
+    VideoSurfaceRegistry.publishCues(cues)
     val ready = pendingReplies.filterNot { waiting(it.first) }
     pendingReplies.removeAll(ready.toSet())
     ready.forEach { it.second() }

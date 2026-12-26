@@ -88,7 +88,7 @@ function VideoSeekBarComponent({
       if (prev === null) return null;
       return Math.abs(progress.position - prev) < 1800 ? null : prev;
     });
-  }, [progress.position]);
+  }, [progress.position, progress.receivedAt]);
 
   useEffect(() => {
     if (!progress.playing || progress.buffering || seeking) {
@@ -96,12 +96,18 @@ function VideoSeekBarComponent({
     }
     const interval = setInterval(() => {
       const elapsed = Date.now() - anchorRef.current.time;
-      const raw = anchorRef.current.position + elapsed;
+      const raw = anchorRef.current.position + elapsed * progress.speed;
       const estimated = validDuration > 0 ? Math.min(validDuration, raw) : raw;
       setDisplayMs(Math.max(0, estimated));
     }, 500);
     return () => clearInterval(interval);
-  }, [progress.buffering, progress.playing, seeking, validDuration]);
+  }, [
+    progress.buffering,
+    progress.playing,
+    progress.speed,
+    seeking,
+    validDuration,
+  ]);
 
   useEffect(() => {
     return () => {

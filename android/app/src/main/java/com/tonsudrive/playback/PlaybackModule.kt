@@ -180,6 +180,16 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
       }
       "setMode" -> putString("mode", requireNotNull(options.getString("mode")))
       "suspendVideo" -> Unit
+      "setVideoSpeed" -> {
+        putString("entryId", requireNotNull(options.getString("entryId")))
+        putFloat("speed", options.getDouble("speed").toFloat())
+      }
+      "selectVideoTrack" -> {
+        putString("entryId", requireNotNull(options.getString("entryId")))
+        putInt("version", options.getInt("version"))
+        putString("type", requireNotNull(options.getString("type")))
+        putString("trackId", options.getString("trackId"))
+      }
       "seek" -> putLong("position", options.getDouble("position").toLong())
       "repeat" -> putInt("mode", options.getInt("mode"))
       "shuffle" -> putBoolean("enabled", options.getBoolean("enabled"))

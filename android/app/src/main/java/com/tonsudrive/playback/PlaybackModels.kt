@@ -148,6 +148,30 @@ internal fun computeFitDimensions(
   }
 }
 
+internal enum class VideoAspect { FIT, FILL, ORIGINAL }
+
+internal fun computeVideoDimensions(
+  containerWidth: Int,
+  containerHeight: Int,
+  videoWidth: Int,
+  videoHeight: Int,
+  pixelRatio: Float,
+  aspect: VideoAspect,
+): Pair<Int, Int> {
+  val (fitWidth, fitHeight) = computeFitDimensions(
+    containerWidth, containerHeight, videoWidth, videoHeight, pixelRatio,
+  )
+  if (aspect == VideoAspect.FIT || videoWidth <= 0 || videoHeight <= 0 ||
+    containerWidth <= 0 || containerHeight <= 0) return fitWidth to fitHeight
+  val displayWidth = videoWidth.toDouble() * pixelRatio.takeIf { it.isFinite() && it > 0f }.let { it ?: 1f }
+  val displayHeight = videoHeight.toDouble()
+  val scale = if (aspect == VideoAspect.FILL) {
+    maxOf(containerWidth / displayWidth, containerHeight / displayHeight)
+  } else 1.0
+  return (displayWidth * scale).roundToInt().coerceAtLeast(1) to
+    (displayHeight * scale).roundToInt().coerceAtLeast(1)
+}
+
 /**
  * Pure state machine guarding native video surface ownership so stale views
  * from unmounting screens can never clear or hijack a newer screen's surface.
@@ -245,3 +269,7 @@ internal fun togglePauses(playIntent: Boolean, ended: Boolean, loading: Boolean)
 
 internal fun resumePosition(position: Long, duration: Long, ended: Boolean): Long =
   if (ended || (duration > 0 && position >= duration)) 0L else position.coerceAtLeast(0)
+
+/** Use the active timeline first, then the catalog duration for local files with an unset timeline duration. */
+internal fun knownPlaybackDuration(timelineMs: Long?, catalogMs: Long?): Long? =
+  timelineMs?.takeIf { it > 0L } ?: catalogMs?.takeIf { it > 0L }

@@ -116,6 +116,10 @@ adb push /tmp/tonsu-m61-fixtures/. /sdcard/Movies/TonsuVideoM61/
 6. Play `m61_silent_4x3.mp4`: verify 4:3 pillarboxed Fit rendering, `Audio: off (avail: false)`, `Video: selected · 480×360`, and disabled **Listen as Audio** with unavailable notice.
 7. Play `m61_corrupt.mp4` and confirm structured error handling without false playing state.
 
+## Advanced video controls (M6.3)
+
+The service also owns video playback speed and occurrence-scoped audio and subtitle selection. The existing native viewport handles gestures, aspect layout, software dimming, and Media3 captions. The launcher preference snapshot stores the aspect and gesture settings. See [Tonsu Video advanced controls](video-controls.md) for the control map, lifecycle, and emulator verification steps.
+
 ## Limits and Phase 3
 
 Codec support depends on the device and Media3’s available extractors and decoders. Provider failures can surface only when Android signals a change, the active source is revalidated, or the next read fails. Abrupt power loss may discard the latest checkpoint. Standard system media controls target the live MediaSession. Playback after service shutdown starts from an explicit app controller connection. Physical ORCA G3 USB, audio routing, ACC, and steering wheel behavior need hardware testing.
