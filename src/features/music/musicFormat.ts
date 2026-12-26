@@ -107,9 +107,15 @@ export function friendlyPlaybackError(error?: PlaybackError): string | null {
       return 'This file is no longer available on storage.';
     case 'noPlayableAudioTrack':
       return 'This video does not contain a playable audio track.';
+    case 'noPlayableVideoTrack':
+      return 'This file does not contain a playable video track.';
+    case 'videoDecoderError':
+      return 'This video format cannot be decoded on this device.';
+    case 'surfaceUnavailable':
+      return 'Open the video player to display video playback.';
     case 'unsupportedMedia':
     case 'decoderError':
-      return 'This audio format cannot be played on this device.';
+      return 'This media format cannot be played on this device.';
     case 'backgroundStartDenied':
       return 'Tap Play to resume audio playback.';
     default:

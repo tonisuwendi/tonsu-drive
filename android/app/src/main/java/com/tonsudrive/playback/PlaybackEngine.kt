@@ -5,9 +5,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
@@ -20,13 +22,19 @@ internal class PlaybackEngine(
   context: Context,
   private val player: ExoPlayer,
   private val changed: () -> Unit,
-) : Player.Listener {
+) : Player.Listener, VideoSurfaceRegistry.Listener {
   private val main = Handler(Looper.getMainLooper())
   private val worker = Executors.newSingleThreadExecutor()
   private val resolver = PlaybackResolver(context)
   private val store = PlaybackStore(context)
   private val queue = mutableListOf<ResolvedItem>()
   private var shuffle: ShuffleOrder = ShuffleOrder.DefaultShuffleOrder(0)
+  private var requestedMode: PlaybackMode = PlaybackMode.AUDIO_ONLY
+  private var attachedSurface: Surface? = null
+  private var pendingTrackReevaluation = false
+  private var pendingVideoResumeOnSurface = false
+  private var videoWidth = 0
+  private var videoHeight = 0
   private var loading = true
   private var restoring = true
   private var closed = false
@@ -62,6 +70,7 @@ internal class PlaybackEngine(
 
   init {
     player.addListener(this)
+    VideoSurfaceRegistry.bindEngine(this)
     val generation = operation
     store.load { saved ->
       main.post {
@@ -75,10 +84,103 @@ internal class PlaybackEngine(
     }
   }
 
+  private fun currentHasVideoHint(): Boolean? {
+    val tracks = player.currentTracks
+    val ready = player.playbackState == Player.STATE_READY
+    return when {
+      tracks.containsType(C.TRACK_TYPE_VIDEO) -> true
+      ready && tracks.groups.isNotEmpty() -> false
+      else -> null
+    }
+  }
+
+  private fun currentHasAudioHint(): Boolean? {
+    val tracks = player.currentTracks
+    val ready = player.playbackState == Player.STATE_READY
+    return when {
+      tracks.containsType(C.TRACK_TYPE_AUDIO) -> true
+      ready && tracks.groups.isNotEmpty() -> false
+      else -> null
+    }
+  }
+
+  private fun effectiveMode(): PlaybackMode =
+    effectivePresentationMode(requestedMode, current?.media?.kind?.value, currentHasVideoHint())
+
+  private fun applyTrackAndSurfacePolicy() {
+    val effective = effectiveMode()
+    val surface = VideoSurfaceRegistry.currentSurface
+    val enableVideo = shouldEnableVideoTrack(effective, surface != null)
+
+    if (enableVideo && surface != null) {
+      if (attachedSurface !== surface) {
+        player.setVideoSurface(surface)
+        attachedSurface = surface
+      }
+    } else if (attachedSurface != null) {
+      player.clearVideoSurface(attachedSurface)
+      attachedSurface = null
+    }
+
+    val currentlyDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+    val wantDisabled = !enableVideo
+    if (currentlyDisabled != wantDisabled) {
+      val tracks = player.currentTracks
+      val willChangeVideoSelection =
+        tracks.groups.isEmpty() || tracks.containsType(C.TRACK_TYPE_VIDEO)
+      if (willChangeVideoSelection) {
+        pendingTrackReevaluation = true
+      }
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, wantDisabled)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        .build()
+    }
+  }
+
+  override fun onSurfaceAvailable(surface: Surface) {
+    if (closed) return
+    applyTrackAndSurfacePolicy()
+    if (effectiveMode() == PlaybackMode.VIDEO) {
+      if (error == surfaceUnavailable) error = null
+      val active = current
+      if (active != null && active.failure == null && error == null && !stopped) {
+        if (player.playbackState == Player.STATE_IDLE) {
+          player.prepare()
+        }
+        if (pendingVideoResumeOnSurface) {
+          pendingVideoResumeOnSurface = false
+          lastActivityElapsedMs = SystemClock.elapsedRealtime()
+          player.play()
+        }
+      }
+    }
+    stateChanged()
+  }
+
+  override fun onSurfaceUnavailable(surface: Surface?, hostPaused: Boolean) {
+    if (closed) return
+    pendingVideoResumeOnSurface = false
+    if (surface != null) player.clearVideoSurface(surface)
+    if (attachedSurface != null && (surface == null || attachedSurface === surface)) {
+      player.clearVideoSurface(attachedSurface)
+      attachedSurface = null
+    }
+    if (effectiveMode() == PlaybackMode.VIDEO) {
+      // Leaving foreground video presentation pauses playback and stops video decoding;
+      // audio never silently continues in the background without explicit Listen as Audio.
+      player.pause()
+      applyTrackAndSurfacePolicy()
+      persist()
+    }
+    stateChanged()
+  }
+
   private fun restore(saved: PlaybackCheckpoint) {
     val selected = saved.queue.firstOrNull { it.id == saved.currentId } ?: saved.queue.first()
     resolve(saved.queue, selected.id) { results ->
       restoring = false
+      requestedMode = PlaybackMode.fromWire(saved.mode) ?: PlaybackMode.AUDIO_ONLY
       player.shuffleModeEnabled = saved.shuffle
       player.repeatMode = saved.repeat
       restoredAt = saved.updatedAt
@@ -96,6 +198,8 @@ internal class PlaybackEngine(
       else -> {
         val accepted = if (restoring && name !in setOf("replace", "clear")) false else when (name) {
           "replace", "append", "insert" -> queueCommand(name, args)
+          "setMode" -> setMode(args.getString("mode"))
+          "suspendVideo" -> suspendVideo()
           "play" -> play()
           "pause" -> true.also { pause() }
           "toggle" -> if (togglePauses(player.playWhenReady, player.playbackState == Player.STATE_ENDED, loading)) {
@@ -121,6 +225,108 @@ internal class PlaybackEngine(
     }
   }
 
+  private fun setMode(rawMode: String?): Boolean {
+    if (loading || editing) return false
+    val target = PlaybackMode.fromWire(rawMode) ?: return false
+    val item = current
+    if (target == requestedMode) {
+      if (target == PlaybackMode.VIDEO && VideoSurfaceRegistry.isSurfaceReady && error == surfaceUnavailable) {
+        error = null
+      }
+      applyTrackAndSurfacePolicy()
+      publish()
+      return true
+    }
+
+    if (item == null) {
+      requestedMode = target
+      applyTrackAndSurfacePolicy()
+      publish()
+      return true
+    }
+
+    if (target == PlaybackMode.VIDEO) {
+      if (!canWatchVideo(item.media?.kind?.value, currentHasVideoHint(), error)) return false
+      val wasPlayIntent = player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
+        (error == null || error == noAudio)
+      val position = player.currentPosition.coerceAtLeast(0)
+      requestedMode = PlaybackMode.VIDEO
+      if (error == noAudio || error == surfaceUnavailable) {
+        error = null
+        failed.remove(item.ref.id)
+      }
+      applyTrackAndSurfacePolicy()
+      val surfaceReady = VideoSurfaceRegistry.isSurfaceReady
+      if (!surfaceReady) {
+        player.pause()
+        pendingVideoResumeOnSurface = wasPlayIntent
+        if (wasPlayIntent) error = surfaceUnavailable
+      } else {
+        pendingVideoResumeOnSurface = false
+        if (player.playbackState == Player.STATE_IDLE) {
+          player.prepare()
+          player.seekTo(position)
+        }
+        if (wasPlayIntent) {
+          lastActivityElapsedMs = SystemClock.elapsedRealtime()
+          player.play()
+        } else {
+          player.pause()
+        }
+      }
+      publish()
+      return true
+    }
+
+    // Switching video -> audioOnly ("Listen as Audio")
+    val hasAudio = currentHasAudioHint()
+    if (hasAudio == false) {
+      // Silent video has no playable audio track; do not pretend the transition succeeded.
+      return false
+    }
+    val wasPlayIntent = player.playWhenReady && player.playbackState != Player.STATE_ENDED && error == null
+    val position = player.currentPosition.coerceAtLeast(0)
+    requestedMode = PlaybackMode.AUDIO_ONLY
+    pendingVideoResumeOnSurface = false
+    if (error == noVideo || error == videoDecoderFailure || error == surfaceUnavailable) {
+      error = null
+      failed.remove(item.ref.id)
+    }
+    applyTrackAndSurfacePolicy()
+    if (player.playbackState == Player.STATE_IDLE) {
+      player.prepare()
+      player.seekTo(position)
+    }
+    if (wasPlayIntent) {
+      lastActivityElapsedMs = SystemClock.elapsedRealtime()
+      player.play()
+    } else {
+      player.pause()
+    }
+    publish()
+    return true
+  }
+
+  private fun suspendVideo(): Boolean {
+    if (effectiveMode() != PlaybackMode.VIDEO) return true
+    pendingVideoResumeOnSurface = false
+    player.pause()
+    if (attachedSurface != null) {
+      player.clearVideoSurface(attachedSurface)
+      attachedSurface = null
+    }
+    val disabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+    if (!disabled) {
+      pendingTrackReevaluation = true
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        .build()
+    }
+    publish()
+    return true
+  }
+
   private fun queueCommand(action: String, args: Bundle): Boolean {
     val mediaIds = args.getStringArrayList("mediaIds") ?: return false
     val sources = args.getStringArrayList("sources") ?: return false
@@ -129,6 +335,10 @@ internal class PlaybackEngine(
     val index = args.getInt("startIndex")
     if (index !in mediaIds.indices) return false
     if (mediaIds.any { it.isBlank() } || sources.any { it.isBlank() }) return false
+    val requested = if (action == "replace") {
+      val raw = args.getString("mode")
+      if (raw == null) PlaybackMode.AUDIO_ONLY else PlaybackMode.fromWire(raw) ?: return false
+    } else null
     val refs = mediaIds.indices.map {
       QueueRef(UUID.randomUUID().toString(), MediaRef(mediaIds[it], sources[it]))
     }
@@ -139,9 +349,11 @@ internal class PlaybackEngine(
       cancelEdit()
       player.pause()
       failed.clear()
+      val targetMode = requested ?: PlaybackMode.AUDIO_ONLY
       resolve(refs, refs[index].id) { results ->
         restoredAt = null
         restoredPlayIntent = false
+        requestedMode = targetMode
         replace(results, refs[index].id, 0, emptyList(), play = true)
       }
     } else {
@@ -167,6 +379,8 @@ internal class PlaybackEngine(
     stopped = false
     replayOnResume = ended
     recoveryPending = false
+    videoWidth = 0
+    videoHeight = 0
     if (play) lastActivityElapsedMs = SystemClock.elapsedRealtime()
     queue.clear()
     queue.addAll(items)
@@ -266,6 +480,8 @@ internal class PlaybackEngine(
     if (wasCurrent) {
       error = null
       failed.clear()
+      videoWidth = 0
+      videoHeight = 0
     }
     val nextOrder = shuffle.cloneAndRemove(index, index + 1)
     queue.removeAt(index)
@@ -273,6 +489,7 @@ internal class PlaybackEngine(
     player.removeMediaItem(index)
     setShuffle(nextOrder)
     if (wasCurrent && player.playbackState != Player.STATE_ENDED) {
+      applyTrackAndSurfacePolicy()
       current?.failure?.let { fail(it, play) }
     }
     publish()
@@ -295,6 +512,11 @@ internal class PlaybackEngine(
   private fun play(): Boolean {
     val item = current ?: return false
     if (loading) return false
+    if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady) {
+      error = surfaceUnavailable
+      publish()
+      return false
+    }
     if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && error == null) return true
     val duration = player.duration.takeIf { it > 0 } ?: item.media?.metadata?.duration ?: C.TIME_UNSET
     val position = resumePosition(player.currentPosition, duration,
@@ -319,6 +541,17 @@ internal class PlaybackEngine(
       return
     }
     error = null
+    applyTrackAndSurfacePolicy()
+    val effective = effectiveMode()
+    if (effective == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady) {
+      // Never start visible video playback or decode video without a valid surface.
+      player.pause()
+      pendingVideoResumeOnSurface = play
+      if (play) error = surfaceUnavailable
+      publish()
+      return
+    }
+    pendingVideoResumeOnSurface = false
     if (player.playbackState == Player.STATE_IDLE) player.prepare()
     if (play) player.play() else player.pause()
     publish()
@@ -344,6 +577,7 @@ internal class PlaybackEngine(
 
   private fun stop() {
     cancelPending()
+    pendingVideoResumeOnSurface = false
     error = null
     stopped = true
     replayOnResume = false
@@ -368,6 +602,12 @@ internal class PlaybackEngine(
     restoredPlayIntent = false
     wasPlaying = false
     lastActivityElapsedMs = 0L
+    videoWidth = 0
+    videoHeight = 0
+    pendingTrackReevaluation = false
+    pendingVideoResumeOnSurface = false
+    requestedMode = PlaybackMode.AUDIO_ONLY
+    applyTrackAndSurfacePolicy()
     revision++
     player.clearMediaItems()
     setShuffle(ShuffleOrder.DefaultShuffleOrder(0))
@@ -399,6 +639,8 @@ internal class PlaybackEngine(
     error = null
     stopped = false
     replayOnResume = false
+    videoWidth = 0
+    videoHeight = 0
     failed.clear()
     if (player.playWhenReady) lastActivityElapsedMs = SystemClock.elapsedRealtime()
     player.seekToDefaultPosition(index)
@@ -408,6 +650,7 @@ internal class PlaybackEngine(
 
   private fun pause() {
     cancelPending()
+    pendingVideoResumeOnSurface = false
     player.pause()
     publish()
   }
@@ -447,7 +690,7 @@ internal class PlaybackEngine(
         if (failure != null && failure != unknownFailure && error != failure) {
           fail(failure, player.playWhenReady)
         } else if (failure == null && error?.blocksSource == true) {
-          // A reconnect restores the item and position but leaves audio paused.
+          // A reconnect restores the item and position but leaves playback paused.
           updateCurrent(result, player.currentPosition)
           prepareCurrent(false)
         }
@@ -473,6 +716,17 @@ internal class PlaybackEngine(
     }
   }
 
+  override fun onVideoSizeChanged(videoSize: VideoSize) {
+    if (closed) return
+    videoWidth = videoSize.width.coerceAtLeast(0)
+    videoHeight = videoSize.height.coerceAtLeast(0)
+    val ratio = if (videoSize.pixelWidthHeightRatio.isFinite() && videoSize.pixelWidthHeightRatio > 0f) {
+      videoSize.pixelWidthHeightRatio
+    } else 1f
+    VideoSurfaceRegistry.publishVideoSize(videoWidth, videoHeight, ratio)
+    stateChanged()
+  }
+
   override fun onPlayerError(failure: PlaybackException) {
     val item = current ?: return
     val play = player.playWhenReady
@@ -486,7 +740,7 @@ internal class PlaybackEngine(
       if (item.failure != null && updated.failure == null) {
         updateCurrent(updated, position)
         prepareCurrent(play)
-      } else fail(updated.failure ?: failure.playbackFailure(), play)
+      } else fail(updated.failure ?: failure.playbackFailure(effectiveMode()), play)
     }
   }
 
@@ -499,8 +753,16 @@ internal class PlaybackEngine(
       val next = nextUnfailed(sorted, item.ref.id, failed, player.repeatMode == Player.REPEAT_MODE_ALL)
       if (next != null) {
         error = null
+        videoWidth = 0
+        videoHeight = 0
         player.seekToDefaultPosition(queue.indexOfFirst { it.ref.id == next })
-        // Prepare the next placeholder so it gets the same authorization/error path as a native transition.
+        applyTrackAndSurfacePolicy()
+        if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady) {
+          player.pause()
+          error = surfaceUnavailable
+          publish()
+          return
+        }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
         publish()
@@ -515,14 +777,58 @@ internal class PlaybackEngine(
 
   override fun onEvents(player: Player, events: Player.Events) {
     if (closed) return
-    if (events.containsAny(Player.EVENT_TRACKS_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED) &&
-        player.playbackState == Player.STATE_READY && current != null && !recoveryPending &&
-        !player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
-      val failure = if (player.currentTracks.containsType(C.TRACK_TYPE_AUDIO)) decoderFailure else noAudio
-      fail(failure, player.playWhenReady)
-      return
+
+    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+      videoWidth = 0
+      videoHeight = 0
+      applyTrackAndSurfacePolicy()
+      if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady && player.playWhenReady) {
+        // Mixed queue transitioned into a video item while no video surface is active:
+        // pause rather than silently playing video audio in the background.
+        player.pause()
+        error = surfaceUnavailable
+        publish()
+        return
+      }
+      if (!loading && error == null) verifyActive()
     }
-    val nowPlaying = player.isPlaying && player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && error == null
+
+    if (events.contains(Player.EVENT_TRACKS_CHANGED)) {
+      pendingTrackReevaluation = false
+    }
+
+    val effective = effectiveMode()
+    val surfaceReady = VideoSurfaceRegistry.isSurfaceReady
+    val tracks = player.currentTracks
+    val audioSelected = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+    val videoSelected = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+
+    if (events.containsAny(
+          Player.EVENT_TRACKS_CHANGED,
+          Player.EVENT_PLAYBACK_STATE_CHANGED,
+        ) &&
+        player.playbackState == Player.STATE_READY && current != null && !recoveryPending &&
+        !pendingTrackReevaluation) {
+      val expectingVideo = shouldEnableVideoTrack(effective, surfaceReady)
+      val shouldValidate = effective == PlaybackMode.AUDIO_ONLY || expectingVideo
+      if (shouldValidate) {
+        val failure = validateReadyTracks(
+          effectiveMode = effective,
+          mediaKind = current?.media?.kind?.value,
+          hasAudio = tracks.containsType(C.TRACK_TYPE_AUDIO),
+          audioSelected = audioSelected,
+          hasVideo = tracks.containsType(C.TRACK_TYPE_VIDEO),
+          videoSelected = videoSelected,
+        )
+        if (failure != null) {
+          fail(failure, player.playWhenReady)
+          return
+        }
+      }
+    }
+
+    val nowPlaying = player.isPlaying && error == null &&
+      if (effective == PlaybackMode.VIDEO) (videoSelected && surfaceReady) else audioSelected
     if (nowPlaying != wasPlaying) {
       wasPlaying = nowPlaying
       lastActivityElapsedMs = SystemClock.elapsedRealtime()
@@ -532,7 +838,6 @@ internal class PlaybackEngine(
       main.removeCallbacks(checkpoint)
       if (player.isPlaying) main.postDelayed(checkpoint, 5_000)
     }
-    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !loading && error == null) verifyActive()
     if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_PLAY_WHEN_READY_CHANGED,
         Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
         Player.EVENT_PLAYBACK_STATE_CHANGED)) persist()
@@ -546,11 +851,18 @@ internal class PlaybackEngine(
 
   fun snapshot(): Bundle {
     val active = current
-    val selected = player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
-    val knownAudio = player.currentTracks.containsType(C.TRACK_TYPE_AUDIO)
+    val tracks = player.currentTracks
+    val audioSelected = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+    val knownAudio = tracks.containsType(C.TRACK_TYPE_AUDIO)
+    val videoSelected = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+    val knownVideo = tracks.containsType(C.TRACK_TYPE_VIDEO)
+    val surfaceReady = VideoSurfaceRegistry.isSurfaceReady
+    val effective = effectiveMode()
     val position = player.currentPosition.coerceAtLeast(0)
     val playState = player.playbackState
     val failure = error
+    val playingNow = player.isPlaying && failure == null &&
+      if (effective == PlaybackMode.VIDEO) (videoSelected && surfaceReady) else audioSelected
     val status = when {
       loading -> "loading"
       failure?.blocksSource == true -> "sourceUnavailable"
@@ -559,25 +871,39 @@ internal class PlaybackEngine(
       playState == Player.STATE_BUFFERING && player.playWhenReady -> "buffering"
       playState == Player.STATE_BUFFERING -> "loading"
       playState == Player.STATE_ENDED -> "ended"
-      player.isPlaying && selected -> "playing"
-      playState == Player.STATE_READY && player.playWhenReady -> "ready"
+      playingNow -> "playing"
+      playState == Player.STATE_READY && player.playWhenReady &&
+        (effective == PlaybackMode.AUDIO_ONLY || surfaceReady) -> "ready"
       else -> "paused"
     }
+    val hasAudioValue: Boolean? = when {
+      knownAudio || audioSelected -> true
+      failure == noAudio || (playState == Player.STATE_READY && tracks.groups.isNotEmpty()) -> false
+      else -> null
+    }
+    val hasVideoValue: Boolean? = when {
+      knownVideo || videoSelected -> true
+      failure == noVideo || (playState == Player.STATE_READY && tracks.groups.isNotEmpty()) -> false
+      else -> null
+    }
+
     return Bundle().apply {
       putString("status", status)
-      putString("mode", "audioOnly")
+      putString("mode", effective.wire)
+      putString("requestedMode", requestedMode.wire)
+      putBoolean("surfaceReady", surfaceReady)
       putBundle("current", active?.summary())
-      putBoolean("playing", player.isPlaying && selected && failure == null)
+      putBoolean("playing", playingNow)
       putBoolean("playIntent", player.playWhenReady)
       putBoolean("togglePauses", togglePauses(player.playWhenReady, playState == Player.STATE_ENDED, loading))
       putBoolean("buffering", playState == Player.STATE_BUFFERING)
       putLong("position", position)
       val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: active?.media?.metadata?.duration
       if (duration != null) putLong("duration", duration)
-      val effective = effectiveIndices()
+      val effectiveList = effectiveIndices()
       val activeRawIndex = if (active == null) -1 else player.currentMediaItemIndex
       putInt("index", activeRawIndex)
-      putInt("effectiveIndex", if (activeRawIndex < 0) -1 else effective.indexOf(activeRawIndex))
+      putInt("effectiveIndex", if (activeRawIndex < 0) -1 else effectiveList.indexOf(activeRawIndex))
       putInt("queueSize", queue.size)
       putInt("queueRevision", revision)
       putBoolean("shuffle", player.shuffleModeEnabled)
@@ -585,11 +911,15 @@ internal class PlaybackEngine(
       putBoolean("canSeek", !loading && player.isCurrentMediaItemSeekable)
       putBoolean("hasNext", player.hasNextMediaItem())
       putBoolean("hasPrevious", player.hasPreviousMediaItem() || player.isCurrentMediaItemSeekable)
-      if (knownAudio || selected) putBoolean("hasAudio", knownAudio || selected)
-      else if (failure == noAudio || playState == Player.STATE_READY) putBoolean("hasAudio", false)
-      putBoolean("audioSelected", selected)
+      if (hasAudioValue != null) putBoolean("hasAudio", hasAudioValue)
+      if (hasVideoValue != null) putBoolean("hasVideo", hasVideoValue)
+      putBoolean("audioSelected", audioSelected)
       putBoolean("videoDisabled", player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
-      putBoolean("videoSelected", player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO))
+      putBoolean("videoSelected", videoSelected)
+      if (videoWidth > 0) putInt("videoWidth", videoWidth)
+      if (videoHeight > 0) putInt("videoHeight", videoHeight)
+      putBoolean("canWatchVideo", active != null && canWatchVideo(active.media?.kind?.value, hasVideoValue, failure))
+      putBoolean("canListenAsAudio", active != null && canListenAsAudio(active.media?.kind?.value, hasAudioValue, failure))
       if (restoredAt != null) putLong("restoredAt", restoredAt!!)
       putBoolean("restoredPlayIntent", restoredPlayIntent)
       putLong("lastActivityElapsedMs", lastActivityElapsedMs)
@@ -647,9 +977,18 @@ internal class PlaybackEngine(
 
   fun persist() {
     if (loading || closed) return
-    val state = PlaybackCheckpoint(queue.map { it.ref }, current?.ref?.id, player.currentPosition.coerceAtLeast(0),
-      player.shuffleModeEnabled, shuffledIndices(), player.repeatMode, 0, player.playWhenReady,
-      ended = replayOnResume || player.playbackState == Player.STATE_ENDED)
+    val state = PlaybackCheckpoint(
+      queue = queue.map { it.ref },
+      currentId = current?.ref?.id,
+      position = player.currentPosition.coerceAtLeast(0),
+      shuffle = player.shuffleModeEnabled,
+      order = shuffledIndices(),
+      repeat = player.repeatMode,
+      updatedAt = 0,
+      playIntent = player.playWhenReady,
+      mode = requestedMode.wire,
+      ended = replayOnResume || player.playbackState == Player.STATE_ENDED,
+    )
     if (state == lastCheckpoint) return
     lastCheckpoint = state
     store.save(state.copy(updatedAt = System.currentTimeMillis()))
@@ -658,6 +997,11 @@ internal class PlaybackEngine(
   fun close() {
     persist()
     closed = true
+    VideoSurfaceRegistry.unbindEngine(this)
+    if (attachedSurface != null) {
+      player.clearVideoSurface(attachedSurface)
+      attachedSurface = null
+    }
     pendingReplies.forEach { it.second() }
     pendingReplies.clear()
     main.removeCallbacksAndMessages(null)
@@ -667,7 +1011,7 @@ internal class PlaybackEngine(
   }
 }
 
-private fun PlaybackException.playbackFailure(): PlaybackFailure = when (errorCode) {
+private fun PlaybackException.playbackFailure(mode: PlaybackMode): PlaybackFailure = when (errorCode) {
   PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> permissionDenied
   PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> missingMedia
   PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
@@ -675,6 +1019,7 @@ private fun PlaybackException.playbackFailure(): PlaybackFailure = when (errorCo
   PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> unsupportedMedia
   PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
   PlaybackException.ERROR_CODE_DECODING_FAILED,
-  PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> decoderFailure
+  PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+    if (mode == PlaybackMode.VIDEO) videoDecoderFailure else decoderFailure
   else -> unknownFailure
 }

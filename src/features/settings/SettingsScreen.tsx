@@ -52,6 +52,12 @@ const PlaybackTest:
   | typeof import('../playback/PlaybackTest').PlaybackTest
   | null = __DEV__ ? require('../playback/PlaybackTest').PlaybackTest : null;
 
+const VideoPlaybackTest:
+  | typeof import('../playback/VideoPlaybackTest').VideoPlaybackTest
+  | null = __DEV__
+  ? require('../playback/VideoPlaybackTest').VideoPlaybackTest
+  : null;
+
 const categories = [
   { id: 'vehicle', name: 'Vehicle', icon: 'car' },
   { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
@@ -310,7 +316,9 @@ export function SettingsScreen({
   const [category, setCategory] = useState<(typeof categories)[number]>(
     categories[0],
   );
-  const [systemTool, setSystemTool] = useState<'library' | 'playback'>();
+  const [systemTool, setSystemTool] = useState<
+    'library' | 'playback' | 'videoPlayback'
+  >();
   const tool = __DEV__ && Platform.OS === 'android' ? systemTool : undefined;
   const opacity = useRef(new Animated.Value(1)).current;
   const contentAnimation = useRef<Animated.CompositeAnimation | null>(null);
@@ -461,6 +469,8 @@ export function SettingsScreen({
                 ? 'Media Library Test'
                 : tool === 'playback'
                 ? 'Audio Playback Test'
+                : tool === 'videoPlayback'
+                ? 'Video Playback Test'
                 : category.name}
             </AppText>
             {tool ? (
@@ -490,6 +500,8 @@ export function SettingsScreen({
               <MediaLibraryTest />
             ) : tool === 'playback' && PlaybackTest ? (
               <PlaybackTest />
+            ) : tool === 'videoPlayback' && VideoPlaybackTest ? (
+              <VideoPlaybackTest />
             ) : (
               <ScrollView
                 key={category.id}
@@ -512,6 +524,7 @@ export function SettingsScreen({
                     onOpenMusic={onOpenMusic}
                     onOpenMediaLibrary={() => setSystemTool('library')}
                     onOpenPlayback={() => setSystemTool('playback')}
+                    onOpenVideoPlayback={() => setSystemTool('videoPlayback')}
                   />
                 )}
                 {category.id === 'about' && <AboutSettings />}

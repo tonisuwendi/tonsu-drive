@@ -1,3 +1,14 @@
+import {
+  ActivityIndicator,
+  Animated,
+  FlatList,
+  Image,
+  Modal,
+  PanResponder,
+  Pressable,
+  UIManager,
+  useWindowDimensions,
+} from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
 import { ConnectedMediaPanel } from '../src/features/media/ConnectedMediaPanel';
@@ -139,6 +150,22 @@ const youtubeStoppedSession: NativeMediaSession = {
   hasObservedPlayback: true,
   actions: ['play', 'next', 'previous'],
 };
+
+// Eagerly resolve React Native's lazy component getters before per-test timeouts begin
+// so cold-cache CI runs do not charge module transformation time to the first render test.
+beforeAll(() => {
+  expect([
+    ActivityIndicator,
+    Animated,
+    FlatList,
+    Image,
+    Modal,
+    PanResponder,
+    Pressable,
+    UIManager,
+    useWindowDimensions,
+  ]).toHaveLength(9);
+});
 
 beforeEach(() => {
   jest.clearAllMocks();

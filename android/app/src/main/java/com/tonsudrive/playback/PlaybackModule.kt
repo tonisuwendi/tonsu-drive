@@ -171,8 +171,15 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
         }
         putStringArrayList("mediaIds", ids)
         putStringArrayList("sources", sources)
-        if (action == "replace") putInt("startIndex", options.getInt("startIndex"))
+        if (action == "replace") {
+          putInt("startIndex", options.getInt("startIndex"))
+          if (options.hasKey("mode") && !options.isNull("mode")) {
+            putString("mode", options.getString("mode"))
+          }
+        }
       }
+      "setMode" -> putString("mode", requireNotNull(options.getString("mode")))
+      "suspendVideo" -> Unit
       "seek" -> putLong("position", options.getDouble("position").toLong())
       "repeat" -> putInt("mode", options.getInt("mode"))
       "shuffle" -> putBoolean("enabled", options.getBoolean("enabled"))

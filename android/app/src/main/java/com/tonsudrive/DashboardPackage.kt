@@ -4,6 +4,7 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.ReactApplicationContext
 import com.tonsudrive.library.MediaLibraryModule
 import com.tonsudrive.playback.PlaybackModule
+import com.tonsudrive.playback.TonsuVideoSurfaceManager
 
 class DashboardPackage : ReactPackage {
   @Suppress("OVERRIDE_DEPRECATION")
@@ -24,5 +25,6 @@ class DashboardPackage : ReactPackage {
       PreviewRoadManager(),
       WaveProgressManager(),
       VinylArtworkManager(),
+      TonsuVideoSurfaceManager(),
     )
 }

@@ -10,11 +10,13 @@ export function SystemSettings({
   onOpenMusic,
   onOpenMediaLibrary,
   onOpenPlayback,
+  onOpenVideoPlayback,
 }: {
   onRunSetup?: () => void;
   onOpenMusic?: () => void;
   onOpenMediaLibrary?: () => void;
   onOpenPlayback?: () => void;
+  onOpenVideoPlayback?: () => void;
 }) {
   const { savingSetup } = useLauncherPreferences();
   const system = useLauncherSystem({ permissions: true, home: true });
@@ -80,6 +82,14 @@ export function SystemSettings({
               <SettingsAction
                 label="Open audio playback test"
                 onPress={onOpenPlayback}
+              />
+            </SettingsRow>
+          )}
+          {onOpenVideoPlayback && (
+            <SettingsRow title="Video Playback Test">
+              <SettingsAction
+                label="Open video playback test"
+                onPress={onOpenVideoPlayback}
               />
             </SettingsRow>
           )}

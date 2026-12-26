@@ -65,6 +65,57 @@ adb push /tmp/tonsu-playback-fixtures/. /sdcard/Movies/TonsuPhaseTwo/
 - Test Google Maps guidance, phone and Bluetooth interruptions, noisy-output behavior, and switching to an external player. Check the media notification, steering wheel controls, and dashboard GPS and trip recording while playing.
 - Power-cycle at a known position, then reopen playback. Compare the recovered queue and position to the most recent checkpoint. Check startup, thermal behavior, and seek responsiveness on the head unit.
 
+## Shared Video Playback Foundation (M6.1)
+
+M6.1 extends the same service-owned Media3 engine to render local videos without introducing a second ExoPlayer, a second MediaSession, or a duplicate queue.
+
+### Playback modes and track validation
+
+- `requestedMode` (`"audioOnly"` | `"video"`) records the session presentation intent, while `mode` reports the effective presentation mode for the active queue entry.
+- **`audioOnly`**: Disables video and subtitle track selection, keeps the video surface detached, requires a selected audio track at `STATE_READY`, and continues supporting background playback (Tonsu Music behavior unchanged).
+- **`video`**: Enables hardware-accelerated video track selection when an active surface is ready, renders through the native `SurfaceView`, supports silent videos without requiring an audio track, and reports structured errors (`noPlayableVideoTrack`, `videoDecoderError`, `surfaceUnavailable`, `unsupportedMedia`) if a video track cannot be rendered. Video is never reported as `playing` without both a selected video track and a ready surface.
+
+### Native video surface ownership
+
+- `TonsuVideoSurfaceView` (`TonsuVideoSurfaceManager`, exported to React Native as `VideoSurfaceView`) wraps an Android `SurfaceView` inside a black `FrameLayout` and computes Fit dimensions (`computeFitDimensions`) preserving the video's display aspect ratio without stretching.
+- `VideoSurfaceRegistry` coordinates surface ownership strictly in-process on the main looper using `SurfaceOwnershipTracker`. External and untrusted MediaSession controllers are never granted `COMMAND_SET_VIDEO_SURFACE`.
+- Only the newest mounted active view holds surface ownership; delayed `surfaceDestroyed` or detach callbacks from an older unmounting screen cannot clear or hijack a newer screen's surface.
+
+### Seamless Watch Video / Listen as Audio and mixed queues
+
+- `playback.setMode('video' | 'audioOnly')` switches modes on the live `ExoPlayer` instance while preserving the current item, occurrence `entryId`, playback position, play/pause state, queue contents, shuffle order, and repeat mode.
+- When Media3 confirms a video has no playable audio track (`hasAudio === false`), `canListenAsAudio` is `false` and `setMode('audioOnly')` refuses cleanly rather than pretending the transition succeeded.
+- Mixed audio/video queues remain valid: when `requestedMode` is `"video"` and playback advances to an audio-only item, `effectivePresentationMode` resolves to `"audioOnly"` so the audio entry plays normally without requiring a video surface. Advancing to a subsequent video item resumes video mode when a surface is active, or pauses with `surfaceUnavailable` if no video surface is mounted.
+
+### Activity, background lifecycle, and persistence
+
+- In `video` mode, Activity pause (`onHostPause`), `surfaceDestroyed`, view detach, or `playback.suspendVideo()` immediately detaches the surface, disables video track decoding, pauses playback, and checkpoints state so video audio never continues silently in the background. Returning to the player re-attaches the surface at the preserved item and position ready to resume.
+- Explicit **Listen as Audio** (`setMode('audioOnly')`) transitions to standard background audio playback.
+- `PlaybackStore` retains checkpoint schema `version = 1` and accepts both `"audioOnly"` (default if omitted) and `"video"` modes with full backward compatibility for existing M2–M5 checkpoints. Restored checkpoints always load paused and never decode or auto-start visible video without an active surface.
+
+### Video Playback Test (debug-only)
+
+In `__DEV__` Android builds, open **Settings → System → Video Playback Test** (absent in release builds). Select a storage source and local video on the left to test native Fit rendering, transport controls, seeking, **Watch Video / Listen as Audio** switching, and live track/surface diagnostics on the right.
+
+#### Emulator verification steps
+
+```sh
+mkdir -p /tmp/tonsu-m61-fixtures
+ffmpeg -y -f lavfi -i smptebars=size=640x360:rate=24 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 30 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/tonsu-m61-fixtures/m61_colorbars_audio.mp4
+ffmpeg -y -f lavfi -i testsrc=size=480x360:rate=24 -t 20 -c:v libx264 -pix_fmt yuv420p -an /tmp/tonsu-m61-fixtures/m61_silent_4x3.mp4
+printf 'not-a-valid-mp4-container' > /tmp/tonsu-m61-fixtures/m61_corrupt.mp4
+adb shell mkdir -p /sdcard/Movies/TonsuVideoM61
+adb push /tmp/tonsu-m61-fixtures/. /sdcard/Movies/TonsuVideoM61/
+```
+
+1. Rescan **Internal shared storage** in **Settings → System → Media Library Test**, then open **Settings → System → Video Playback Test**.
+2. Play `m61_colorbars_audio.mp4`: verify 16:9 Fit color bars, `Mode: video`, `Surface: ready`, `Audio: selected`, `Video: selected · 640×360`, and advancing progress.
+3. Tap **Listen as Audio**, verify `Mode: audioOnly`, `Video: off`, preserved position, and identical queue `entryId`. Tap **Watch Video** and verify seamless return to `Mode: video` at the preserved position and `entryId`.
+4. While playing in `video` mode, press Android Home and verify playback pauses (`dumpsys media_session` reports `state=2 PAUSED`) with no background audio. Return to Tonsu Drive and confirm the paused frame and preserved position.
+5. Switch to **Listen as Audio**, press Play, press Android Home, and verify background audio continues (`state=3 PLAYING`).
+6. Play `m61_silent_4x3.mp4`: verify 4:3 pillarboxed Fit rendering, `Audio: off (avail: false)`, `Video: selected · 480×360`, and disabled **Listen as Audio** with unavailable notice.
+7. Play `m61_corrupt.mp4` and confirm structured error handling without false playing state.
+
 ## Limits and Phase 3
 
 Codec support depends on the device and Media3’s available extractors and decoders. Provider failures can surface only when Android signals a change, the active source is revalidated, or the next read fails. Abrupt power loss may discard the latest checkpoint. Standard system media controls target the live MediaSession. Playback after service shutdown starts from an explicit app controller connection. Physical ORCA G3 USB, audio routing, ACC, and steering wheel behavior need hardware testing.

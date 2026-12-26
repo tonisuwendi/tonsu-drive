@@ -21,6 +21,7 @@ export interface QueueEntry extends PlaybackMediaRef {
   artworkUri?: string;
 }
 
+export type PlaybackMode = 'audioOnly' | 'video';
 export type RepeatMode = 0 | 1 | 2;
 export type PlaybackStatus =
   | 'idle'
@@ -40,7 +41,10 @@ export interface PlaybackError {
     | 'missingMedia'
     | 'unsupportedMedia'
     | 'noPlayableAudioTrack'
+    | 'noPlayableVideoTrack'
     | 'decoderError'
+    | 'videoDecoderError'
+    | 'surfaceUnavailable'
     | 'backgroundStartDenied'
     | 'unknown';
   message: string;
@@ -48,7 +52,12 @@ export interface PlaybackError {
 
 export interface PlaybackState {
   status: PlaybackStatus;
-  mode: 'audioOnly';
+  /** Current effective presentation mode for the active queue item. */
+  mode: PlaybackMode;
+  /** Session-level requested presentation mode (distinguished from mixed-queue effective mode). */
+  requestedMode?: PlaybackMode;
+  /** Whether a valid native video surface is currently attached and ready. */
+  surfaceReady?: boolean;
   current: QueueEntry | null;
   playing: boolean;
   playIntent: boolean;
@@ -66,9 +75,14 @@ export interface PlaybackState {
   hasNext: boolean;
   hasPrevious: boolean;
   hasAudio?: boolean;
+  hasVideo?: boolean;
   audioSelected: boolean;
   videoDisabled: boolean;
   videoSelected: boolean;
+  videoWidth?: number;
+  videoHeight?: number;
+  canWatchVideo?: boolean;
+  canListenAsAudio?: boolean;
   restoredAt?: number;
   restoredPlayIntent: boolean;
   /** Comparable monotonic SystemClock.elapsedRealtime() ms of last genuine playback activity. */
@@ -108,28 +122,54 @@ async function send(action: string, options?: object) {
   return (await request<{ accepted: boolean }>(action, options)).accepted;
 }
 
+async function collectCatalogRefs(query: Omit<MediaQuery, 'offset' | 'limit'>) {
+  if (!mediaLibrary) throw new Error('Android media library is unavailable.');
+  const entries: PlaybackMediaRef[] = [];
+  while (entries.length < maxPlaybackQueue) {
+    const page = await mediaLibrary.native.getMedia({
+      ...query,
+      offset: entries.length,
+      limit: 100,
+    });
+    entries.push(...page.map(playbackRef));
+    if (page.length < 100) break;
+  }
+  return entries;
+}
+
 export const playback = {
   getState: () => request<PlaybackState>('state'),
   getQueue: (offset = 0, effective = false) =>
     request<QueuePage>('queue', { offset, effective }),
-  playEntry: (entry: PlaybackMediaRef) =>
-    send('replace', { entries: [entry], startIndex: 0 }),
-  playQueue: (entries: readonly PlaybackMediaRef[], startIndex = 0) =>
-    send('replace', { entries, startIndex }),
-  async playCatalog(query: Omit<MediaQuery, 'offset' | 'limit'>) {
-    if (!mediaLibrary) throw new Error('Android media library is unavailable.');
-    const entries: PlaybackMediaRef[] = [];
-    while (entries.length < maxPlaybackQueue) {
-      const page = await mediaLibrary.native.getMedia({
-        ...query,
-        offset: entries.length,
-        limit: 100,
-      });
-      entries.push(...page.map(playbackRef));
-      if (page.length < 100) break;
-    }
-    return entries.length > 0 && send('replace', { entries, startIndex: 0 });
+  playEntry: (entry: PlaybackMediaRef, mode: PlaybackMode = 'audioOnly') =>
+    send('replace', { entries: [entry], startIndex: 0, mode }),
+  playQueue: (
+    entries: readonly PlaybackMediaRef[],
+    startIndex = 0,
+    mode: PlaybackMode = 'audioOnly',
+  ) => send('replace', { entries, startIndex, mode }),
+  playVideoEntry: (entry: PlaybackMediaRef) =>
+    send('replace', { entries: [entry], startIndex: 0, mode: 'video' }),
+  playVideoQueue: (entries: readonly PlaybackMediaRef[], startIndex = 0) =>
+    send('replace', { entries, startIndex, mode: 'video' }),
+  async playCatalog(
+    query: Omit<MediaQuery, 'offset' | 'limit'>,
+    mode: PlaybackMode = 'audioOnly',
+  ) {
+    const entries = await collectCatalogRefs(query);
+    return (
+      entries.length > 0 && send('replace', { entries, startIndex: 0, mode })
+    );
   },
+  async playVideoCatalog(query: Omit<MediaQuery, 'offset' | 'limit' | 'kind'>) {
+    const entries = await collectCatalogRefs({ ...query, kind: 'video' });
+    return (
+      entries.length > 0 &&
+      send('replace', { entries, startIndex: 0, mode: 'video' })
+    );
+  },
+  setMode: (mode: PlaybackMode) => send('setMode', { mode }),
+  suspendVideo: () => send('suspendVideo'),
   play: () => send('play'),
   pause: () => send('pause'),
   toggle: () => send('toggle'),

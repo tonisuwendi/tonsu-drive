@@ -35,7 +35,7 @@ internal class PlaybackStore(context: Context) {
 
 internal fun encode(state: PlaybackCheckpoint): String = JSONObject().apply {
   put("version", 1)
-  put("mode", state.mode)
+  put("mode", PlaybackMode.fromWire(state.mode)?.wire ?: PlaybackMode.AUDIO_ONLY.wire)
   put("queue", JSONArray().apply {
     for (item in state.queue) put(JSONObject().apply {
       put("id", item.id)
@@ -53,21 +53,64 @@ internal fun encode(state: PlaybackCheckpoint): String = JSONObject().apply {
   put("ended", state.ended)
 }.toString()
 
+internal fun validateCheckpoint(
+  version: Int,
+  rawMode: String?,
+  queue: List<QueueRef>,
+  currentId: String?,
+  position: Long,
+  shuffle: Boolean,
+  order: List<Int>,
+  repeat: Int,
+  updatedAt: Long,
+  playIntent: Boolean,
+  ended: Boolean,
+): PlaybackCheckpoint? {
+  if (version != 1) return null
+  val mode = when {
+    rawMode.isNullOrBlank() -> PlaybackMode.AUDIO_ONLY.wire
+    PlaybackMode.fromWire(rawMode) != null -> rawMode
+    else -> return null
+  }
+  if (queue.size > MAX_QUEUE) return null
+  if (queue.map { it.id }.toSet().size != queue.size ||
+      queue.any { it.id.isBlank() || it.media.mediaId.isBlank() || it.media.sourceId.isBlank() }) return null
+  val validCurrentId = currentId?.takeIf { id -> queue.any { it.id == id } }
+  return PlaybackCheckpoint(
+    queue = queue,
+    currentId = validCurrentId,
+    position = position.coerceAtLeast(0),
+    shuffle = shuffle,
+    order = order.takeIf { validShuffleOrder(it, queue.size) }.orEmpty(),
+    repeat = repeat.coerceIn(0, 2),
+    updatedAt = updatedAt,
+    playIntent = playIntent,
+    mode = mode,
+    ended = ended,
+  )
+}
+
 internal fun decode(value: String): PlaybackCheckpoint? {
   val root = JSONObject(value)
-  if (root.optInt("version") != 1 || root.optString("mode") != "audioOnly") return null
   val rows = root.getJSONArray("queue")
   if (rows.length() > MAX_QUEUE) return null
   val queue = List(rows.length()) { index ->
     val item = rows.getJSONObject(index)
     QueueRef(item.getString("id"), MediaRef(item.getString("mediaId"), item.getString("sourceId")))
   }
-  if (queue.map { it.id }.toSet().size != queue.size ||
-      queue.any { it.id.isBlank() || it.media.mediaId.isBlank() || it.media.sourceId.isBlank() }) return null
   val rawOrder = root.optJSONArray("order")
   val order = if (rawOrder?.length() == queue.size) List(queue.size) { rawOrder.optInt(it, -1) } else emptyList()
-  val currentId = root.optString("currentId").takeIf { id -> queue.any { it.id == id } }
-  return PlaybackCheckpoint(queue, currentId, root.optLong("position").coerceAtLeast(0),
-    root.optBoolean("shuffle"), order.takeIf { validShuffleOrder(it, queue.size) }.orEmpty(),
-    root.optInt("repeat").coerceIn(0, 2), root.optLong("updatedAt"), root.optBoolean("playIntent"), ended = root.optBoolean("ended"))
+  return validateCheckpoint(
+    version = root.optInt("version"),
+    rawMode = root.optString("mode"),
+    queue = queue,
+    currentId = root.optString("currentId"),
+    position = root.optLong("position"),
+    shuffle = root.optBoolean("shuffle"),
+    order = order,
+    repeat = root.optInt("repeat"),
+    updatedAt = root.optLong("updatedAt"),
+    playIntent = root.optBoolean("playIntent"),
+    ended = root.optBoolean("ended"),
+  )
 }
