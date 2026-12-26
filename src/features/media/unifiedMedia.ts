@@ -27,6 +27,7 @@ export type UnifiedMediaSession = {
   builtInAppId?: BuiltInAppId;
   requestedMode?: PlaybackMode;
   togglePauses?: boolean;
+  canPlayVideoInBackground?: boolean;
   mediaId?: string;
   mediaSourceId?: string;
   mediaKind?: 'audio' | 'video';
@@ -291,6 +292,7 @@ export function buildInternalUnifiedSession(
     builtInAppId,
     requestedMode: state.requestedMode ?? state.mode,
     togglePauses: state.togglePauses,
+    canPlayVideoInBackground: state.canPlayVideoInBackground,
     mediaId: current.mediaId,
     mediaSourceId: current.sourceId,
     mediaKind: current.kind ?? undefined,

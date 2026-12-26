@@ -88,3 +88,7 @@ Physical ORCA G3 compatibility has not yet been validated with the Tonsu Drive A
 The initial physical device is an ORCA G3 based on the Allwinner T527 platform.
 
 Tonsu Drive is not yet intended for production use.
+
+### M6.4.1 video background playback
+
+Tonsu Video can continue its audio in the background on the shared player. See [video controls and verification](video-controls.md#m641-background-playback).

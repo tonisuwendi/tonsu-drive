@@ -268,6 +268,21 @@ export function VideoSettingsPopup({
                 }
               />
               <SettingRow
+                icon="headphones"
+                label="Background Playback"
+                description="Continue playing video audio when leaving the video player."
+                value={preferences.videoBackgroundPlayback ? 'On' : 'Off'}
+                role="switch"
+                selected={preferences.videoBackgroundPlayback}
+                accent={colors.accent}
+                onPress={() =>
+                  setPreference(
+                    'videoBackgroundPlayback',
+                    !preferences.videoBackgroundPlayback,
+                  )
+                }
+              />
+              <SettingRow
                 glyph="i"
                 label={titles.info}
                 disclose
@@ -377,6 +392,7 @@ function Notice({ children }: { children: string }) {
 
 function SettingRow({
   label,
+  description,
   value,
   icon,
   glyph,
@@ -388,6 +404,7 @@ function SettingRow({
   onPress,
 }: {
   label: string;
+  description?: string;
   value?: string;
   icon?: MusicIconName;
   glyph?: 'CC' | 'i';
@@ -401,6 +418,7 @@ function SettingRow({
   return (
     <Pressable
       accessibilityRole={role}
+      accessibilityHint={description}
       accessibilityLabel={
         role === 'switch' || !value ? label : `${label}, ${value}`
       }
@@ -423,15 +441,22 @@ function SettingRow({
           <AppText style={styles.glyphText}>{glyph}</AppText>
         </View>
       )}
-      <AppText
-        numberOfLines={1}
-        style={[
-          styles.label,
-          selected && role === 'radio' && { color: accent },
-        ]}
-      >
-        {label}
-      </AppText>
+      <View style={styles.label}>
+        <AppText
+          style={[
+            styles.labelText,
+            selected && role === 'radio' && { color: accent },
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </AppText>
+        {description && (
+          <AppText variant="caption" style={styles.secondary}>
+            {description}
+          </AppText>
+        )}
+      </View>
       {value && (
         <AppText
           numberOfLines={1}
@@ -519,7 +544,8 @@ const styles = StyleSheet.create({
   },
   selected: { backgroundColor: 'rgba(255, 255, 255, 0.07)' },
   pressed: { backgroundColor: 'rgba(255, 255, 255, 0.12)' },
-  label: { color: '#F5F7FA', flex: 1, fontWeight: '500' },
+  label: { flex: 1, minWidth: 0 },
+  labelText: { color: '#F5F7FA', fontWeight: '500' },
   secondary: { color: '#ADB9CA' },
   rowValue: { maxWidth: '48%', textAlign: 'right' },
   radio: {

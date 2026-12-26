@@ -73,7 +73,7 @@ M6.1 extends the same service-owned Media3 engine to render local videos without
 
 - `requestedMode` (`"audioOnly"` | `"video"`) records the session presentation intent, while `mode` reports the effective presentation mode for the active queue entry.
 - **`audioOnly`**: Disables video and subtitle track selection, keeps the video surface detached, requires a selected audio track at `STATE_READY`, and continues supporting background playback (Tonsu Music behavior unchanged).
-- **`video`**: Enables hardware-accelerated video track selection when an active surface is ready, renders through the native `SurfaceView`, supports silent videos without requiring an audio track, and reports structured errors (`noPlayableVideoTrack`, `videoDecoderError`, `surfaceUnavailable`, `unsupportedMedia`) if a video track cannot be rendered. Video is never reported as `playing` without both a selected video track and a ready surface.
+- **`video`**: Enables hardware-accelerated video track selection when an active surface is ready, renders through the native `SurfaceView`, supports silent videos without requiring an audio track, and reports structured errors (`noPlayableVideoTrack`, `videoDecoderError`, `surfaceUnavailable`, `unsupportedMedia`) if a video track cannot be rendered. Visible playback uses a ready surface and selected video track. With Background Playback enabled, selected audio can continue in video mode after the surface is detached.
 
 ### Native video surface ownership
 
@@ -85,11 +85,11 @@ M6.1 extends the same service-owned Media3 engine to render local videos without
 
 - `playback.setMode('video' | 'audioOnly')` switches modes on the live `ExoPlayer` instance while preserving the current item, occurrence `entryId`, playback position, play/pause state, queue contents, shuffle order, and repeat mode.
 - When Media3 confirms a video has no playable audio track (`hasAudio === false`), `canListenAsAudio` is `false` and `setMode('audioOnly')` refuses cleanly rather than pretending the transition succeeded.
-- Mixed audio/video queues remain valid: when `requestedMode` is `"video"` and playback advances to an audio-only item, `effectivePresentationMode` resolves to `"audioOnly"` so the audio entry plays normally without requiring a video surface. Advancing to a subsequent video item resumes video mode when a surface is active, or pauses with `surfaceUnavailable` if no video surface is mounted.
+- Mixed audio/video queues remain valid: when `requestedMode` is `"video"` and playback advances to an audio-only item, `effectivePresentationMode` resolves to `"audioOnly"` so the audio entry plays normally without requiring a video surface. A subsequent video item can play its audio in the background when Background Playback is enabled. Media3 must select a playable audio track for it to continue.
 
 ### Activity, background lifecycle, and persistence
 
-- In `video` mode, Activity pause (`onHostPause`), `surfaceDestroyed`, view detach, or `playback.suspendVideo()` immediately detaches the surface, disables video track decoding, pauses playback, and checkpoints state so video audio never continues silently in the background. Returning to the player re-attaches the surface at the preserved item and position ready to resume.
+- In `video` mode, Activity pause, surface destruction, and view detach release the presentation and disable video and subtitle tracks. The native engine reads Background Playback from the existing launcher settings. With it enabled, an already-playing video with selected audio keeps its play intent and video speed. Turning it off or leaving a silent video pauses playback. Returning attaches a surface and restores video and subtitle selection at the current position. The explicit debug suspend command still pauses video.
 - Explicit **Listen as Audio** (`setMode('audioOnly')`) transitions to standard background audio playback.
 - `PlaybackStore` retains checkpoint schema `version = 1` and accepts both `"audioOnly"` (default if omitted) and `"video"` modes with full backward compatibility for existing M2–M5 checkpoints. Restored checkpoints always load paused and never decode or auto-start visible video without an active surface.
 
@@ -111,7 +111,7 @@ adb push /tmp/tonsu-m61-fixtures/. /sdcard/Movies/TonsuVideoM61/
 1. Rescan **Internal shared storage** in **Settings → System → Media Library Test**, then open **Settings → System → Video Playback Test**.
 2. Play `m61_colorbars_audio.mp4`: verify 16:9 Fit color bars, `Mode: video`, `Surface: ready`, `Audio: selected`, `Video: selected · 640×360`, and advancing progress.
 3. Tap **Listen as Audio**, verify `Mode: audioOnly`, `Video: off`, preserved position, and identical queue `entryId`. Tap **Watch Video** and verify seamless return to `Mode: video` at the preserved position and `entryId`.
-4. While playing in `video` mode, press Android Home and verify playback pauses (`dumpsys media_session` reports `state=2 PAUSED`) with no background audio. Return to Tonsu Drive and confirm the paused frame and preserved position.
+4. While playing in `video` mode, press Android Home and verify playback resumes its background audio when enabled. Repeat with Background Playback off and verify a paused session. Return to Tonsu Drive and confirm the paused frame and preserved position.
 5. Switch to **Listen as Audio**, press Play, press Android Home, and verify background audio continues (`state=3 PLAYING`).
 6. Play `m61_silent_4x3.mp4`: verify 4:3 pillarboxed Fit rendering, `Audio: off (avail: false)`, `Video: selected · 480×360`, and disabled **Listen as Audio** with unavailable notice.
 7. Play `m61_corrupt.mp4` and confirm structured error handling without false playing state.

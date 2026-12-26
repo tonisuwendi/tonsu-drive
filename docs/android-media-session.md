@@ -36,7 +36,7 @@ Compatibility depends on each player publishing a valid session, metadata, suppo
 
 The dashboard uses the effective mode of the shared player to label internal playback. A video presented in audio-only mode is attributed to Tonsu Music. A video in video mode uses the Tonsu Video icon, the shared title and duration policies, and a cached static thumbnail. The same dashboard card serves showroom and driving layouts.
 
-Selecting metadata or artwork opens Tonsu Music Now Playing or the current Tonsu Video player. For paused video, the header preserves pause and position. The dashboard Play button carries a one-time request to the video player. The native engine checks the expected current queue entry, requested mode, and visible surface before playing. The video screen uses its existing surface owner for window and playback cleanup.
+Selecting metadata or artwork opens Tonsu Music Now Playing or the current Tonsu Video player. For paused video, the header preserves pause and position. Dashboard Play resumes eligible background video audio on the shared session. When background playback is disabled or audio eligibility has not been confirmed, it opens the visible player with a one-time play request. Native playback checks the expected entry, mode and surface for that request. The video screen uses its existing surface owner for window and playback cleanup.
 
 Up Next reads the existing effective queue and highlights the current entry. Video rows in a video-mode queue use landscape thumbnails and known durations. Audio rows retain their artwork treatment. Selecting an upcoming video from the dashboard opens the same visible player before issuing the queue command. External providers retain their Android-reported transport capabilities.
 

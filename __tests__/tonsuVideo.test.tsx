@@ -346,15 +346,21 @@ describe('Tonsu Video formatting and preferences', () => {
 
   test('persists gesture and aspect preferences and validates existing snapshots', () => {
     const older = decodePreferences(JSON.stringify({ version: 1 }));
-    expect(older).toMatchObject({ videoGestures: true, videoAspect: 'fit' });
+    expect(older).toMatchObject({
+      videoGestures: true,
+      videoAspect: 'fit',
+      videoBackgroundPlayback: true,
+    });
     const saved = encodePreferences({
       ...defaultPreferences,
       videoGestures: false,
       videoAspect: 'original',
+      videoBackgroundPlayback: false,
     });
     expect(decodePreferences(saved)).toMatchObject({
       videoGestures: false,
       videoAspect: 'original',
+      videoBackgroundPlayback: false,
     });
     expect(
       decodePreferences(

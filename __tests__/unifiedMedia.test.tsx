@@ -571,6 +571,17 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
       expect(playback.play).not.toHaveBeenCalled();
 
       internal.mockReturnValue({
+        state: { ...pausedVideoState, canPlayVideoInBackground: true },
+        error: undefined,
+      });
+      await act(async () => tree.update(render()));
+      const background = tree.root.findByType(MediaPanel).props.session!;
+      expect(background.builtInAppId).toBe('tonsu-video');
+      await act(async () => background.togglePlayback!());
+      expect(playback.toggle).toHaveBeenCalledTimes(1);
+      expect(openVideo).toHaveBeenCalledTimes(2);
+
+      internal.mockReturnValue({
         state: {
           ...pausedVideoState,
           mode: 'audioOnly',

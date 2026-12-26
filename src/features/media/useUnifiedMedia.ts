@@ -232,7 +232,11 @@ export function useUnifiedMedia({
   const togglePlayback = useMemo(() => {
     if (!session || !session.canPlayPause) return undefined;
     if (session.origin === 'internal') {
-      if (session.builtInAppId === 'tonsu-video' && !session.togglePauses) {
+      if (
+        session.builtInAppId === 'tonsu-video' &&
+        !session.togglePauses &&
+        !session.canPlayVideoInBackground
+      ) {
         const currentEntryId = session.currentEntryId;
         return onOpenTonsuVideo && currentEntryId
           ? () => {
@@ -250,7 +254,11 @@ export function useUnifiedMedia({
       return () => {
         const active = activeSessionRef.current;
         if (active?.builtInAppId !== session.builtInAppId) return;
-        if (active?.builtInAppId === 'tonsu-video' && !active.togglePauses)
+        if (
+          active?.builtInAppId === 'tonsu-video' &&
+          !active.togglePauses &&
+          !active.canPlayVideoInBackground
+        )
           return;
         toggle();
       };

@@ -89,6 +89,7 @@ export interface PlaybackState {
   requestedMode?: PlaybackMode;
   /** Whether a valid native video surface is currently attached and ready. */
   surfaceReady?: boolean;
+  canPlayVideoInBackground?: boolean;
   current: QueueEntry | null;
   playing: boolean;
   playIntent: boolean;

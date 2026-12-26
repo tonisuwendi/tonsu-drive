@@ -66,6 +66,7 @@ export type LauncherPreferences = DashboardPreferences & {
   tripCompletionDelayMinutes: (typeof tripCompletionDelays)[number];
   videoViewMode: VideoViewMode;
   videoGestures: boolean;
+  videoBackgroundPlayback: boolean;
   videoAspect: VideoAspect;
 };
 
@@ -82,6 +83,7 @@ export const defaultPreferences: LauncherPreferences = {
   tripCompletionDelayMinutes: 30,
   videoViewMode: 'grid',
   videoGestures: true,
+  videoBackgroundPlayback: true,
   videoAspect: 'fit',
 };
 
@@ -199,6 +201,11 @@ export function decodeLauncherSnapshot(raw: string | null): {
         showroomDelays,
         saved.showroomDelaySeconds,
         defaultPreferences.showroomDelaySeconds,
+      ),
+      videoBackgroundPlayback: option(
+        [true, false],
+        saved.videoBackgroundPlayback,
+        defaultPreferences.videoBackgroundPlayback,
       ),
       videoGestures: option(
         [true, false],

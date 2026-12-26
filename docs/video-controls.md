@@ -134,3 +134,17 @@ When Tonsu Drive is the Android Home launcher, pressing system Home from the vid
 Reopening a paused video from the dashboard prepares its new surface at the saved position. A decoder error from the previous surface is cleared before the player reports the new surface as ready. Dashboard Play waits until the player can accept the explicit play request. If the decoder fails on the reopened surface, the player retries once at the same position. A repeated failure appears on the current item and keeps the queue in place.
 
 Double-tap, horizontal swipe, and progress-bar seeks share the native seek path. If the video decoder fails while preparing a seek, the engine retries once at that target in the same queue entry. If playback still fails, the error appears on that entry. Normal queue advancement still occurs when a video reaches its end or the user selects Next. On the Android emulator, ordinary H.264 playback prefers Android's software decoder to avoid the Goldfish decoder's seek-related flush failures. Physical head units keep the default Media3 decoder selection.
+
+## M6.4.1 Background Playback
+
+**Video settings → Background Playback** is on by default and saved with existing launcher preferences. It keeps playing audio when a visible video with a selected audio track is left. Silent videos and videos paused by the user stay paused. Returning to the player restores video and subtitle selection at the current position. The split queue keeps the same surface.
+
+This uses the existing player, MediaSession, queue and audio focus. Background video keeps the Tonsu Video identity and selected video speed. **Listen as Audio** explicitly opens Tonsu Music at 1×, with **Watch Video** available to return.
+
+### Emulator verification
+
+On Android 13 at 1280 × 720, the original MediaSession continued playing after Home and while Chrome was foregrounded. It retained Tonsu Video identity and 1.5× speed. Dashboard Pause and Play targeted the same session. The dashboard resumed visible playback from the advanced position, and a paused session stayed paused on reopening. The queue advanced at the end of a clip, dashboard Next retained playback for the next audible clip, and selecting a silent video stopped background playback on that entry. Selecting an upcoming video from the dashboard queue opened the player.
+
+The split queue left playback active. Listen as Audio and Watch Video preserved the same item and position and restored the 1.5× video speed. Three quick Home and player reopen cycles preserved the paused state, shuffle and repeat selections. Turning Background Playback off restored pause on Home, and the choice survived a process restart. A synthetic local tone played by Chrome took audio focus, paused Tonsu Drive, and became the selected dashboard session. Android diagnostics showed the video surface disconnecting on exit and the brightness override returning to its default value.
+
+Passed TypeScript, formatting, 184 Jest tests, 59 Kotlin tests and Android debug assembly. ESLint reported two existing Music UI warnings. Timing continuity was checked through position snapshots. Physical ORCA G3 performance and detailed audio/video sync remain unverified.
