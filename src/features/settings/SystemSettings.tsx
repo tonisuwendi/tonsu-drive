@@ -8,12 +8,14 @@ import { AppPairProbe } from './AppPairProbe';
 export function SystemSettings({
   onRunSetup,
   onOpenMusic,
+  onOpenVideo,
   onOpenMediaLibrary,
   onOpenPlayback,
   onOpenVideoPlayback,
 }: {
   onRunSetup?: () => void;
   onOpenMusic?: () => void;
+  onOpenVideo?: () => void;
   onOpenMediaLibrary?: () => void;
   onOpenPlayback?: () => void;
   onOpenVideoPlayback?: () => void;
@@ -64,6 +66,14 @@ export function SystemSettings({
             detail="Local music player for device and USB audio."
           >
             <SettingsAction label="Open Tonsu Music" onPress={onOpenMusic} />
+          </SettingsRow>
+        )}
+        {Platform.OS === 'android' && onOpenVideo && (
+          <SettingsRow
+            title="Tonsu Video"
+            detail="Local video player for device and USB videos."
+          >
+            <SettingsAction label="Open Tonsu Video" onPress={onOpenVideo} />
           </SettingsRow>
         )}
       </SettingsGroup>

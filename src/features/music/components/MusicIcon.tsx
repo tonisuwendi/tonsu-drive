@@ -16,6 +16,7 @@ const musicIcons = {
   back: require('../assets/icons/back.png'),
   disc: require('../assets/icons/disc.png'),
   videoAudio: require('../assets/icons/video-audio.png'),
+  headphones: require('../assets/icons/headphones.png'),
   heart: require('../assets/icons/heart.png'),
   heartFilled: require('../assets/icons/heart-filled.png'),
   collections: require('../assets/icons/collections.png'),

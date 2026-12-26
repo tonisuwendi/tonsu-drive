@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.CancellationSignal
 import java.util.UUID
 
-internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media-library.db", null, 1) {
+internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media-library.db", null, 2) {
   init { setWriteAheadLoggingEnabled(true) }
 
   override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
@@ -32,6 +32,7 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
         uri TEXT NOT NULL, filename TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT,
         size INTEGER, modified INTEGER, folder TEXT NOT NULL, row_id INTEGER,
         title TEXT, artist TEXT, album TEXT, duration INTEGER, artwork INTEGER, has_audio INTEGER,
+        width INTEGER, height INTEGER,
         scan TEXT NOT NULL, PRIMARY KEY(source, uri)
       )
     """.trimIndent())
@@ -40,8 +41,18 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     db.execSQL("CREATE INDEX folder_children ON folders(source, parent)")
   }
 
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-    error("Missing media catalog migration from $oldVersion to $newVersion")
+  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    if (oldVersion < 2) {
+      db.execSQL("ALTER TABLE media ADD COLUMN width INTEGER")
+      db.execSQL("ALTER TABLE media ADD COLUMN height INTEGER")
+      val placeholders = genericMediaTags.joinToString(",") { "?" }
+      val args = genericMediaTags.toTypedArray()
+      // Clean previously stored generic platform/placeholder tags (e.g. "YouTube") so existing
+      // catalog entries immediately resolve, sort, and search by their meaningful filename.
+      db.execSQL("UPDATE media SET title = NULL WHERE title IS NOT NULL AND LOWER(TRIM(title)) IN ($placeholders)", args)
+      db.execSQL("UPDATE media SET artist = NULL WHERE artist IS NOT NULL AND LOWER(TRIM(artist)) IN ($placeholders)", args)
+    }
+  }
 
   fun savedSources(): Map<String, MediaSource> =
     readableDatabase.rawQuery("SELECT id, name, type, strategy, tree, volume, last_scan FROM sources", null).use { rows ->
@@ -142,7 +153,7 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     val sql = """
       $cte
       SELECT id, source, uri, filename, kind, mime, size, modified, folder,
-        title, artist, album, duration, artwork, has_audio
+        title, artist, album, duration, artwork, has_audio, width, height
       FROM ($ranked) WHERE 1=1 $where
       ORDER BY $order, id LIMIT ${query.limit} OFFSET ${query.offset}
     """.trimIndent()
@@ -161,7 +172,7 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
       val ranked = rankedEntries("m.source = ? AND m.id IN ($slots) AND ${access.sql}")
       readableDatabase.rawQuery("""
         SELECT id, source, uri, filename, kind, mime, size, modified, folder,
-          title, artist, album, duration, artwork, has_audio FROM ($ranked)
+          title, artist, album, duration, artwork, has_audio, width, height FROM ($ranked)
       """.trimIndent(), arrayOf(source) + batch.toTypedArray() + access.args).use { rows ->
         buildList { while (rows.moveToNext()) add(rows.catalogEntry()) }
       }
@@ -178,16 +189,30 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     }
 
   fun folders(source: MediaSource, parent: String, offset: Int, limit: Int, access: CatalogAccess): List<Folder> {
+    val matchCondition = if (source.tree != null) {
+      "m.folder = f.id"
+    } else {
+      "(m.folder = f.id OR substr(m.folder, 1, length(f.id) + 1) = f.id || '/')"
+    }
     val accessible = if (source.tree != null) "" else """
       AND EXISTS (SELECT 1 FROM media m WHERE m.source = f.source AND
-        (m.folder = f.id OR substr(m.folder, 1, length(f.id) + 1) = f.id || '/') AND ${access.sql})
+        $matchCondition AND ${access.sql})
     """.trimIndent()
-    val args = arrayOf(source.id, parent) + if (source.tree == null) access.args else emptyArray()
+    val countSubquery = """
+      (SELECT COUNT(DISTINCT m.id) FROM media m WHERE m.source = f.source AND m.kind = 'video' AND
+        $matchCondition AND ${access.sql})
+    """.trimIndent()
+    val args = access.args + arrayOf(source.id, parent) + if (source.tree == null) access.args else emptyArray()
     return readableDatabase.rawQuery("""
-      SELECT f.id, f.parent, f.name FROM folders f WHERE f.source = ? AND f.parent = ?
+      SELECT f.id, f.parent, f.name, $countSubquery AS video_count FROM folders f WHERE f.source = ? AND f.parent = ?
       $accessible ORDER BY f.name COLLATE NOCASE, f.id LIMIT $limit OFFSET $offset
     """.trimIndent(), args).use { rows ->
-      buildList { while (rows.moveToNext()) add(Folder(rows.getString(0), rows.string(1), rows.getString(2))) }
+      buildList {
+        while (rows.moveToNext()) {
+          val vc = if (rows.isNull(3)) null else rows.getInt(3)
+          add(Folder(rows.getString(0), rows.string(1), rows.getString(2), vc))
+        }
+      }
     }
   }
 
@@ -227,11 +252,16 @@ internal class ScanSink(
 
   fun cachedMetadata(entry: MediaEntry): MediaMetadata? =
     db.rawQuery("""
-      SELECT size, modified, title, artist, album, duration, artwork, has_audio FROM media
+      SELECT size, modified, title, artist, album, duration, artwork, has_audio, width, height FROM media
       WHERE source = ? AND uri = ?
     """.trimIndent(), arrayOf(source, entry.uri)).use {
-      if (it.moveToFirst() && canReuseMetadata(it.number(0), it.number(1), entry)) it.metadata(2)
-      else null
+      if (it.moveToFirst() && canReuseMetadata(it.number(0), it.number(1), entry)) {
+        val cached = it.metadata(2)
+        // Re-enrich videos missing duration or dimensions (e.g. upgraded fMP4 rows).
+        if (entry.kind == MediaKind.VIDEO && (cached.duration == null || cached.width == null || cached.height == null)) {
+          null
+        } else cached
+      } else null
     }
 
   fun media(entry: MediaEntry) {
@@ -253,6 +283,8 @@ internal class ScanSink(
       put("duration", metadata.duration)
       put("artwork", metadata.artwork)
       put("has_audio", metadata.hasAudio)
+      put("width", metadata.width)
+      put("height", metadata.height)
       put("scan", generation)
     })
     stats = when (entry.kind) {
@@ -271,14 +303,28 @@ internal class ScanSink(
 }
 
 private fun Cursor.metadata(index: Int) = MediaMetadata(
-  string(index), string(index + 1), string(index + 2), number(index + 3),
-  number(index + 4)?.let { it != 0L }, number(index + 5)?.let { it != 0L },
+  string(index),
+  string(index + 1),
+  string(index + 2),
+  number(index + 3),
+  number(index + 4)?.let { it != 0L },
+  number(index + 5)?.let { it != 0L },
+  number(index + 6)?.toInt()?.takeIf { it > 0 },
+  number(index + 7)?.toInt()?.takeIf { it > 0 },
 )
 
-private fun Cursor.catalogEntry() = CatalogEntry(getString(1), MediaEntry(
-  getString(0), getString(2), getString(3), if (getString(4) == "audio") MediaKind.AUDIO else MediaKind.VIDEO,
-  string(5), number(6), number(7), getString(8), metadata = metadata(9),
-))
+private fun Cursor.catalogEntry(): CatalogEntry {
+  val filename = getString(3)
+  val rawMeta = metadata(9)
+  val normalizedMeta = rawMeta.copy(
+    title = resolveStoredTitle(rawMeta.title, filename),
+    artist = resolveEffectiveArtist(rawMeta.artist),
+  )
+  return CatalogEntry(getString(1), MediaEntry(
+    getString(0), getString(2), filename, if (getString(4) == "audio") MediaKind.AUDIO else MediaKind.VIDEO,
+    string(5), number(6), number(7), getString(8), metadata = normalizedMeta,
+  ))
+}
 
 private inline fun <T> SQLiteDatabase.transaction(block: SQLiteDatabase.() -> T): T {
   beginTransactionNonExclusive()

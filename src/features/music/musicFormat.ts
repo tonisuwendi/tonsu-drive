@@ -6,6 +6,7 @@ import type {
 } from '../playback/playback';
 import {
   formatDisplayMetadata,
+  formatVideoDisplayMetadata,
   type DisplayMetadata,
 } from './mediaDisplayFormatter';
 
@@ -53,6 +54,13 @@ export function displayTrackTitle(
 
 /** Resolve formatted display metadata for a catalog MediaEntry. */
 export function entryDisplayMetadata(entry: MediaEntry): DisplayMetadata {
+  if (entry.kind === 'video') {
+    return formatVideoDisplayMetadata({
+      title: entry.title,
+      artist: entry.artist,
+      filename: entry.filename,
+    });
+  }
   return formatDisplayMetadata({
     title: entry.title,
     artist: entry.artist,
@@ -64,10 +72,18 @@ export function entryDisplayMetadata(entry: MediaEntry): DisplayMetadata {
 
 /** Resolve formatted display metadata for an active playback QueueEntry. */
 export function queueDisplayMetadata(entry: QueueEntry): DisplayMetadata {
+  if (entry.kind === 'video') {
+    return formatVideoDisplayMetadata({
+      title: entry.title,
+      artist: entry.artist,
+      filename: entry.filename,
+    });
+  }
   return formatDisplayMetadata({
     title: entry.title,
     artist: entry.artist,
     album: entry.album,
+    filename: entry.filename,
   });
 }
 

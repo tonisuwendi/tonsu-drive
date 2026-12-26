@@ -26,7 +26,12 @@ internal data class MediaSource(
     (access == Access.GRANTED || access == Access.PARTIAL)
 }
 
-internal data class Folder(val id: String, val parent: String?, val name: String)
+internal data class Folder(
+  val id: String,
+  val parent: String?,
+  val name: String,
+  val videoCount: Int? = null,
+)
 
 internal data class MediaEntry(
   val id: String,
@@ -48,6 +53,8 @@ internal data class MediaMetadata(
   val duration: Long? = null,
   val artwork: Boolean? = null,
   val hasAudio: Boolean? = null,
+  val width: Int? = null,
+  val height: Int? = null,
 )
 
 internal data class LibraryQuery(
@@ -107,6 +114,108 @@ internal fun documentIdentity(authority: String, documentId: String): String {
 internal fun parentPath(path: String): String = path.substringBeforeLast('/', "")
 internal fun cleanMetadata(value: String?): String? =
   value?.trim()?.takeUnless { it.isEmpty() || it == "<unknown>" }
+
+internal val genericMediaTags = setOf(
+  "youtube",
+  "youtube video",
+  "tiktok",
+  "instagram",
+  "facebook",
+  "twitter",
+  "whatsapp",
+  "whatsapp video",
+  "telegram",
+  "snapchat",
+  "vimeo",
+  "dailymotion",
+  "bilibili",
+  "video",
+  "movie",
+  "clip",
+  "untitled",
+  "untitled video",
+  "unknown",
+  "<unknown>",
+  "none",
+  "null",
+  "n/a",
+  "na",
+  "default",
+  "media",
+  "videoplayback",
+  "download",
+  "downloaded video",
+  "screen recording",
+  "camera",
+  "mp4",
+  "mkv",
+  "webm",
+  "mov",
+)
+
+private val trailingPunctuationRegex = Regex("[\\s._\\-:;!?]+$")
+private val leadingPunctuationRegex = Regex("^[\\s._\\-:;!?]+")
+private val genericFolderNames = setOf("movies", "videos", "video", "download", "downloads", "dcim", "camera", "music")
+
+private fun normalizedTagKey(value: String): String =
+  value.trim()
+    .replace(leadingPunctuationRegex, "")
+    .replace(trailingPunctuationRegex, "")
+    .lowercase(Locale.ROOT)
+    .replace(Regex("\\s+"), " ")
+
+/**
+ * Returns true only when [value] is an exact, uninformative platform or placeholder tag
+ * (e.g. "YouTube", "TikTok", "Video", "Untitled") rather than a legitimate title that
+ * happens to contain one of those words (e.g. "YouTube Rewind 2024").
+ */
+internal fun isGenericMetadataTag(value: String?): Boolean {
+  val cleaned = cleanMetadata(value) ?: return true
+  val key = normalizedTagKey(cleaned)
+  if (key.isEmpty()) return true
+  return key in genericMediaTags
+}
+
+internal fun filenameStem(filename: String?): String? {
+  val raw = filename?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  val dot = raw.lastIndexOf('.')
+  val stem = if (dot > 0) raw.substring(0, dot) else raw
+  return stem.trim().takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Resolves the stored catalog title: preserves meaningful embedded titles,
+ * drops generic/uninformative tags or redundant copies of the filename stem so
+ * COALESCE(title, filename) resolves cleanly to the meaningful filename.
+ */
+internal fun resolveStoredTitle(rawTitle: String?, filename: String?): String? {
+  val cleaned = cleanMetadata(rawTitle) ?: return null
+  val stem = filenameStem(filename)
+  if (stem != null && cleaned.equals(stem, ignoreCase = false)) return null
+  if (stem != null) {
+    val key = normalizedTagKey(cleaned)
+    if (key in genericMediaTags || key in genericFolderNames) return null
+  } else if (isGenericMetadataTag(cleaned)) {
+    return null
+  }
+  return cleaned
+}
+
+/**
+ * Resolves the display/effective title consistently across catalog, playback state,
+ * MediaSession metadata, and queue entries.
+ */
+internal fun resolveEffectiveTitle(rawTitle: String?, filename: String?): String? =
+  resolveStoredTitle(rawTitle, filename) ?: filenameStem(filename) ?: cleanMetadata(rawTitle)
+
+/**
+ * Drops generic platform/placeholder artist tags (e.g. "YouTube" on downloaded videos)
+ * while preserving real embedded artists.
+ */
+internal fun resolveEffectiveArtist(rawArtist: String?): String? {
+  val cleaned = cleanMetadata(rawArtist) ?: return null
+  return if (isGenericMetadataTag(cleaned)) null else cleaned
+}
 
 internal fun canReuseMetadata(previousSize: Long?, previousModified: Long?, entry: MediaEntry): Boolean =
   entry.size != null && entry.modified != null && previousSize == entry.size && previousModified == entry.modified

@@ -49,9 +49,11 @@ const RETURN_LABELS: Record<MusicTab, string> = {
 function TonsuMusicShell({
   initialTab,
   onClose,
+  onWatchVideo,
 }: {
   initialTab?: MusicTab;
   onClose: () => void;
+  onWatchVideo?: () => void;
 }) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -100,9 +102,10 @@ function TonsuMusicShell({
 
   // Resolve hero artwork + adaptive ambient palette ONCE at shell level so the
   // ambient background can extend seamlessly behind the header on Now Playing.
+  // Decode video thumbnails at 640px so landscape 16:9 artwork stays crisp.
   const current = session.current;
   const { artwork } = useTrackArtwork(current?.mediaId, current?.sourceId, {
-    maxSize: 512,
+    maxSize: current?.kind === 'video' ? 640 : 512,
     includePalette: true,
   });
 
@@ -263,6 +266,7 @@ function TonsuMusicShell({
             topInsetOffset={topPad + headerHeight}
             onBrowseSongs={() => switchTab('songs')}
             onBrowseFolders={() => switchTab('folders')}
+            onWatchVideo={onWatchVideo}
           />
         ) : tab === 'songs' ? (
           <SongsView onOpenFolders={() => switchTab('folders')} />
@@ -311,9 +315,11 @@ function TonsuMusicShell({
 export function TonsuMusicScreen({
   initialTab,
   onClose,
+  onWatchVideo,
 }: {
   initialTab?: MusicTab;
   onClose: () => void;
+  onWatchVideo?: () => void;
 }) {
   return (
     <Modal
@@ -326,7 +332,11 @@ export function TonsuMusicScreen({
       onRequestClose={onClose}
     >
       <MusicProvider>
-        <TonsuMusicShell initialTab={initialTab} onClose={onClose} />
+        <TonsuMusicShell
+          initialTab={initialTab}
+          onClose={onClose}
+          onWatchVideo={onWatchVideo}
+        />
       </MusicProvider>
     </Modal>
   );

@@ -8,14 +8,16 @@ import com.tonsudrive.library.Access
 import com.tonsudrive.library.Availability
 import com.tonsudrive.library.MediaEntry
 import com.tonsudrive.library.MediaLibrary
+import com.tonsudrive.library.resolveEffectiveArtist
+import com.tonsudrive.library.resolveEffectiveTitle
 import java.io.FileNotFoundException
 
 internal data class ResolvedItem(val ref: QueueRef, val media: MediaEntry?, val failure: PlaybackFailure?) {
   fun item(): MediaItem = MediaItem.Builder().setMediaId(ref.id)
     .setUri(media?.uri ?: "tonsu-unavailable://queue/${ref.id}")
     .setMediaMetadata(MediaMetadata.Builder()
-      .setTitle(media?.metadata?.title ?: media?.filename)
-      .setArtist(media?.metadata?.artist)
+      .setTitle(resolveEffectiveTitle(media?.metadata?.title, media?.filename))
+      .setArtist(resolveEffectiveArtist(media?.metadata?.artist))
       .setAlbumTitle(media?.metadata?.album)
       .build())
     .build()

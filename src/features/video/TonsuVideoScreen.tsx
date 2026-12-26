@@ -1,0 +1,372 @@
+import { useCallback, useRef, useState } from 'react';
+import { Modal, Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText } from '../../components/ui/AppText';
+import { useTheme } from '../../design-system/ThemeProvider';
+import { radius, spacing, touchTarget } from '../../design-system/tokens';
+import { HeaderClock } from '../dashboard/components/HeaderClock';
+import type { MediaEntry } from '../media-library/mediaLibrary';
+import { MusicIcon, type MusicIconName } from '../music/components/MusicIcon';
+import { VideoActionSheet } from './components/VideoActionSheet';
+import { VideoFoldersView } from './components/VideoFoldersView';
+import { VideoPlayerView } from './components/VideoPlayerView';
+import { VideosView } from './components/VideosView';
+import {
+  VideoProvider,
+  useVideoFeedback,
+  useVideoSession,
+  type VideoCollectionScope,
+} from './VideoContext';
+
+export type VideoTab = 'videos' | 'folders';
+
+const TABS: readonly { id: VideoTab; label: string; icon: MusicIconName }[] = [
+  { id: 'videos', label: 'Videos', icon: 'videoAudio' },
+  { id: 'folders', label: 'Folders', icon: 'folder' },
+];
+
+function TonsuVideoShell({
+  initialPlayerOpen = false,
+  autoSwitchToVideo = false,
+  onClose,
+  onOpenMusicNowPlaying,
+}: {
+  initialPlayerOpen?: boolean;
+  autoSwitchToVideo?: boolean;
+  onClose: () => void;
+  onOpenMusicNowPlaying: () => void;
+}) {
+  const { colors, mode } = useTheme();
+  const dark = mode === 'dark';
+  const insets = useSafeAreaInsets();
+  const session = useVideoSession();
+  const feedback = useVideoFeedback();
+
+  const [tab, setTab] = useState<VideoTab>('videos');
+  const [playerOpen, setPlayerOpen] = useState(initialPlayerOpen);
+  const [playerAutoSwitch, setPlayerAutoSwitch] = useState(autoSwitchToVideo);
+  const lastLaunchRef = useRef(0);
+
+  const handlePlayCollection = useCallback(
+    (
+      scope: VideoCollectionScope,
+      options?: { selected?: MediaEntry; shuffle?: boolean },
+    ) => {
+      const token = ++lastLaunchRef.current;
+      setPlayerAutoSwitch(false);
+      setPlayerOpen(true);
+      session.controls.playVideoCollection(scope, options).then(ok => {
+        if (!ok && lastLaunchRef.current === token) {
+          feedback.showToast('Unable to start video playback');
+        }
+      });
+    },
+    [feedback, session.controls],
+  );
+
+  const handleResumeCurrent = useCallback(() => {
+    setPlayerAutoSwitch(session.requestedMode !== 'video');
+    setPlayerOpen(true);
+  }, [session.requestedMode]);
+
+  const handleActionPlayVideo = useCallback(
+    (entry: MediaEntry) => {
+      handlePlayCollection(
+        { source: entry.sourceId, kind: 'video' },
+        { selected: entry },
+      );
+    },
+    [handlePlayCollection],
+  );
+
+  const handleActionListenAsAudio = useCallback(
+    async (entry: MediaEntry) => {
+      const ok = await session.controls.playEntryAsAudio(entry);
+      if (ok) {
+        onOpenMusicNowPlaying();
+      } else {
+        feedback.showToast('Unable to play audio from this video');
+      }
+    },
+    [feedback, onOpenMusicNowPlaying, session.controls],
+  );
+
+  const handleExitPlayer = useCallback(() => {
+    setPlayerAutoSwitch(false);
+    setPlayerOpen(false);
+  }, []);
+
+  const hairline = dark
+    ? 'rgba(255, 255, 255, 0.09)'
+    : 'rgba(16, 24, 36, 0.08)';
+  const tabTrayBg = dark
+    ? 'rgba(255, 255, 255, 0.06)'
+    : 'rgba(16, 24, 36, 0.055)';
+  const tabActiveBg = dark ? 'rgba(255, 255, 255, 0.14)' : colors.surface;
+  const topPad = Math.max(insets.top, 8);
+
+  return (
+    <View style={styles.shellContainer}>
+      {/* Keep library mounted (hidden while player is open) so returning from playback preserves scroll position and filters */}
+      <View
+        testID="tonsu-video-screen"
+        style={[
+          styles.root,
+          playerOpen && styles.hiddenPane,
+          {
+            backgroundColor: colors.canvasBase,
+            paddingTop: topPad,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}
+      >
+        <StatusBar hidden />
+
+        {/* Header matching Tonsu Music language: Left Home/Brand, Center 2-tab pill, Right Clock */}
+        <View
+          style={[
+            styles.header,
+            {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: hairline,
+            },
+          ]}
+        >
+          <View style={styles.headerLeft}>
+            <Pressable
+              testID="video-close-button"
+              accessibilityRole="button"
+              accessibilityLabel="Return to Dashboard"
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.homeButton,
+                { backgroundColor: tabTrayBg },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon name="home" size={20} color={colors.textPrimary} />
+            </Pressable>
+            <AppText variant="label" style={styles.brandLabel}>
+              Tonsu Video
+            </AppText>
+          </View>
+
+          <View
+            accessibilityRole="tablist"
+            style={[styles.tabs, { backgroundColor: tabTrayBg }]}
+          >
+            {TABS.map(item => {
+              const selected = item.id === tab;
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`video-tab-${item.id}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setTab(item.id)}
+                  style={({ pressed }) => [
+                    styles.tabButton,
+                    selected && { backgroundColor: tabActiveBg },
+                    pressed && !selected && styles.pressed,
+                  ]}
+                >
+                  <MusicIcon
+                    name={item.icon}
+                    size={17}
+                    color={selected ? colors.accent : colors.textSecondary}
+                  />
+                  <AppText
+                    variant="label"
+                    style={[
+                      styles.tabLabel,
+                      {
+                        color: selected
+                          ? colors.textPrimary
+                          : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {item.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.headerRight}>
+            <HeaderClock />
+          </View>
+        </View>
+
+        {/* Keep both tabs mounted so switching Videos <-> Folders preserves search/source state */}
+        <View style={styles.body}>
+          <View style={tab === 'videos' ? styles.tabPane : styles.hiddenPane}>
+            <VideosView
+              onOpenFolders={() => setTab('folders')}
+              onPlayVideo={handlePlayCollection}
+              onResumeCurrent={handleResumeCurrent}
+            />
+          </View>
+          <View style={tab === 'folders' ? styles.tabPane : styles.hiddenPane}>
+            <VideoFoldersView
+              onPlayVideo={handlePlayCollection}
+              onResumeCurrent={handleResumeCurrent}
+            />
+          </View>
+        </View>
+
+        {/* Lightweight non-blocking toast */}
+        {feedback.toast && (
+          <View
+            pointerEvents="none"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.toastPill,
+              {
+                bottom: 14 + insets.bottom,
+                backgroundColor: colors.surfaceElevated,
+                borderColor: hairline,
+              },
+            ]}
+          >
+            <AppText variant="label" style={styles.toastText}>
+              {feedback.toast}
+            </AppText>
+          </View>
+        )}
+
+        <VideoActionSheet
+          onPlayVideo={handleActionPlayVideo}
+          onListenAsAudio={handleActionListenAsAudio}
+        />
+      </View>
+
+      {playerOpen && (
+        <View style={StyleSheet.absoluteFill}>
+          <VideoPlayerView
+            autoSwitchToVideo={playerAutoSwitch}
+            onExit={handleExitPlayer}
+            onListenAsAudio={onOpenMusicNowPlaying}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function TonsuVideoScreen({
+  initialPlayerOpen = false,
+  autoSwitchToVideo = false,
+  onClose,
+  onOpenMusicNowPlaying,
+}: {
+  initialPlayerOpen?: boolean;
+  autoSwitchToVideo?: boolean;
+  onClose: () => void;
+  onOpenMusicNowPlaying: () => void;
+}) {
+  return (
+    <Modal
+      visible
+      animationType="fade"
+      presentationStyle="fullScreen"
+      statusBarTranslucent
+      navigationBarTranslucent
+      supportedOrientations={['landscape', 'portrait']}
+      onRequestClose={onClose}
+    >
+      <VideoProvider>
+        <TonsuVideoShell
+          initialPlayerOpen={initialPlayerOpen}
+          autoSwitchToVideo={autoSwitchToVideo}
+          onClose={onClose}
+          onOpenMusicNowPlaying={onOpenMusicNowPlaying}
+        />
+      </VideoProvider>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  shellContainer: {
+    flex: 1,
+  },
+  root: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  header: {
+    height: 64,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minWidth: 164,
+  },
+  homeButton: {
+    width: touchTarget.minimum,
+    height: touchTarget.minimum,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLabel: {
+    fontSize: 16,
+    letterSpacing: -0.2,
+  },
+  tabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 4,
+    borderRadius: radius.pill,
+    gap: 2,
+  },
+  tabButton: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md + 2,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  tabLabel: {
+    fontSize: 14,
+  },
+  headerRight: {
+    minWidth: 164,
+    alignItems: 'flex-end',
+  },
+  body: {
+    flex: 1,
+    minHeight: 0,
+  },
+  tabPane: {
+    flex: 1,
+  },
+  hiddenPane: {
+    display: 'none',
+  },
+  toastPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    paddingHorizontal: spacing.md + 4,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.32)',
+  },
+  toastText: {
+    fontSize: 13,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+});

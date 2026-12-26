@@ -165,6 +165,7 @@ function sessionEqual(
     a.current?.entryId === b.current?.entryId &&
     a.current?.mediaId === b.current?.mediaId &&
     a.current?.sourceId === b.current?.sourceId &&
+    a.current?.filename === b.current?.filename &&
     a.current?.title === b.current?.title &&
     a.current?.artist === b.current?.artist &&
     a.current?.album === b.current?.album &&

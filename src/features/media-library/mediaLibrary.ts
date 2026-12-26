@@ -32,6 +32,8 @@ export interface MediaEntry {
   folderId: string;
   artwork: boolean | null;
   hasAudio: boolean | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface MediaFolder {
@@ -39,6 +41,7 @@ export interface MediaFolder {
   id: string;
   parent: string | null;
   name: string;
+  videoCount?: number;
 }
 
 export interface MediaQuery {

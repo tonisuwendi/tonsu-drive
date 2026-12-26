@@ -130,6 +130,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
         putString("id", it.id)
         putString("parent", it.parent)
         putString("name", it.name)
+        if (it.videoCount != null) putInt("videoCount", it.videoCount)
       }
     })
   }
@@ -205,7 +206,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
       ?: if (source != null) library.page(LibraryQuery(null, null, null, "", "name", 0, 1, id)).firstOrNull()
       else null
     val resolved = if (entry != null) {
-      artwork.value.resolve(entry, maxSize.coerceIn(64, 512), includePalette)
+      artwork.value.resolve(entry, maxSize.coerceIn(64, 640), includePalette)
     } else {
       ArtworkResult(null, null)
     }
@@ -413,4 +414,6 @@ private fun CatalogEntry.toMap() = Arguments.createMap().apply {
   putNumber("duration", media.metadata.duration)
   putFlag("artwork", media.metadata.artwork)
   putFlag("hasAudio", media.metadata.hasAudio)
+  if (media.metadata.width != null) putInt("width", media.metadata.width) else putNull("width")
+  if (media.metadata.height != null) putInt("height", media.metadata.height) else putNull("height")
 }

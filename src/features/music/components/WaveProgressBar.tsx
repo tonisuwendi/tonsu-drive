@@ -108,13 +108,11 @@ export function WaveProgressBar({
   }, [positionMs]);
 
   useEffect(() => {
-    if (!playing || buffering || seeking || validDuration <= 0) return;
+    if (!playing || buffering || seeking) return;
     const interval = setInterval(() => {
       const elapsed = Date.now() - anchorRef.current.time;
-      const estimated = Math.min(
-        validDuration,
-        anchorRef.current.positionMs + elapsed,
-      );
+      const raw = anchorRef.current.positionMs + elapsed;
+      const estimated = validDuration > 0 ? Math.min(validDuration, raw) : raw;
       setDisplaySeconds(Math.floor(Math.max(0, estimated) / 1000));
     }, 500);
     return () => clearInterval(interval);
@@ -324,7 +322,9 @@ export function WaveProgressBar({
               },
             ]}
           >
-            {validDuration > 0 ? formatPositionMs(shownPositionMs) : '—:—'}
+            {validDuration > 0 || shownPositionMs > 0 || playing
+              ? formatPositionMs(shownPositionMs)
+              : '—:—'}
           </AppText>
           <AppText variant="caption" muted style={styles.timeText}>
             {totalLabel ?? '—:—'}

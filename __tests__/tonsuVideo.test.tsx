@@ -1,0 +1,685 @@
+import {
+  ActivityIndicator,
+  Animated,
+  AppState,
+  FlatList,
+  Image,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+} from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import {
+  decodePreferences,
+  defaultPreferences,
+  encodePreferences,
+} from '../src/features/settings/preferences';
+import { TonsuVideoScreen } from '../src/features/video/TonsuVideoScreen';
+import { VideoPlayerView } from '../src/features/video/components/VideoPlayerView';
+import { VideoProvider } from '../src/features/video/VideoContext';
+import {
+  videoContainerLabel,
+  videoDisplayTitle,
+  videoResolutionLabel,
+  videoSecondaryMeta,
+} from '../src/features/video/videoFormat';
+import {
+  formatDisplayMetadata,
+  formatVideoDisplayMetadata,
+} from '../src/features/music/mediaDisplayFormatter';
+import { TrackArtwork } from '../src/features/music/components/TrackArtwork';
+import {
+  playback,
+  type PlaybackState,
+} from '../src/features/playback/playback';
+import * as playbackHook from '../src/features/playback/usePlaybackState';
+import * as mediaLibraryHook from '../src/features/media-library/useMediaLibrary';
+import * as catalogPageHook from '../src/features/media-library/useCatalogPage';
+import * as artworkHook from '../src/features/music/useTrackArtwork';
+import { VideoSurfaceView } from '../src/features/playback/VideoSurfaceView';
+
+beforeAll(() => {
+  expect([
+    ActivityIndicator,
+    Animated,
+    FlatList,
+    Image,
+    Modal,
+    PanResponder,
+    Pressable,
+    ScrollView,
+    TextInput,
+    useWindowDimensions,
+  ]).toHaveLength(10);
+});
+
+jest.mock('../src/features/playback/playback', () => ({
+  ...jest.requireActual('../src/features/playback/playback'),
+  playback: {
+    getState: jest.fn(),
+    getQueue: jest.fn().mockResolvedValue({
+      revision: 1,
+      total: 2,
+      entries: [
+        {
+          entryId: 've-1',
+          mediaId: 'v-1',
+          sourceId: 'primary',
+          title: 'Road Trip 4K.mp4',
+          artist: null,
+          album: null,
+          kind: 'video',
+        },
+        {
+          entryId: 've-2',
+          mediaId: 'v-2',
+          sourceId: 'primary',
+          title: 'Silent Dashcam.mkv',
+          artist: null,
+          album: null,
+          kind: 'video',
+        },
+      ],
+    }),
+    playEntry: jest.fn().mockResolvedValue(true),
+    playQueue: jest.fn().mockResolvedValue(true),
+    playVideoEntry: jest.fn().mockResolvedValue(true),
+    playVideoQueue: jest.fn().mockResolvedValue(true),
+    setMode: jest.fn().mockResolvedValue(true),
+    suspendVideo: jest.fn().mockResolvedValue(true),
+    play: jest.fn().mockResolvedValue(true),
+    pause: jest.fn().mockResolvedValue(true),
+    toggle: jest.fn().mockResolvedValue(true),
+    seek: jest.fn().mockResolvedValue(true),
+    previous: jest.fn().mockResolvedValue(true),
+    next: jest.fn().mockResolvedValue(true),
+    setShuffle: jest.fn().mockResolvedValue(true),
+    setRepeat: jest.fn().mockResolvedValue(true),
+    insertNext: jest.fn().mockResolvedValue(true),
+    append: jest.fn().mockResolvedValue(true),
+    select: jest.fn().mockResolvedValue(true),
+    remove: jest.fn().mockResolvedValue(true),
+    move: jest.fn().mockResolvedValue(true),
+    clearUpcoming: jest.fn().mockResolvedValue(true),
+    subscribe: jest.fn(() => ({ remove: jest.fn() })),
+  },
+}));
+
+const safeAreaMetrics = {
+  frame: { x: 0, y: 0, width: 1280, height: 720 },
+  insets: { top: 0, left: 0, right: 0, bottom: 0 },
+};
+
+function TestProviders({ children }: { children: React.ReactNode }) {
+  return (
+    <SafeAreaProvider initialMetrics={safeAreaMetrics}>
+      <ThemeProvider>{children}</ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+const sampleVideos = [
+  {
+    id: 'v-1',
+    sourceId: 'primary',
+    folderId: 'Movies',
+    filename: 'Road_Trip_4K.mp4',
+    uri: 'content://media/external/video/media/1',
+    kind: 'video' as const,
+    mime: 'video/mp4',
+    title: 'Road_Trip_4K.mp4',
+    artist: null,
+    album: null,
+    duration: 180000,
+    size: 5000000,
+    modified: 1700000000,
+    hasAudio: true,
+    artwork: true,
+  },
+  {
+    id: 'v-2',
+    sourceId: 'primary',
+    folderId: 'Movies',
+    filename: 'Silent_Dashcam.mkv',
+    uri: 'content://media/external/video/media/2',
+    kind: 'video' as const,
+    mime: 'video/x-matroska',
+    title: 'Silent_Dashcam.mkv',
+    artist: null,
+    album: null,
+    duration: 60000,
+    size: 2000000,
+    modified: 1700000001,
+    hasAudio: false,
+    artwork: false,
+  },
+];
+
+const playingVideoState: PlaybackState = {
+  status: 'playing',
+  mode: 'video',
+  requestedMode: 'video',
+  surfaceReady: true,
+  current: {
+    entryId: 've-1',
+    mediaId: 'v-1',
+    sourceId: 'primary',
+    title: 'Road_Trip_4K.mp4',
+    artist: null,
+    album: null,
+    kind: 'video',
+  },
+  playing: true,
+  playIntent: true,
+  togglePauses: true,
+  buffering: false,
+  position: 25000,
+  duration: 180000,
+  index: 0,
+  effectiveIndex: 0,
+  queueSize: 2,
+  queueRevision: 1,
+  shuffle: false,
+  repeat: 0,
+  canSeek: true,
+  hasNext: true,
+  hasPrevious: true,
+  hasAudio: true,
+  hasVideo: true,
+  audioSelected: true,
+  videoDisabled: false,
+  videoSelected: true,
+  videoWidth: 1920,
+  videoHeight: 1080,
+  canWatchVideo: true,
+  canListenAsAudio: true,
+  restoredPlayIntent: false,
+};
+
+function mockLibraryAndArtwork() {
+  jest.spyOn(artworkHook, 'useTrackArtwork').mockReturnValue({
+    artwork: { uri: null, palette: null },
+    loading: false,
+  });
+  jest.spyOn(mediaLibraryHook, 'useMediaLibrary').mockReturnValue({
+    snapshot: {
+      sources: [
+        {
+          id: 'primary',
+          name: 'Internal shared storage',
+          storageType: 'primary',
+          strategy: 'mediaStore',
+          availability: 'available',
+          access: 'granted',
+          readable: true,
+          removable: false,
+          lastScan: 1700000000,
+          audioCount: 2,
+          videoCount: 2,
+        },
+      ],
+      audioPermission: 'granted',
+      videoPermission: 'granted',
+    },
+    counts: { audio: 2, video: 2 },
+    revision: 1,
+    loading: false,
+    busy: false,
+    blocked: false,
+    error: undefined,
+    notice: undefined,
+    progress: undefined,
+    scanning: undefined,
+    result: undefined,
+    refreshStorage: jest.fn(),
+    requestPermissions: jest.fn(),
+    addFolder: jest.fn(),
+    removeSource: jest.fn(),
+    scanSource: jest.fn(),
+    cancelScan: jest.fn(),
+    openSettings: jest.fn(),
+  } as unknown as ReturnType<typeof mediaLibraryHook.useMediaLibrary>);
+
+  jest.spyOn(catalogPageHook, 'useCatalogPage').mockReturnValue({
+    rows: sampleVideos.map(media => ({ type: 'media', media })),
+    loading: false,
+    error: undefined,
+    loadMore: jest.fn(),
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLibraryAndArtwork();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe('Tonsu Video formatting and preferences', () => {
+  test('formats video titles and real metadata without fabricating unknown fields', () => {
+    expect(videoDisplayTitle('Road_Trip_4K.mp4')).toBe('Road Trip 4K');
+    expect(videoDisplayTitle(null, 'dash_clip_01.mkv')).toBe('dash clip 01');
+    expect(videoDisplayTitle(null, null)).toBe('Untitled video');
+
+    expect(videoContainerLabel('video/mp4', null)).toBe('MP4');
+    expect(videoContainerLabel('video/x-matroska', null)).toBe('MKV');
+    expect(videoContainerLabel(null, 'clip.webm')).toBe('WEBM');
+    expect(videoContainerLabel(null, 'unknown')).toBeNull();
+
+    expect(videoResolutionLabel(1920, 1080)).toBe('1080p');
+    expect(videoResolutionLabel(1280, 720)).toBe('720p');
+    expect(videoResolutionLabel(0, 0)).toBeNull();
+
+    expect(videoSecondaryMeta(sampleVideos[0], 'Internal Storage')).toBe(
+      'MP4 · Internal Storage',
+    );
+    expect(videoSecondaryMeta(sampleVideos[1])).toBe('MKV · Silent');
+    expect(
+      videoSecondaryMeta({
+        ...sampleVideos[0],
+        width: 1920,
+        height: 1080,
+      }),
+    ).toBe('1080p · MP4');
+  });
+
+  test('falls back to filename for generic platform titles like YouTube while preserving legitimate titles and Unicode', () => {
+    expect(videoDisplayTitle('YouTube', 'yung kai - blue.mp4')).toBe(
+      'yung kai - blue',
+    );
+    expect(
+      videoDisplayTitle('YouTube', 'SLUKU SLUKU BATHOK - NING UMI LAILA.mp4'),
+    ).toBe('SLUKU SLUKU BATHOK - NING UMI LAILA');
+    expect(videoDisplayTitle('YouTube', '東京ライブ_2025.mp4')).toBe(
+      '東京ライブ 2025',
+    );
+    expect(videoDisplayTitle('YouTube Rewind 2024', 'clip01.mp4')).toBe(
+      'YouTube Rewind 2024',
+    );
+
+    const formatted = formatDisplayMetadata({
+      title: 'YouTube',
+      artist: 'YouTube',
+      filename: 'yung kai - blue.mp4',
+    });
+    expect(formatted.title).toBe('blue');
+    expect(formatted.artist).toBe('yung kai');
+
+    // Video metadata in Tonsu Music preserves exact resolved video title without fake artist/album
+    const videoMeta = formatVideoDisplayMetadata({
+      title: 'YouTube',
+      artist: 'YouTube',
+      filename: 'AKU DAH LUPA - ZIA & MIKKY.mp4',
+    });
+    expect(videoMeta.title).toBe('AKU DAH LUPA - ZIA & MIKKY');
+    expect(videoMeta.artist).toBeNull();
+    expect(videoMeta.album).toBeNull();
+  });
+
+  test('persists videoViewMode preference with backward-compatible default', () => {
+    expect(decodePreferences(null).videoViewMode).toBe('grid');
+    const encoded = encodePreferences({
+      ...defaultPreferences,
+      videoViewMode: 'list',
+    });
+    expect(decodePreferences(encoded).videoViewMode).toBe('list');
+  });
+});
+
+describe('TonsuVideoScreen library, folders, and contextual actions', () => {
+  test('renders Videos and Folders tabs without interrupting playback, toggles Grid/List, and opens contextual actions', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: {
+        ...playingVideoState,
+        status: 'paused',
+        playing: false,
+        playIntent: false,
+        togglePauses: false,
+      },
+      error: undefined,
+    });
+
+    const onClose = jest.fn();
+    const onOpenMusicNowPlaying = jest.fn();
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <TonsuVideoScreen
+              onClose={onClose}
+              onOpenMusicNowPlaying={onOpenMusicNowPlaying}
+            />
+          </TestProviders>,
+        );
+      });
+
+      // Browsing library must not call play/pause/suspend
+      expect(playback.playVideoQueue).not.toHaveBeenCalled();
+      expect(playback.pause).not.toHaveBeenCalled();
+
+      // Resume strip appears for paused video with preserved position
+      expect(
+        tree.root.findByProps({ testID: 'video-resume-strip' }),
+      ).toBeDefined();
+
+      // Grid view renders video items initially inside Videos tab
+      const videosTab = tree.root.findByProps({
+        testID: 'videos-library-screen',
+      });
+      expect(
+        videosTab.findByProps({ testID: 'video-grid-item-v-1' }),
+      ).toBeDefined();
+
+      // Toggle Grid -> List view
+      await act(async () => {
+        tree.root.findByProps({ testID: 'videos-view-toggle' }).props.onPress();
+      });
+      expect(
+        videosTab.findByProps({ testID: 'video-list-item-v-1' }),
+      ).toBeDefined();
+
+      // Switch to Folders tab cleanly
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-tab-folders' }).props.onPress();
+      });
+      expect(
+        tree.root.findByProps({ testID: 'video-folders-screen' }),
+      ).toBeDefined();
+
+      // Switch back to Videos and open contextual action sheet on silent video (v-2)
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-tab-videos' }).props.onPress();
+      });
+      await act(async () => {
+        videosTab.findByProps({ testID: 'video-more-v-2' }).props.onPress({
+          stopPropagation: jest.fn(),
+        });
+      });
+
+      expect(
+        tree.root.findByProps({ testID: 'video-action-sheet' }),
+      ).toBeDefined();
+      // Silent video disables Listen as Audio in action menu
+      expect(
+        tree.root.findByProps({ testID: 'video-action-listen-audio' }).props
+          .disabled,
+      ).toBe(true);
+
+      // Play Next queues occurrence through shared playback controller
+      await act(async () => {
+        tree.root
+          .findByProps({ testID: 'video-action-play-next' })
+          .props.onPress();
+      });
+      expect(playback.insertNext).toHaveBeenCalledWith([
+        { mediaId: 'v-2', sourceId: 'primary' },
+      ]);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+});
+
+describe('VideoPlayerView fullscreen controls, split queue, and mode switching', () => {
+  test('auto-hides controls after 4s while playing, keeps visible when paused, preserves surface across split queue open/close', async () => {
+    jest.useFakeTimers();
+    const stateSpy = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: playingVideoState,
+        error: undefined,
+      });
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView onExit={jest.fn()} onListenAsAudio={jest.fn()} />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+
+      // Controls visible initially
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('box-none');
+
+      // Capture single native VideoSurfaceView instance
+      const surfaceBefore = tree.root.findByType(VideoSurfaceView);
+
+      // Auto-hides after 4000ms of uninterrupted playback
+      await act(async () => {
+        jest.advanceTimersByTime(4100);
+      });
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('none');
+
+      // Single tap toggles controls back on
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-stage-tap' }).props.onPress();
+      });
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('box-none');
+
+      // Open Split-View Queue -> VideoSurfaceView stays mounted without recreation!
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-queue-toggle' }).props.onPress();
+      });
+      expect(
+        tree.root.findByProps({ testID: 'video-split-queue-panel' }),
+      ).toBeDefined();
+      expect(
+        tree.root.findByProps({ testID: 'video-queue-clear-upcoming' }),
+      ).toBeDefined();
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
+      expect(playback.getQueue).toHaveBeenCalledWith(0, true);
+
+      // Close Split-View Queue -> VideoSurfaceView STILL preserved
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-queue-close' }).props.onPress();
+      });
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
+
+      // Paused playback keeps controls visible indefinitely
+      stateSpy.mockReturnValue({
+        state: {
+          ...playingVideoState,
+          status: 'paused',
+          playing: false,
+          playIntent: false,
+          togglePauses: false,
+        },
+        error: undefined,
+      });
+      await act(async () => {
+        tree.update(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView onExit={jest.fn()} onListenAsAudio={jest.fn()} />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(6000);
+      });
+      expect(
+        tree.root.findByProps({ testID: 'video-controls-overlay' }).props
+          .pointerEvents,
+      ).toBe('box-none');
+    } finally {
+      await act(async () => tree.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  test('Listen as Audio switches to audioOnly before unmounting without suspending audio; Watch Video switches to video mode', async () => {
+    const appRemove = jest.fn();
+    jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: appRemove });
+
+    const stateSpy = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: {
+          ...playingVideoState,
+          mode: 'audioOnly',
+          requestedMode: 'audioOnly',
+        },
+        error: undefined,
+      });
+
+    const onListenAsAudio = jest.fn();
+    let tree!: ReactTestRenderer;
+    try {
+      // Arriving via Watch Video triggers setMode('video') automatically
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView
+                autoSwitchToVideo
+                onExit={jest.fn()}
+                onListenAsAudio={onListenAsAudio}
+              />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+      expect(playback.setMode).toHaveBeenCalledWith('video');
+
+      // Update to active video mode, then press Listen as Audio
+      stateSpy.mockReturnValue({ state: playingVideoState, error: undefined });
+      await act(async () => {
+        tree.update(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView
+                autoSwitchToVideo
+                onExit={jest.fn()}
+                onListenAsAudio={onListenAsAudio}
+              />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+
+      await act(async () => {
+        await tree.root
+          .findByProps({ testID: 'video-listen-as-audio' })
+          .props.onPress();
+      });
+      expect(playback.setMode).toHaveBeenCalledWith('audioOnly');
+      expect(onListenAsAudio).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+    // Because we exited via Listen as Audio, unmount must NOT call suspendVideo()
+    expect(playback.suspendVideo).not.toHaveBeenCalled();
+  });
+
+  test('displays elapsed position even when duration is unknown and disables seeking cleanly', async () => {
+    jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
+      state: {
+        ...playingVideoState,
+        duration: undefined,
+        position: 14_000,
+        canSeek: false,
+      },
+      error: undefined,
+    });
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <VideoProvider>
+              <VideoPlayerView onExit={jest.fn()} onListenAsAudio={jest.fn()} />
+            </VideoProvider>
+          </TestProviders>,
+        );
+      });
+
+      const seekBar = tree.root.findByProps({ testID: 'video-seek-bar' });
+      expect(seekBar.props.accessibilityState).toEqual({ disabled: true });
+      const texts = tree.root
+        .findAllByType('Text' as never)
+        .map(node => node.props.children)
+        .filter(Boolean);
+      expect(texts).toContain('0:14');
+      expect(texts).toContain('—:—');
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('renders 16:9 landscape artwork container and placeholder for audio-from-video in Tonsu Music', async () => {
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <TrackArtwork
+              mediaId="v-1"
+              sourceId="primary"
+              kind="video"
+              artworkUri="file:///cache/thumb.jpg"
+              size={380}
+              width={448}
+              height={252}
+              borderRadius={16}
+              hero
+            />
+          </TestProviders>,
+        );
+      });
+      const frame = tree.root.findByProps({
+        testID: 'hero-video-artwork-frame',
+      });
+      expect(frame).toBeDefined();
+
+      // Missing thumbnail renders landscape video placeholder (not spinning vinyl)
+      await act(async () => {
+        tree.update(
+          <TestProviders>
+            <TrackArtwork
+              mediaId="v-1"
+              sourceId="primary"
+              kind="video"
+              artworkUri={null}
+              size={380}
+              width={448}
+              height={252}
+              borderRadius={16}
+              hero
+            />
+          </TestProviders>,
+        );
+      });
+      expect(
+        tree.root.findByProps({ testID: 'hero-video-artwork-placeholder' }),
+      ).toBeDefined();
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+});

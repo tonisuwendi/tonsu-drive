@@ -52,6 +52,120 @@ const GENERIC_FOLDER_NAMES = new Set([
   '<unknown>',
 ]);
 
+/**
+ * Exact, uninformative platform/placeholder metadata tags (e.g. "YouTube" on
+ * downloaded videos). Matched strictly as whole normalized tags so legitimate
+ * titles containing "YouTube" (e.g. "YouTube Rewind 2024") are preserved.
+ */
+const GENERIC_MEDIA_TAGS = new Set([
+  'youtube',
+  'youtube video',
+  'tiktok',
+  'instagram',
+  'facebook',
+  'twitter',
+  'whatsapp',
+  'whatsapp video',
+  'telegram',
+  'snapchat',
+  'vimeo',
+  'dailymotion',
+  'bilibili',
+  'video',
+  'movie',
+  'clip',
+  'untitled',
+  'untitled video',
+  'unknown',
+  '<unknown>',
+  'none',
+  'null',
+  'n/a',
+  'na',
+  'default',
+  'media',
+  'videoplayback',
+  'download',
+  'downloaded video',
+  'screen recording',
+  'camera',
+  'mp4',
+  'mkv',
+  'webm',
+  'mov',
+]);
+
+function normalizeTagKey(value: string): string {
+  return value
+    .trim()
+    .replace(/^[\s._\-:;!?]+/, '')
+    .replace(/[\s._\-:;!?]+$/, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Returns true when an embedded title or artist tag is an exact uninformative
+ * platform/placeholder value rather than real media metadata.
+ */
+export function isGenericMediaTag(value?: string | null): boolean {
+  if (!value) return true;
+  const key = normalizeTagKey(value);
+  return !key || GENERIC_MEDIA_TAGS.has(key);
+}
+
+/**
+ * Single authoritative video title resolver used consistently across video
+ * grid, video list, folders, fullscreen player, queue, Tonsu Music, and
+ * dashboard media metadata.
+ *
+ * - Preserves meaningful embedded titles (including legitimate titles that
+ *   merely contain words like "YouTube", e.g. "YouTube Rewind 2024").
+ * - Falls back to the cleaned filename (without extension) when the embedded
+ *   title is missing or an exact generic/uninformative tag (e.g. "YouTube").
+ * - Never invents artists by splitting video filenames on hyphens.
+ */
+export function resolveVideoDisplayTitle(
+  title?: string | null,
+  filename?: string | null,
+): string {
+  const cleanTitle = title?.trim() || '';
+  const cleanFilename = filename?.trim() || '';
+  const meaningfulTitle =
+    cleanTitle && (!isGenericMediaTag(cleanTitle) || !cleanFilename)
+      ? cleanTitle
+      : '';
+  const raw = (meaningfulTitle || cleanFilename || cleanTitle).replace(
+    MEDIA_EXTENSION_RE,
+    '',
+  );
+  if (!raw) return 'Untitled video';
+  return raw
+    .replace(/_/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function formatVideoDisplayMetadata(input: {
+  title?: string | null;
+  artist?: string | null;
+  filename?: string | null;
+}): DisplayMetadata {
+  const title = resolveVideoDisplayTitle(input.title, input.filename);
+  const rawArtist = cleanKnownTag(input.artist);
+  const artist =
+    rawArtist &&
+    !isGenericMediaTag(rawArtist) &&
+    rawArtist.toLowerCase() !== title.toLowerCase()
+      ? rawArtist
+      : null;
+  return {
+    title,
+    artist,
+    album: null,
+  };
+}
+
 export interface DisplayMetadataInput {
   title?: string | null;
   artist?: string | null;
@@ -168,14 +282,24 @@ function isValidInferredTitle(segment: string): boolean {
 export function formatDisplayMetadata(
   input: DisplayMetadataInput,
 ): DisplayMetadata {
-  const embeddedArtist = cleanKnownTag(input.artist);
+  const rawArtist = cleanKnownTag(input.artist);
+  const embeddedArtist =
+    rawArtist && !isGenericMediaTag(rawArtist) ? rawArtist : null;
   const rawAlbum = cleanKnownTag(input.album);
-  const cleanAlbum = isLikelyFolderName(rawAlbum, input.folderName)
-    ? null
-    : rawAlbum;
+  const cleanAlbum =
+    isLikelyFolderName(rawAlbum, input.folderName) ||
+    isGenericMediaTag(rawAlbum)
+      ? null
+      : rawAlbum;
 
-  const rawTitle = cleanKnownTag(input.title);
+  const candidateTitle = cleanKnownTag(input.title);
   const rawFilename = cleanKnownTag(input.filename);
+  const rawTitle =
+    candidateTitle &&
+    (!isGenericMediaTag(candidateTitle) || !rawFilename) &&
+    !(rawFilename && isLikelyFolderName(candidateTitle, input.folderName))
+      ? candidateTitle
+      : null;
 
   // Case 1: Reliable embedded metadata (both title and artist exist, and title isn't a raw file with extension)
   if (rawTitle && embeddedArtist && !MEDIA_EXTENSION_RE.test(rawTitle)) {

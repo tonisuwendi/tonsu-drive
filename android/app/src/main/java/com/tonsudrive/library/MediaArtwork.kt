@@ -12,6 +12,8 @@ import android.util.Size
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -28,13 +30,56 @@ internal data class ArtworkResult(
   val palette: AmbientPalette?,
 )
 
+internal data class FrameLumaStats(
+  val mean: Double,
+  val max: Double,
+  val spread: Double,
+) {
+  /** Clearly visible, non-black frame suitable as a representative thumbnail immediately. */
+  val isClearlyUsable: Boolean get() = mean >= 16.0 || spread >= 26.0
+  /** Distinguishes genuinely dark scenes from pure-black/blank uninitialized frames. */
+  val isNotPureBlack: Boolean get() = max >= 14.0 || spread >= 10.0
+  /** Comparative quality score when selecting the best frame among bounded candidates. */
+  val score: Double get() = mean * 0.45 + spread * 0.85 + max * 0.20
+}
+
+/**
+ * Computes bounded representative timestamp candidates (in microseconds) for video
+ * thumbnail extraction instead of blindly sampling frame 0 (often a black fade-in).
+ */
+internal fun videoThumbnailCandidateTimesUs(durationMs: Long?): List<Long> {
+  if (durationMs == null || durationMs <= 0L) {
+    return listOf(5_000_000L, 15_000_000L, 1_500_000L)
+  }
+  if (durationMs < 4_000L) {
+    return listOf((durationMs * 500L).coerceAtLeast(0L), 0L).distinct()
+  }
+  if (durationMs < 15_000L) {
+    val t1 = (durationMs * 200L).coerceIn(1_500_000L, (durationMs - 500L) * 1_000L)
+    val t2 = (durationMs * 500L).coerceIn(2_000_000L, (durationMs - 500L) * 1_000L)
+    val t3 = 1_000_000L
+    return listOf(t1, t2, t3).distinct()
+  }
+  val t1 = (durationMs * 120L).coerceIn(3_000_000L, 18_000_000L)
+  val t2 = (durationMs * 250L).coerceIn(8_000_000L, 45_000_000L)
+  val t3 = (durationMs * 50L).coerceIn(1_500_000L, 8_000_000L)
+  return listOf(t1, t2, t3).distinct()
+}
+
+internal fun artworkSizeBucket(maxSize: Int): Int = when {
+  maxSize <= 240 -> 240
+  maxSize <= 540 -> 512
+  else -> 640
+}
+
 internal class MediaArtwork(private val context: Context) {
   private val cacheDir = File(context.cacheDir, "tonsu-artwork")
   private val memoryCache = LruCache<String, ArtworkResult>(160)
+  private val inFlight = ConcurrentHashMap<String, CompletableFuture<ArtworkResult>>()
   private val cacheLock = Any()
 
   fun resolve(entry: CatalogEntry, maxSize: Int, includePalette: Boolean): ArtworkResult {
-    val bucket = if (maxSize <= 180) 160 else 512
+    val bucket = artworkSizeBucket(maxSize)
     val key = cacheKey(entry, bucket)
     synchronized(cacheLock) {
       val cached = memoryCache.get(key)
@@ -60,29 +105,54 @@ internal class MediaArtwork(private val context: Context) {
       return result
     }
 
-    val bitmap = extractBitmap(entry.media, bucket)
-    if (bitmap == null) {
-      val empty = ArtworkResult(null, null)
-      synchronized(cacheLock) { memoryCache.put(key, empty) }
-      return empty
+    // Deduplicate concurrent extraction jobs for the same media & size bucket.
+    val mine = CompletableFuture<ArtworkResult>()
+    val existing = inFlight.putIfAbsent(key, mine)
+    if (existing != null) {
+      val shared = runCatching { existing.get() }.getOrNull() ?: ArtworkResult(null, null)
+      if (includePalette && shared.uri != null && shared.palette == null) {
+        val pal = readPalette(paletteFile)
+          ?: computePaletteFromFile(imageFile)?.also { writePalette(paletteFile, it) }
+        return shared.copy(palette = pal)
+      }
+      return shared
     }
 
     return try {
-      val palette = if (includePalette) extractAmbientPalette(bitmap) else null
-      val savedUri = saveBitmap(imageFile, bitmap)
-      if (savedUri != null && palette != null) writePalette(paletteFile, palette)
-      val result = ArtworkResult(savedUri, if (savedUri != null) palette else null)
+      val bitmap = extractBitmap(entry.media, bucket)
+      val result = if (bitmap == null) {
+        ArtworkResult(null, null)
+      } else {
+        try {
+          val palette = if (includePalette) extractAmbientPalette(bitmap) else null
+          val savedUri = saveBitmap(imageFile, bitmap)
+          if (savedUri != null && palette != null) writePalette(paletteFile, palette)
+          ArtworkResult(savedUri, if (savedUri != null) palette else null)
+        } finally {
+          bitmap.recycle()
+        }
+      }
       synchronized(cacheLock) { memoryCache.put(key, result) }
+      mine.complete(result)
       result
+    } catch (error: Throwable) {
+      mine.complete(ArtworkResult(null, null))
+      ArtworkResult(null, null)
     } finally {
-      bitmap.recycle()
+      inFlight.remove(key, mine)
     }
   }
 
   private fun extractBitmap(media: MediaEntry, targetPx: Int): Bitmap? {
     val uri = Uri.parse(media.uri)
     return if (media.kind == MediaKind.VIDEO) {
-      loadProviderThumbnail(uri, targetPx) ?: extractVideoFrame(uri, targetPx)
+      // Prefer bounded representative frame sampling over Android's cached MediaStore thumbnail,
+      // which frequently serves blurry low-resolution or solid-black frame-0 thumbnails.
+      extractRepresentativeVideoFrame(media, uri, targetPx)
+        ?: loadProviderThumbnail(uri, targetPx)?.takeIf { frame ->
+          val stats = analyzeFrameLuminance(frame)
+          if (stats.isNotPureBlack) true else { frame.recycle(); false }
+        }
     } else {
       extractEmbeddedPicture(uri, targetPx) ?: loadProviderThumbnail(uri, targetPx)
     }
@@ -112,30 +182,164 @@ internal class MediaArtwork(private val context: Context) {
     }
   }
 
-  private fun extractVideoFrame(uri: Uri, targetPx: Int): Bitmap? {
+  private fun extractRepresentativeVideoFrame(media: MediaEntry, uri: Uri, targetPx: Int): Bitmap? {
     val retriever = MediaMetadataRetriever()
+    var bestBitmap: Bitmap? = null
+    var bestStats: FrameLumaStats? = null
     return try {
       val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
       descriptor.use {
         if (it.declaredLength >= 0) retriever.setDataSource(it.fileDescriptor, it.startOffset, it.declaredLength)
         else retriever.setDataSource(it.fileDescriptor)
       }
-      val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-        retriever.getScaledFrameAtTime(
-          -1L,
-          MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-          targetPx,
-          targetPx,
-        )
-      } else {
-        retriever.getFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      val durationMs = media.metadata.duration
+        ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L }
+      val candidates = videoThumbnailCandidateTimesUs(durationMs)
+
+      for (timeUs in candidates) {
+        val frame = decodeFrameAt(retriever, timeUs, targetPx) ?: continue
+        val stats = analyzeFrameLuminance(frame)
+        if (stats.isClearlyUsable) {
+          bestBitmap?.recycle()
+          bestBitmap = null
+          return frame
+        }
+        if (bestBitmap == null || (bestStats != null && stats.score > bestStats.score)) {
+          bestBitmap?.recycle()
+          bestBitmap = frame
+          bestStats = stats
+        } else {
+          frame.recycle()
+        }
       }
-      raw?.let { downscaleIfNeeded(it, targetPx) }
+
+      // If no candidate succeeded at specific timestamps, try default keyframe once,
+      // then fall back to virtual fMP4 fragment slicing if frame 0 is black or unreadable.
+      if (bestBitmap == null) {
+        val fallback = decodeFrameAt(retriever, -1L, targetPx)
+        if (fallback != null) {
+          val stats = analyzeFrameLuminance(fallback)
+          if (stats.isNotPureBlack) return fallback
+          fallback.recycle()
+        }
+        return extractFragmentedMp4Frame(uri, targetPx)
+      }
+
+      val chosen = bestBitmap
+      val stats = bestStats
+      if (stats != null && stats.isNotPureBlack) {
+        bestBitmap = null
+        chosen
+      } else {
+        bestBitmap.recycle()
+        bestBitmap = null
+        // Fragmented MP4s without sidx cause Stagefright to stay on frame 0 (often black fade-in).
+        // Fall back to bounded virtual fragment slicing via mfra to decode a crisp keyframe inside.
+        extractFragmentedMp4Frame(uri, targetPx)
+      }
     } catch (_: Exception) {
-      null
+      bestBitmap?.recycle()
+      bestBitmap = null
+      extractFragmentedMp4Frame(uri, targetPx)
     } finally {
+      bestBitmap?.recycle()
       runCatching { retriever.release() }
     }
+  }
+
+  private fun extractFragmentedMp4Frame(uri: Uri, targetPx: Int): Bitmap? {
+    val fractions = doubleArrayOf(0.15, 0.32, 0.07)
+    var bestBitmap: Bitmap? = null
+    var bestStats: FrameLumaStats? = null
+    try {
+      for (fraction in fractions) {
+        val dataSource = Mp4DurationReader.openRepresentativeFragmentSlice(
+          context.contentResolver,
+          uri,
+          fraction,
+        ) ?: return null
+        val retriever = MediaMetadataRetriever()
+        val frame = try {
+          retriever.setDataSource(dataSource)
+          decodeFrameAt(retriever, -1L, targetPx)
+        } catch (_: Exception) {
+          null
+        } finally {
+          runCatching { retriever.release() }
+          runCatching { dataSource.close() }
+        }
+        if (frame == null) continue
+        val stats = analyzeFrameLuminance(frame)
+        if (stats.isClearlyUsable) {
+          bestBitmap?.recycle()
+          bestBitmap = null
+          return frame
+        }
+        if (bestBitmap == null || (bestStats != null && stats.score > bestStats.score)) {
+          bestBitmap?.recycle()
+          bestBitmap = frame
+          bestStats = stats
+        } else {
+          frame.recycle()
+        }
+      }
+      val chosen = bestBitmap
+      val stats = bestStats
+      return if (chosen != null && stats != null && stats.isNotPureBlack) {
+        bestBitmap = null
+        chosen
+      } else {
+        bestBitmap?.recycle()
+        bestBitmap = null
+        null
+      }
+    } finally {
+      bestBitmap?.recycle()
+    }
+  }
+
+  private fun decodeFrameAt(retriever: MediaMetadataRetriever, timeUs: Long, targetPx: Int): Bitmap? {
+    val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      retriever.getScaledFrameAtTime(
+        timeUs,
+        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+        targetPx,
+        targetPx,
+      )
+    } else {
+      retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }
+    return raw?.let { downscaleIfNeeded(it, targetPx) }
+  }
+
+  private fun analyzeFrameLuminance(bitmap: Bitmap): FrameLumaStats {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return FrameLumaStats(0.0, 0.0, 0.0)
+    val cols = min(16, w)
+    val rows = min(12, h)
+    var sum = 0.0
+    var minLum = 255.0
+    var maxLum = 0.0
+    var count = 0
+    for (r in 0 until rows) {
+      val y = ((r + 0.5) * h / rows).toInt().coerceIn(0, h - 1)
+      for (c in 0 until cols) {
+        val x = ((c + 0.5) * w / cols).toInt().coerceIn(0, w - 1)
+        val px = bitmap.getPixel(x, y)
+        val lum = 0.2126 * Color.red(px) + 0.7152 * Color.green(px) + 0.0722 * Color.blue(px)
+        sum += lum
+        if (lum < minLum) minLum = lum
+        if (lum > maxLum) maxLum = lum
+        count++
+      }
+    }
+    if (count == 0) return FrameLumaStats(0.0, 0.0, 0.0)
+    return FrameLumaStats(
+      mean = sum / count,
+      max = maxLum,
+      spread = maxLum - minLum,
+    )
   }
 
   private fun decodeBounded(bytes: ByteArray, targetPx: Int): Bitmap? {
@@ -172,7 +376,7 @@ internal class MediaArtwork(private val context: Context) {
       }
       val temp = File(cacheDir, "${target.name}.tmp")
       FileOutputStream(temp).use { out ->
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
       }
       if (!temp.renameTo(target)) {
         temp.copyTo(target, overwrite = true)
@@ -222,14 +426,14 @@ internal class MediaArtwork(private val context: Context) {
   }
 
   private fun cacheKey(entry: CatalogEntry, bucket: Int): String {
-    val raw = "${entry.source}|${entry.media.id}|${entry.media.modified ?: 0}|${entry.media.size ?: 0}|$bucket"
+    val raw = "v3|${entry.source}|${entry.media.id}|${entry.media.modified ?: 0}|${entry.media.size ?: 0}|$bucket"
     val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
     return digest.take(16).joinToString("") { "%02x".format(it) }
   }
 
   private companion object {
     const val MAX_DISK_FILES = 240
-    const val MAX_DISK_BYTES = 24L * 1024L * 1024L
+    const val MAX_DISK_BYTES = 32L * 1024L * 1024L
   }
 }
 

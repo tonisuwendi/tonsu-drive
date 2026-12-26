@@ -45,7 +45,8 @@ import {
   type TripTab,
 } from '../../trip/TripComputerScreen';
 import { tripComputer } from '../../trip/trips';
-import { TonsuMusicScreen } from '../../music/TonsuMusicScreen';
+import { TonsuMusicScreen, type MusicTab } from '../../music/TonsuMusicScreen';
+import { TonsuVideoScreen } from '../../video/TonsuVideoScreen';
 import type { BuiltInAppId } from '../../dock/model';
 
 const previewTrackDuration = 251;
@@ -186,18 +187,46 @@ export function DashboardScreen({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tripTab, setTripTab] = useState<TripTab>();
   const [musicOpen, setMusicOpen] = useState(false);
+  const [musicInitialTab, setMusicInitialTab] = useState<MusicTab>();
+  const [videoState, setVideoState] = useState<{
+    open: boolean;
+    player: boolean;
+    autoSwitch: boolean;
+  }>({ open: false, player: false, autoSwitch: false });
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
     setMusicOpen(false);
+    setVideoState({ open: false, player: false, autoSwitch: false });
     setTripTab(tab);
   }, []);
   const closeTrip = useCallback(() => setTripTab(undefined), []);
-  const openTonsuMusic = useCallback(() => {
+  const openTonsuMusic = useCallback((initialTab?: MusicTab) => {
     setSettingsOpen(false);
     setTripTab(undefined);
+    setVideoState({ open: false, player: false, autoSwitch: false });
+    setMusicInitialTab(initialTab);
     setMusicOpen(true);
   }, []);
-  const closeTonsuMusic = useCallback(() => setMusicOpen(false), []);
+  const closeTonsuMusic = useCallback(() => {
+    setMusicOpen(false);
+    setMusicInitialTab(undefined);
+  }, []);
+  const openTonsuVideo = useCallback((player = false, autoSwitch = false) => {
+    setSettingsOpen(false);
+    setTripTab(undefined);
+    setMusicOpen(false);
+    setMusicInitialTab(undefined);
+    setVideoState({ open: true, player, autoSwitch });
+  }, []);
+  const closeTonsuVideo = useCallback(() => {
+    setVideoState({ open: false, player: false, autoSwitch: false });
+  }, []);
+  const openWatchVideoFromMusic = useCallback(() => {
+    openTonsuVideo(true, true);
+  }, [openTonsuVideo]);
+  const openMusicNowPlayingFromVideo = useCallback(() => {
+    openTonsuMusic('nowPlaying');
+  }, [openTonsuMusic]);
   const openBuiltInApp = useCallback(
     (id: BuiltInAppId) => {
       if (id === 'tonsu-music') openTonsuMusic();
@@ -571,7 +600,8 @@ export function DashboardScreen({
           onReplay={replayIntro}
           onRunSetup={onRunSetup}
           onOpenTrip={tripComputer ? openTrip : undefined}
-          onOpenMusic={openTonsuMusic}
+          onOpenMusic={() => openTonsuMusic()}
+          onOpenVideo={() => openTonsuVideo(false, false)}
           driving={driving}
         />
       )}
@@ -584,7 +614,21 @@ export function DashboardScreen({
           onClose={closeTrip}
         />
       )}
-      {musicOpen && <TonsuMusicScreen onClose={closeTonsuMusic} />}
+      {musicOpen && (
+        <TonsuMusicScreen
+          initialTab={musicInitialTab}
+          onClose={closeTonsuMusic}
+          onWatchVideo={openWatchVideoFromMusic}
+        />
+      )}
+      {videoState.open && (
+        <TonsuVideoScreen
+          initialPlayerOpen={videoState.player}
+          autoSwitchToVideo={videoState.autoSwitch}
+          onClose={closeTonsuVideo}
+          onOpenMusicNowPlaying={openMusicNowPlayingFromVideo}
+        />
+      )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />
       {isPlaying && (
         <Pressable

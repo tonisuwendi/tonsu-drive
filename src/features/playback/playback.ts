@@ -13,10 +13,12 @@ export interface PlaybackMediaRef {
 
 export interface QueueEntry extends PlaybackMediaRef {
   entryId: string;
+  filename?: string | null;
   title: string | null;
   artist: string | null;
   album: string | null;
   kind: MediaKind | null;
+  duration?: number;
   artwork?: boolean;
   artworkUri?: string;
 }

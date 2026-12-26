@@ -19,6 +19,8 @@ import androidx.media3.datasource.ContentDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -47,6 +49,13 @@ class TonsuPlaybackService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
+    // Enable mfra/sidx seek-map parsing so fragmented local MP4 files (e.g. FFmpeg/YouTube fMP4
+    // with mvhd.duration=0 and trailing mfra tables) report accurate runtime duration and seeking.
+    val extractors = DefaultExtractorsFactory()
+      .setFragmentedMp4ExtractorFlags(
+        FragmentedMp4Extractor.FLAG_READ_MFRA_FOR_SEEK_MAP or
+          FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX,
+      )
     player = ExoPlayer.Builder(this)
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -54,7 +63,7 @@ class TonsuPlaybackService : MediaSessionService() {
       .setMaxSeekToPreviousPositionMs(PREVIOUS_RESTART_MS)
       .setWakeMode(C.WAKE_MODE_LOCAL)
       // This engine serves only catalog content URIs. Even an internal bug cannot open an HTTP URL.
-      .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) }))
+      .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) }, extractors))
       .build()
     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
       .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)

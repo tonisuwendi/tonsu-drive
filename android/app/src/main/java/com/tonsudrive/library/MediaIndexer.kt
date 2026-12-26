@@ -37,6 +37,12 @@ internal class MediaIndexer(private val context: Context) {
       val projection = mutableListOf("_id", "_display_name", "mime_type", "_size",
         "date_modified", "title", "artist", "album", "duration")
       if (Build.VERSION.SDK_INT >= 29) projection.add("relative_path")
+      val widthCol = if (kind == MediaKind.VIDEO) {
+        projection.add("width"); projection.lastIndex
+      } else -1
+      val heightCol = if (kind == MediaKind.VIDEO) {
+        projection.add("height"); projection.lastIndex
+      } else -1
       resolver.requireCursor(collection, projection.toTypedArray(), cancel).use { rows ->
         while (rows.moveToNext()) {
           cancel.throwIfCanceled()
@@ -58,14 +64,18 @@ internal class MediaIndexer(private val context: Context) {
           val id = folder?.let { sharedPathId(volume, if (it.isEmpty()) filename else "$it/$filename") }
             ?: libraryId("mediaStore", volume, version.orEmpty(), kind.value, rowId.toString())
           val metadata = MediaMetadata(
-            title = cleanMetadata(rows.string(5))?.takeUnless { it == filename.substringBeforeLast('.') },
-            artist = cleanMetadata(rows.string(6)),
+            title = resolveStoredTitle(rows.string(5), filename),
+            artist = resolveEffectiveArtist(rows.string(6)),
             album = cleanMetadata(rows.string(7)),
             duration = rows.positive(8),
+            width = if (widthCol >= 0) rows.positive(widthCol)?.toInt() else null,
+            height = if (heightCol >= 0) rows.positive(heightCol)?.toInt() else null,
           )
           val entry = MediaEntry(id, uri.toString(), filename, kind, mime, rows.number(3),
             rows.positive(4)?.times(1000), folder.orEmpty(), rowId, metadata)
-          sink.media(if (metadata.duration == null) enrich(entry, cancel, sink) else entry)
+          val needsEnrich = metadata.duration == null ||
+            (kind == MediaKind.VIDEO && (metadata.width == null || metadata.height == null))
+          sink.media(if (needsEnrich) enrich(entry, cancel, sink) else entry)
         }
       }
     }
@@ -119,20 +129,29 @@ internal class MediaIndexer(private val context: Context) {
   }
 
   private fun enrich(entry: MediaEntry, cancel: CancellationSignal, sink: ScanSink): MediaEntry {
-    val extra = sink.cachedMetadata(entry) ?: readMetadata(entry.uri, cancel)
+    val extra = sink.cachedMetadata(entry) ?: readMetadata(entry.uri, entry.filename, entry.kind, cancel)
     val metadata = entry.metadata
+    val resolvedTitle = resolveStoredTitle(metadata.title ?: extra.title, entry.filename)
+    val resolvedArtist = resolveEffectiveArtist(metadata.artist ?: extra.artist)
     return entry.copy(metadata = extra.copy(
-      title = metadata.title ?: extra.title,
-      artist = metadata.artist ?: extra.artist,
+      title = resolvedTitle,
+      artist = resolvedArtist,
       album = metadata.album ?: extra.album,
       duration = metadata.duration ?: extra.duration,
+      width = metadata.width ?: extra.width,
+      height = metadata.height ?: extra.height,
     ))
   }
 
-  private fun readMetadata(value: String, cancel: CancellationSignal): MediaMetadata {
+  private fun readMetadata(
+    value: String,
+    filename: String,
+    kind: MediaKind,
+    cancel: CancellationSignal,
+  ): MediaMetadata {
     val uri = Uri.parse(value)
     val retriever = MediaMetadataRetriever()
-    return try {
+    val extracted = try {
       val descriptor = resolver.openAssetFileDescriptor(uri, "r", cancel) ?: return MediaMetadata()
       descriptor.use {
         if (it.declaredLength >= 0) {
@@ -148,12 +167,22 @@ internal class MediaIndexer(private val context: Context) {
         "no" -> false
         else -> null
       }
+      val rawWidth = tag(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.takeIf { it > 0 }
+      val rawHeight = tag(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.takeIf { it > 0 }
+      val rotation = tag(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+      val (width, height) = if (rawWidth != null && rawHeight != null && (rotation == 90 || rotation == 270)) {
+        rawHeight to rawWidth
+      } else {
+        rawWidth to rawHeight
+      }
       MediaMetadata(
-        title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE),
-        artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+        title = resolveStoredTitle(tag(MediaMetadataRetriever.METADATA_KEY_TITLE), filename),
+        artist = resolveEffectiveArtist(tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)),
         album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
         duration = tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 },
         hasAudio = hasAudio,
+        width = width,
+        height = height,
       )
     } catch (error: OperationCanceledException) {
       throw error
@@ -162,6 +191,16 @@ internal class MediaIndexer(private val context: Context) {
     } finally {
       runCatching { retriever.release() }
     }
+
+    // Fragmented MP4s (e.g. YouTube/FFmpeg fMP4 with mvhd.duration=0 and trailing mfra) return
+    // duration=null from MediaStore and MediaMetadataRetriever; fall back to bounded mfra reading.
+    if (kind == MediaKind.VIDEO && extracted.duration == null) {
+      val fallbackDuration = Mp4DurationReader.readDurationMs(resolver, uri, cancel)
+      if (fallbackDuration != null && fallbackDuration > 0L) {
+        return extracted.copy(duration = fallbackDuration)
+      }
+    }
+    return extracted
   }
 
   private fun collection(volume: String, kind: MediaKind): Uri =

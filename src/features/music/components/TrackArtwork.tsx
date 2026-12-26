@@ -15,6 +15,7 @@ import { useTheme } from '../../../design-system/ThemeProvider';
 import type { MediaKind } from '../../media-library/mediaLibrary';
 import { fallbackArtworkColors } from '../ambientPalette';
 import { useTrackArtwork } from '../useTrackArtwork';
+import { MusicIcon } from './MusicIcon';
 
 type NativeVinylProps = ViewProps & {
   palette: {
@@ -39,6 +40,9 @@ type Props = {
   sourceId?: string | null;
   kind?: MediaKind | null;
   size: number;
+  /** Optional explicit width/height override (e.g. 16:9 landscape artwork for audio-from-video). */
+  width?: number;
+  height?: number;
   borderRadius: number;
   hero?: boolean;
   /** Only active fallback hero artwork in Now Playing should spin. */
@@ -50,7 +54,10 @@ type Props = {
 function TrackArtworkComponent({
   mediaId,
   sourceId,
+  kind,
   size,
+  width: explicitWidth,
+  height: explicitHeight,
   borderRadius,
   hero = false,
   spinning = false,
@@ -59,12 +66,18 @@ function TrackArtworkComponent({
 }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const frameWidth = explicitWidth ?? size;
+  const frameHeight = explicitHeight ?? size;
+  const isLandscapeVideo = hero && kind === 'video' && frameWidth > frameHeight;
 
   const shouldFetch = providedUri === undefined && Boolean(mediaId);
   const { artwork } = useTrackArtwork(
     shouldFetch ? mediaId : null,
     shouldFetch ? sourceId : null,
-    { maxSize: hero ? 512 : 160, includePalette: false },
+    {
+      maxSize: isLandscapeVideo ? 640 : hero ? 512 : 240,
+      includePalette: false,
+    },
   );
 
   const uri = providedUri !== undefined ? providedUri : artwork?.uri ?? null;
@@ -135,19 +148,25 @@ function TrackArtworkComponent({
     }).start();
   };
 
-  // Real embedded album artwork / video thumbnail: crisp framed rounded square
+  // Real embedded album artwork / video thumbnail: crisp framed rounded container
   if (showImage) {
     return (
       <Animated.View
-        testID={hero ? 'hero-artwork-frame' : undefined}
+        testID={
+          isLandscapeVideo
+            ? 'hero-video-artwork-frame'
+            : hero
+            ? 'hero-artwork-frame'
+            : undefined
+        }
         accessible={false}
         importantForAccessibility="no-hide-descendants"
         style={[
           styles.imageFrame,
           dark ? styles.frameBorderDark : styles.frameBorderLight,
           {
-            width: size,
-            height: size,
+            width: frameWidth,
+            height: frameHeight,
             borderRadius,
             backgroundColor: colors.surfaceElevated,
             transform: hero ? [{ scale }] : undefined,
@@ -167,6 +186,47 @@ function TrackArtworkComponent({
             style={styles.image}
           />
         </Animated.View>
+      </Animated.View>
+    );
+  }
+
+  // Video without available thumbnail in Now Playing: clean 16:9 landscape video placeholder
+  // (never forces a landscape video frame into a spinning music vinyl fallback).
+  if (isLandscapeVideo) {
+    return (
+      <Animated.View
+        testID="hero-video-artwork-placeholder"
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={[
+          styles.imageFrame,
+          dark ? styles.frameBorderDark : styles.frameBorderLight,
+          {
+            width: frameWidth,
+            height: frameHeight,
+            borderRadius,
+            backgroundColor: dark ? '#121926' : '#DCE4EF',
+            transform: [{ scale }],
+          },
+          dark ? styles.heroShadowDark : styles.heroShadowLight,
+        ]}
+      >
+        <View
+          style={[
+            styles.videoPlaceholderGlyph,
+            dark
+              ? styles.videoPlaceholderGlyphDark
+              : styles.videoPlaceholderGlyphLight,
+          ]}
+        >
+          <MusicIcon
+            name="videoAudio"
+            size={36}
+            color={
+              dark ? 'rgba(245, 247, 250, 0.56)' : 'rgba(16, 24, 36, 0.44)'
+            }
+          />
+        </View>
       </Animated.View>
     );
   }
@@ -267,5 +327,21 @@ const styles = StyleSheet.create({
   fallbackLabel: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  videoPlaceholderGlyph: {
+    width: 72,
+    height: 72,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPlaceholderGlyphDark: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  videoPlaceholderGlyphLight: {
+    backgroundColor: 'rgba(16, 24, 36, 0.05)',
+    borderColor: 'rgba(16, 24, 36, 0.10)',
   },
 });

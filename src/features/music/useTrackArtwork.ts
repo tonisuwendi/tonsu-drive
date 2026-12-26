@@ -14,7 +14,7 @@ function cacheKey(
   maxSize: number,
   includePalette: boolean,
 ) {
-  const bucket = maxSize <= 180 ? 160 : 512;
+  const bucket = maxSize <= 240 ? 240 : maxSize <= 540 ? 512 : 640;
   return `${mediaId}|${sourceId ?? ''}|${bucket}|${includePalette ? 'p' : 'n'}`;
 }
 

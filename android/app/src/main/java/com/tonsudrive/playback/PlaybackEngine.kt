@@ -13,6 +13,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
+import com.tonsudrive.library.resolveEffectiveArtist
+import com.tonsudrive.library.resolveEffectiveTitle
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -616,7 +618,7 @@ internal class PlaybackEngine(
 
   private fun seek(position: Long): Boolean {
     if (loading || !player.isCurrentMediaItemSeekable) return false
-    val maximum = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+    val maximum = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
     replayOnResume = false
     player.seekTo(position.coerceIn(0, maximum))
     publish()
@@ -858,7 +860,8 @@ internal class PlaybackEngine(
     val knownVideo = tracks.containsType(C.TRACK_TYPE_VIDEO)
     val surfaceReady = VideoSurfaceRegistry.isSurfaceReady
     val effective = effectiveMode()
-    val position = player.currentPosition.coerceAtLeast(0)
+    val playerMatchesActive = active != null && player.currentMediaItem?.mediaId == active.ref.id
+    val position = if (loading || !playerMatchesActive) 0L else player.currentPosition.coerceAtLeast(0)
     val playState = player.playbackState
     val failure = error
     val playingNow = player.isPlaying && failure == null &&
@@ -898,7 +901,10 @@ internal class PlaybackEngine(
       putBoolean("togglePauses", togglePauses(player.playWhenReady, playState == Player.STATE_ENDED, loading))
       putBoolean("buffering", playState == Player.STATE_BUFFERING)
       putLong("position", position)
-      val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: active?.media?.metadata?.duration
+      val playerDuration = if (playerMatchesActive && playState != Player.STATE_IDLE && !loading) {
+        player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+      } else null
+      val duration = playerDuration ?: active?.media?.metadata?.duration?.takeIf { it > 0L }
       if (duration != null) putLong("duration", duration)
       val effectiveList = effectiveIndices()
       val activeRawIndex = if (active == null) -1 else player.currentMediaItemIndex
@@ -945,10 +951,13 @@ internal class PlaybackEngine(
     putString("entryId", ref.id)
     putString("mediaId", ref.media.mediaId)
     putString("sourceId", ref.media.sourceId)
-    putString("title", media?.metadata?.title ?: media?.filename)
-    putString("artist", media?.metadata?.artist)
+    putString("filename", media?.filename)
+    putString("title", resolveEffectiveTitle(media?.metadata?.title, media?.filename))
+    putString("artist", resolveEffectiveArtist(media?.metadata?.artist))
     putString("album", media?.metadata?.album)
     putString("kind", media?.kind?.value)
+    val dur = media?.metadata?.duration?.takeIf { it > 0L }
+    if (dur != null) putLong("duration", dur)
     if (media?.metadata?.artwork != null) putBoolean("artwork", media.metadata.artwork)
   }
 

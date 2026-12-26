@@ -65,6 +65,7 @@ type Props = {
   topInsetOffset: number;
   onBrowseSongs: () => void;
   onBrowseFolders: () => void;
+  onWatchVideo?: () => void;
 };
 
 export function NowPlayingView({
@@ -73,6 +74,7 @@ export function NowPlayingView({
   topInsetOffset,
   onBrowseSongs,
   onBrowseFolders,
+  onWatchVideo,
 }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -291,6 +293,22 @@ export function NowPlayingView({
       : Math.max(0, session.queueSize - 1),
   );
 
+  const isVideoTrack = current?.kind === 'video';
+  const artworkWidth = isVideoTrack
+    ? splitActive
+      ? Math.round(Math.min(width * 0.28, 320))
+      : Math.round(
+          Math.min(
+            availableHeight * (compact ? 0.92 : 1.05),
+            stageWidth * (compact ? 0.4 : 0.43),
+            480,
+          ),
+        )
+    : artworkSize;
+  const artworkHeight = isVideoTrack
+    ? Math.round((artworkWidth * 9) / 16)
+    : artworkSize;
+
   const artworkNode = (
     <TrackArtwork
       mediaId={current.mediaId}
@@ -298,7 +316,9 @@ export function NowPlayingView({
       kind={current.kind}
       artworkUri={artworkUri}
       size={artworkSize}
-      borderRadius={splitActive ? 16 : compact ? 16 : 22}
+      width={artworkWidth}
+      height={artworkHeight}
+      borderRadius={isVideoTrack ? 16 : splitActive ? 16 : compact ? 16 : 22}
       hero
       spinning={session.playing && !session.buffering}
       reducedMotion={reducedMotion}
@@ -350,6 +370,35 @@ export function NowPlayingView({
         </View>
 
         <View style={styles.utilityButtons}>
+          {current.kind === 'video' && onWatchVideo && !isSourceProblem && (
+            <Pressable
+              testID="np-watch-video"
+              accessibilityRole="button"
+              accessibilityLabel="Watch Video"
+              onPress={onWatchVideo}
+              style={({ pressed }) => [
+                styles.utilityPill,
+                {
+                  backgroundColor: subtlePillBg,
+                  borderColor: 'transparent',
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name="videoAudio"
+                size={18}
+                color={colors.textPrimary}
+              />
+              <AppText
+                variant="label"
+                style={[styles.utilityPillText, { color: colors.textPrimary }]}
+              >
+                Watch Video
+              </AppText>
+            </Pressable>
+          )}
+
           <Animated.View style={{ transform: [{ scale: heartScale }] }}>
             <Pressable
               testID="np-favorite"
