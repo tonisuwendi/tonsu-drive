@@ -45,4 +45,10 @@ test('discovery sorts native and built-in app labels without replacing identitie
   const first = { ...app, label: 'Alpha', componentName: 'test.app/.Alpha' };
   jest.mocked(launcher!.discover).mockResolvedValue([app, first]);
   expect(await discoverApps()).toEqual([first, app, ...builtInApps]);
+  expect(builtInApps).toContainEqual({
+    kind: 'builtin',
+    id: 'tonsu-video',
+    label: 'Tonsu Video',
+    videoRestricted: false,
+  });
 });

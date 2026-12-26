@@ -13,12 +13,13 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
 import { fallbackArtworkColors } from '../music/ambientPalette';
 import { MusicIcon } from '../music/components/MusicIcon';
-import { queueDisplayMetadata } from '../music/musicFormat';
+import { formatDurationMs, queueDisplayMetadata } from '../music/musicFormat';
 import {
   useEffectiveQueue,
   type EffectiveQueueRow,
 } from '../music/useEffectiveQueue';
 import { useTrackArtwork } from '../music/useTrackArtwork';
+import { VideoThumbnail } from '../video/components/VideoThumbnail';
 import type { UnifiedMediaSession } from './unifiedMedia';
 
 function QueueSquareArt({
@@ -82,15 +83,21 @@ function QueueSquareArt({
 
 function DashboardQueueRowComponent({
   row,
+  videoMode,
   onSelect,
 }: {
   row: EffectiveQueueRow;
-  onSelect: (entryId: string) => void;
+  videoMode: boolean;
+  onSelect: (entryId: string, showVideo: boolean) => void;
 }) {
   const { mode } = useTheme();
   const dark = mode === 'dark';
   const entry = row.entry;
   const formatted = useMemo(() => queueDisplayMetadata(entry), [entry]);
+  const showVideo = videoMode && entry.kind === 'video';
+  const subtitle = showVideo
+    ? formatDurationMs(entry.duration)
+    : formatted.artist;
 
   const pressedBg = dark
     ? 'rgba(255, 255, 255, 0.08)'
@@ -108,20 +115,30 @@ function DashboardQueueRowComponent({
           ? `Play ${formatted.title} by ${formatted.artist}`
           : `Play ${formatted.title}`
       }
-      onPress={() => onSelect(entry.entryId)}
+      onPress={() => onSelect(entry.entryId, showVideo)}
       style={({ pressed }) => [
         styles.row,
         pressed && { backgroundColor: pressedBg },
       ]}
     >
-      <QueueSquareArt mediaId={entry.mediaId} sourceId={entry.sourceId} />
+      {showVideo ? (
+        <VideoThumbnail
+          mediaId={entry.mediaId}
+          sourceId={entry.sourceId}
+          decodeSize={240}
+          showDuration={false}
+          style={styles.videoArt}
+        />
+      ) : (
+        <QueueSquareArt mediaId={entry.mediaId} sourceId={entry.sourceId} />
+      )}
       <View style={[styles.rowMeta, { borderBottomColor: dividerColor }]}>
         <AppText numberOfLines={1} style={styles.rowTitle}>
           {formatted.title}
         </AppText>
-        {formatted.artist && (
+        {subtitle && (
           <AppText variant="caption" muted numberOfLines={1}>
-            {formatted.artist}
+            {subtitle}
           </AppText>
         )}
       </View>
@@ -137,7 +154,7 @@ function DashboardQueuePopupBody({
   onClose,
 }: {
   session: UnifiedMediaSession;
-  onSelectEntry: (entryId: string) => void;
+  onSelectEntry: (entryId: string, showVideo: boolean) => void;
   onClose: () => void;
 }) {
   const { colors, mode } = useTheme();
@@ -168,15 +185,39 @@ function DashboardQueuePopupBody({
       : queue.upcoming.length,
   );
 
+  const video = session.builtInAppId === 'tonsu-video';
+  const videoMode = session.requestedMode === 'video';
+  const itemLabel = videoMode ? 'item' : 'track';
   const modeNote =
-    session.repeat === 1
-      ? 'Repeat one active'
-      : session.shuffle
-      ? 'Shuffled order'
-      : session.repeat === 2
-      ? 'Repeat all'
-      : null;
+    upcomingCount > 0
+      ? [
+          session.shuffle ? 'Shuffled order' : undefined,
+          session.repeat === 1
+            ? 'Repeat one active'
+            : session.repeat === 2
+            ? 'Repeat all'
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
 
+  const { hasMore, loadingMore, loadMore } = queue;
+  // A current item beyond the first page can leave no rows to scroll yet.
+  const needsPage =
+    upcomingCount > 0 &&
+    queue.upcoming.length === 0 &&
+    !queue.loading &&
+    !loadingMore &&
+    !queue.error &&
+    hasMore;
+  useEffect(() => {
+    if (needsPage) loadMore();
+  }, [loadMore, needsPage]);
+
+  const currentSubtitle = video
+    ? formatDurationMs(session.durationMs)
+    : session.artist;
   const currentStatusLabel =
     session.status === 'unavailable'
       ? 'Unavailable'
@@ -184,6 +225,8 @@ function DashboardQueuePopupBody({
       ? 'Playing'
       : session.buffering
       ? 'Buffering'
+      : session.status === 'ended'
+      ? 'Ended'
       : 'Paused';
 
   return (
@@ -209,12 +252,16 @@ function DashboardQueuePopupBody({
               Up Next
             </AppText>
             <AppText variant="caption" muted numberOfLines={1}>
-              {upcomingCount === 0
-                ? 'No upcoming tracks'
-                : upcomingCount === 1
-                ? '1 upcoming track'
-                : `${upcomingCount} upcoming tracks`}
-              {modeNote ? ` · ${modeNote}` : ''}
+              {[
+                upcomingCount === 0
+                  ? `No upcoming ${itemLabel}s`
+                  : `${upcomingCount} upcoming ${itemLabel}${
+                      upcomingCount === 1 ? '' : 's'
+                    }`,
+                modeNote,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </AppText>
           </View>
           <Pressable
@@ -249,13 +296,21 @@ function DashboardQueuePopupBody({
               },
             ]}
           />
-          {session.mediaId && (
-            <QueueSquareArt
-              mediaId={session.mediaId}
-              sourceId={session.mediaSourceId}
-              size={42}
-            />
-          )}
+          {session.mediaId &&
+            (video ? (
+              <VideoThumbnail
+                mediaId={session.mediaId}
+                sourceId={session.mediaSourceId}
+                decodeSize={240}
+                showDuration={false}
+                style={styles.videoArt}
+              />
+            ) : (
+              <QueueSquareArt
+                mediaId={session.mediaId}
+                sourceId={session.mediaSourceId}
+              />
+            ))}
           <View style={styles.currentMeta}>
             <AppText
               numberOfLines={1}
@@ -268,9 +323,9 @@ function DashboardQueuePopupBody({
             >
               {session.title}
             </AppText>
-            {session.artist && (
+            {currentSubtitle && (
               <AppText variant="caption" muted numberOfLines={1}>
-                {session.artist}
+                {currentSubtitle}
               </AppText>
             )}
           </View>
@@ -304,7 +359,9 @@ function DashboardQueuePopupBody({
         </View>
 
         {/* Scrollable Upcoming List */}
-        {queue.loading ? (
+        {queue.loading ||
+        needsPage ||
+        (loadingMore && !queue.upcoming.length) ? (
           <View style={styles.centered}>
             <ActivityIndicator size="small" color={colors.accent} />
           </View>
@@ -327,12 +384,18 @@ function DashboardQueuePopupBody({
                 <MusicIcon name="queue" size={26} color={colors.textMuted} />
                 <AppText variant="label">Nothing else queued</AppText>
                 <AppText variant="caption" muted style={styles.emptySubtitle}>
-                  Open Tonsu Music to browse songs, folders, or playlists.
+                  {videoMode
+                    ? 'Open Tonsu Video to browse videos or folders.'
+                    : 'Open Tonsu Music to browse songs, folders, or playlists.'}
                 </AppText>
               </View>
             }
             renderItem={({ item }) => (
-              <DashboardQueueRow row={item} onSelect={onSelectEntry} />
+              <DashboardQueueRow
+                row={item}
+                videoMode={videoMode}
+                onSelect={onSelectEntry}
+              />
             )}
           />
         )}
@@ -349,7 +412,7 @@ export function DashboardQueuePopup({
 }: {
   visible: boolean;
   session?: UnifiedMediaSession;
-  onSelectEntry?: (entryId: string) => void;
+  onSelectEntry?: (entryId: string, showVideo: boolean) => void;
   onClose: () => void;
 }) {
   const supported = Boolean(
@@ -498,6 +561,10 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     lineHeight: 19,
     fontWeight: '500',
+  },
+  videoArt: {
+    width: 75,
+    flexShrink: 0,
   },
   artBox: {
     borderRadius: 9,

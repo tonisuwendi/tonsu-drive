@@ -28,6 +28,7 @@ import {
   type QueueEntry,
   type RepeatMode,
   type VideoDetails,
+  type VideoPlaybackRequest,
 } from '../playback/playback';
 import { usePlaybackState } from '../playback/usePlaybackState';
 
@@ -83,6 +84,7 @@ export type VideoCollectionScope = Omit<MediaQuery, 'offset' | 'limit'>;
 export interface VideoControls {
   toggle: () => Promise<void>;
   play: () => Promise<void>;
+  playVisibleVideo: (request: VideoPlaybackRequest) => Promise<boolean>;
   pause: () => Promise<void>;
   previous: () => Promise<void>;
   next: () => Promise<void>;
@@ -359,6 +361,11 @@ export function VideoProvider({ children }: PropsWithChildren) {
           'Unable to start video playback.',
         );
       },
+      playVisibleVideo: request =>
+        runAction(
+          () => playback.playVisibleVideo(request),
+          'Unable to start video playback.',
+        ),
       pause: async () => {
         await runAction(() => playback.pause(), 'Unable to pause playback.');
       },

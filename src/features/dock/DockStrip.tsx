@@ -13,7 +13,13 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { AppText } from '../../components/ui/AppText';
 import { dockAppearance } from './appearance';
 import { AppIcon } from './AppIcon';
-import { appKey, moveApp, removeApp, type InstalledApp } from './model';
+import {
+  appKey,
+  dockSlots,
+  moveApp,
+  removeApp,
+  type InstalledApp,
+} from './model';
 import type { DockController } from './DockScreens';
 
 type Props = {
@@ -36,7 +42,7 @@ export function DockStrip(props: Props) {
   dockAppearance('standard', compact, false, Infinity, apps.length);
   const metrics = useRef({ size });
   metrics.current.size = size;
-  const width = Math.min(apps.length, 6) * size;
+  const width = Math.min(apps.length, dockSlots) * size;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
   const viewport = useRef(width);
@@ -336,7 +342,7 @@ export function DockStrip(props: Props) {
         ref={scroll}
         horizontal
         scrollEnabled={false}
-        showsHorizontalScrollIndicator={apps.length > 6}
+        showsHorizontalScrollIndicator={apps.length > dockSlots}
         onLayout={event => {
           viewport.current = event.nativeEvent.layout.width;
           const next = Math.min(

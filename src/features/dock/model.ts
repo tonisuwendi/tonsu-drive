@@ -1,4 +1,9 @@
-export type BuiltInAppId = 'tonsu-music';
+const builtInAppNames = {
+  'tonsu-music': 'Tonsu Music',
+  'tonsu-video': 'Tonsu Video',
+} as const;
+
+export type BuiltInAppId = keyof typeof builtInAppNames;
 
 export type ExternalAppIdentity = {
   kind: 'app';
@@ -28,6 +33,8 @@ export type BuiltInApp = BuiltInAppIdentity & {
 
 export type InstalledApp = ExternalInstalledApp | BuiltInApp;
 
+export const dockSlots = 5;
+
 export type SystemShortcut = { kind: 'system'; id: 'apps' | 'settings' };
 
 export const systemShortcuts: readonly SystemShortcut[] = [
@@ -35,21 +42,25 @@ export const systemShortcuts: readonly SystemShortcut[] = [
   { kind: 'system', id: 'settings' },
 ];
 
-/**
- * First-class built-in Tonsu Drive applications.
- * Future milestones (e.g. M6 Tonsu Video) register new BuiltInApp entries here.
- */
-export const builtInApps: readonly BuiltInApp[] = [
-  {
-    kind: 'builtin',
-    id: 'tonsu-music',
-    label: 'Tonsu Music',
-    videoRestricted: false,
-  },
-];
+/** First-class built-in Tonsu Drive applications. */
+export const builtInApps: readonly BuiltInApp[] = (
+  Object.keys(builtInAppNames) as BuiltInAppId[]
+).map(id => ({
+  kind: 'builtin',
+  id,
+  label: builtInAppNames[id],
+  videoRestricted: false,
+}));
+
+export function builtInAppName(id: BuiltInAppId): string {
+  return builtInAppNames[id];
+}
 
 export function isBuiltInAppId(value: unknown): value is BuiltInAppId {
-  return builtInApps.some(app => app.id === value);
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(builtInAppNames, value)
+  );
 }
 
 export function isBuiltInApp(app: AppIdentity): app is BuiltInAppIdentity {
@@ -75,6 +86,15 @@ export function addApp(pins: AppIdentity[], app: AppIdentity): AppIdentity[] {
   return pins.some(pin => appKey(pin) === key)
     ? pins
     : [...pins, identity(app)];
+}
+
+export function replaceApp(
+  pins: AppIdentity[],
+  key: string,
+  app: AppIdentity,
+): AppIdentity[] {
+  if (pins.some(pin => appKey(pin) === appKey(app))) return pins;
+  return pins.map(pin => (appKey(pin) === key ? identity(app) : pin));
 }
 
 export function removeApp(pins: AppIdentity[], key: string): AppIdentity[] {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTrackArtwork } from '../music/useTrackArtwork';
-import { playback } from '../playback/playback';
+import { playback, type VideoPlaybackRequest } from '../playback/playback';
 import { usePlaybackState } from '../playback/usePlaybackState';
 import { activeMedia } from './activeMedia';
 import { useActiveMediaSession } from './useActiveMediaSession';
@@ -30,7 +30,7 @@ export type UnifiedMediaController = {
   next?: () => void;
   seek?: (positionMs: number) => void;
   toggleShuffle?: () => void;
-  selectQueueEntry?: (entryId: string) => void;
+  selectQueueEntry?: (entryId: string, showVideo: boolean) => void;
   openActiveApp?: () => void;
   enableExternalAccess?: () => void;
 };
@@ -45,9 +45,11 @@ function sanitizeElapsedMs(value: number | undefined): number | undefined {
 export function useUnifiedMedia({
   enabled,
   onOpenTonsuMusic,
+  onOpenTonsuVideo,
 }: {
   enabled: boolean;
   onOpenTonsuMusic?: () => void;
+  onOpenTonsuVideo?: (request?: VideoPlaybackRequest) => void;
 }): UnifiedMediaController {
   const internal = usePlaybackState(enabled);
   const external = useActiveMediaSession(enabled);
@@ -149,7 +151,7 @@ export function useUnifiedMedia({
 
   // Lazily resolve artwork only when the internal track is actually selected.
   const internalCurrent =
-    enabled && selectedOrigin === 'internal'
+    enabled && selectedOrigin === 'internal' && internal.state?.mode !== 'video'
       ? internal.state?.current
       : undefined;
   const { artwork: internalArtwork } = useTrackArtwork(
@@ -230,7 +232,28 @@ export function useUnifiedMedia({
   const togglePlayback = useMemo(() => {
     if (!session || !session.canPlayPause) return undefined;
     if (session.origin === 'internal') {
-      return runInternal(session.id, () => playback.toggle());
+      if (session.builtInAppId === 'tonsu-video' && !session.togglePauses) {
+        const currentEntryId = session.currentEntryId;
+        return onOpenTonsuVideo && currentEntryId
+          ? () => {
+              const active = activeSessionRef.current;
+              if (
+                active?.id !== session.id ||
+                active.builtInAppId !== 'tonsu-video'
+              )
+                return;
+              onOpenTonsuVideo({ currentEntryId });
+            }
+          : undefined;
+      }
+      const toggle = runInternal(session.id, () => playback.toggle());
+      return () => {
+        const active = activeSessionRef.current;
+        if (active?.builtInAppId !== session.builtInAppId) return;
+        if (active?.builtInAppId === 'tonsu-video' && !active.togglePauses)
+          return;
+        toggle();
+      };
     }
     if (externalSession) {
       return runExternalTransport(
@@ -240,7 +263,13 @@ export function useUnifiedMedia({
       );
     }
     return undefined;
-  }, [externalSession, runExternalTransport, runInternal, session]);
+  }, [
+    externalSession,
+    onOpenTonsuVideo,
+    runExternalTransport,
+    runInternal,
+    session,
+  ]);
 
   const previous = useMemo(() => {
     if (!session || !session.canPrevious) return undefined;
@@ -299,47 +328,59 @@ export function useUnifiedMedia({
     return runInternal(session.id, () => playback.setShuffle(nextShuffle));
   }, [runInternal, session]);
 
-  const selectQueueEntry = useMemo(() => {
-    if (!session || session.origin !== 'internal' || !session.canViewQueue) {
-      return undefined;
-    }
-    const targetSessionId = session.id;
-    return (entryId: string) => {
-      if (activeSessionRef.current?.id !== targetSessionId) return;
+  const queueMode = session?.canViewQueue ? session.requestedMode : undefined;
+  const selectQueueEntry = useCallback(
+    async (entryId: string, showVideo: boolean) => {
+      const active = activeSessionRef.current;
+      if (
+        !active ||
+        active.id !== activeSessionId ||
+        active.requestedMode !== queueMode
+      )
+        return;
+      if (showVideo) {
+        if (queueMode === 'video' && active.currentEntryId) {
+          onOpenTonsuVideo?.({
+            currentEntryId: active.currentEntryId,
+            selectedEntryId: entryId,
+          });
+        }
+        return;
+      }
       metaRef.current.explicitAction = {
         origin: 'internal',
         seq: ++metaRef.current.explicitSeq,
       };
-      playback
-        .select(entryId)
-        .then(ok => {
-          if (
-            mounted.current &&
-            activeSessionRef.current?.id === targetSessionId &&
-            !ok
-          ) {
-            setCommandError('Unable to play selected track.');
-          }
-        })
-        .catch(() => {
-          if (
-            mounted.current &&
-            activeSessionRef.current?.id === targetSessionId
-          ) {
-            setCommandError('Unable to play selected track.');
-          }
-        });
-    };
-  }, [session]);
+      const ok = await playback.select(entryId).catch(() => false);
+      if (
+        !ok &&
+        mounted.current &&
+        activeSessionRef.current?.id === activeSessionId &&
+        activeSessionRef.current?.requestedMode === queueMode
+      ) {
+        setCommandError('Unable to play selected track.');
+      }
+    },
+    [activeSessionId, onOpenTonsuVideo, queueMode],
+  );
 
   const openActiveApp = useMemo(() => {
-    if (!session) return onOpenTonsuMusic;
+    if (!session) return undefined;
     const targetSessionId = session.id;
     if (session.origin === 'internal') {
-      return onOpenTonsuMusic
+      const open =
+        session.builtInAppId === 'tonsu-video'
+          ? onOpenTonsuVideo
+          : onOpenTonsuMusic;
+      return open
         ? () => {
-            if (activeSessionRef.current?.id !== targetSessionId) return;
-            onOpenTonsuMusic();
+            const active = activeSessionRef.current;
+            if (
+              active?.id !== targetSessionId ||
+              active.builtInAppId !== session.builtInAppId
+            )
+              return;
+            open();
           }
         : undefined;
     }
@@ -370,7 +411,7 @@ export function useUnifiedMedia({
       };
     }
     return undefined;
-  }, [externalSession, onOpenTonsuMusic, session]);
+  }, [externalSession, onOpenTonsuMusic, onOpenTonsuVideo, session]);
 
   const enableExternalAccess = useMemo(() => {
     if (
@@ -405,7 +446,7 @@ export function useUnifiedMedia({
     next,
     seek,
     toggleShuffle,
-    selectQueueEntry,
+    selectQueueEntry: queueMode ? selectQueueEntry : undefined,
     openActiveApp,
     enableExternalAccess,
   };

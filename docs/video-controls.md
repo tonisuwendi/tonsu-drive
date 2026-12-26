@@ -1,6 +1,6 @@
 # Tonsu Video advanced controls
 
-Open **Settings → System → Open Tonsu Video**, then open a local video. Fullscreen playback keeps the title, source and resolution, Listen as Audio, and transport in their existing positions. Shuffle and Repeat sit on the left below the timeline. Speed, aspect, settings, and Up Next sit on the right. The split queue keeps its existing dock and puts the advanced options in the gear menu. Settings use an in-player popup so the video surface and play intent survive opening, switching pages, and dismissing.
+Open **All Apps → Tonsu Video** or tap its dock shortcut if pinned, then open a local video. Fullscreen playback keeps the title, source and resolution, Listen as Audio, and transport in their existing positions. Shuffle and Repeat sit on the left below the timeline. Speed, aspect, settings, and Up Next sit on the right. The split queue keeps its existing dock and puts the advanced options in the gear menu. Settings use an in-player popup so the video surface and play intent survive opening, switching pages, and dismissing.
 
 ## Gestures and presentation
 
@@ -116,3 +116,21 @@ done
 Physical ORCA G3 verification should cover panel response, decoder and caption support, and volume routing with the installed firmware and vehicle audio system.
 
 [Android window brightness](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#screenBrightness) · [Android media volume](https://developer.android.com/reference/android/media/AudioManager) · [Media3 track selection](https://developer.android.com/media/media3/exoplayer/track-selection)
+
+## M6.4 launcher and dashboard verification
+
+Tonsu Video is registered as `builtin:tonsu-video`. Its original 256 × 256 icon uses a purple-to-indigo tile and a white screen and play glyph. The existing Tonsu Music icon and the in-player accent color are retained. See [dock setup](customizable-dock.md) and [dashboard media routing](android-media-session.md#tonsu-video-dashboard-integration-m64).
+
+On the API 33 emulator at 1280 × 720 and 160 dpi, mixed-case All Apps search found Tonsu Video and opened its library. The full dock prompted for an explicit replacement. Reordering the pin persisted across a restart. Unpinning and Restore Defaults returned the dock to the established default app set. The dashboard video card and queue were checked in Light and Dark Mode, and the pinned icon and paused video card were visible in the driving preview.
+
+With the synthetic M6.3 video fixtures, leaving playback paused the shared session. Tapping the dashboard header reopened it paused at the saved position. The dashboard Play button resumed it in the visible player. Listen as Audio and Watch Video kept the same item and position and changed dashboard identity. Switching back to video restored the selected 1.5× speed. Extra Dim engaged in the player and Android's brightness override returned to its prior value on exit. The dashboard queue showed the current item, thumbnails, durations, upcoming counts and shuffled order. Selecting an upcoming video played it in the visible player. The final entry showed the empty-queue state. A synthetic MP3 played under the Tonsu Music identity and retained the original audio queue presentation.
+
+YouTube Music played a synthetic local file through its Device Files Only mode. The dashboard showed the external app and issued Pause to its Android session. The session reported Paused, and the card showed its reported position and supported transport controls. Starting a track in Tonsu Music returned dashboard ownership to the internal session. Opening YouTube without playback left Tonsu Music selected. Live YouTube playback and Spotify interoperability remain unverified. Spotify was absent from the emulator. Jest exercises paused and stopped external session selection and transport routing.
+
+TypeScript, formatting, 183 Jest tests across 30 suites, 58 Kotlin tests, and the Android debug build passed. ESLint reported two existing inline-style warnings in the Music UI and zero errors.
+
+When Tonsu Drive is the Android Home launcher, pressing system Home from the video player closes it, pauses playback and returns to the dashboard. The paused item and queue are available to resume. The player disables video tracks before releasing its surface so a late decoder error during teardown does not replace the paused state. Prior emulator testing reported an intermittent video decoder error. Repeat decoding, surface transitions, Android system bars, parked-use policies, and dashboard and queue interactions on physical ORCA G3 hardware with the installed OEM firmware. Physical head-unit compatibility remains unverified.
+
+Reopening a paused video from the dashboard prepares its new surface at the saved position. A decoder error from the previous surface is cleared before the player reports the new surface as ready. Dashboard Play waits until the player can accept the explicit play request. If the decoder fails on the reopened surface, the player retries once at the same position. A repeated failure appears on the current item and keeps the queue in place.
+
+Double-tap, horizontal swipe, and progress-bar seeks share the native seek path. If the video decoder fails while preparing a seek, the engine retries once at that target in the same queue entry. If playback still fails, the error appears on that entry. Normal queue advancement still occurs when a video reaches its end or the user selects Next. On the Android emulator, ordinary H.264 playback prefers Android's software decoder to avoid the Goldfish decoder's seek-related flush failures. Physical head units keep the default Media3 decoder selection.

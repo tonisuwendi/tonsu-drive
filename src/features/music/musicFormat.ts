@@ -126,7 +126,7 @@ export function friendlyPlaybackError(error?: PlaybackError): string | null {
     case 'noPlayableVideoTrack':
       return 'This file does not contain a playable video track.';
     case 'videoDecoderError':
-      return 'This video format cannot be decoded on this device.';
+      return 'A video decoder error interrupted playback.';
     case 'surfaceUnavailable':
       return 'Open the video player to display video playback.';
     case 'unsupportedMedia':

@@ -8,6 +8,7 @@ import { DockStrip } from '../../dock/DockStrip';
 import { DockScreens, openApplication } from '../../dock/DockScreens';
 import {
   availablePins,
+  dockSlots,
   systemShortcuts,
   type BuiltInAppId,
 } from '../../dock/model';
@@ -39,7 +40,7 @@ export function DockBar({
     compact,
     preferences.dockLabelsVisible,
     availableWidth ?? width,
-    apps.length + systemShortcuts.length,
+    Math.min(apps.length, dockSlots) + systemShortcuts.length,
   );
   const itemStyle = [
     styles.item,

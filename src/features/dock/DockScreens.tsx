@@ -4,6 +4,7 @@ import {
   Keyboard,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -19,7 +20,10 @@ import { launchApp } from './applications';
 import {
   addApp,
   appKey,
+  availablePins,
+  dockSlots,
   removeApp,
+  replaceApp,
   type BuiltInAppId,
   type InstalledApp,
 } from './model';
@@ -81,6 +85,7 @@ export function DockScreens({
   const { width } = useWindowDimensions();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<InstalledApp>();
+  const [replacing, setReplacing] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [reset, setReset] = useState(false);
   useEffect(() => {
@@ -92,6 +97,7 @@ export function DockScreens({
   useEffect(() => {
     setQuery('');
     setSelected(undefined);
+    setReplacing(false);
     setReset(false);
   }, [screen]);
   const columns = Math.max(2, Math.floor((width - 64) / 140));
@@ -100,8 +106,10 @@ export function DockScreens({
   );
   const pinned =
     selected && dock.pins.some(pin => appKey(pin) === appKey(selected));
+  const slots = availablePins(dock.pins, dock.apps).slice(0, dockSlots);
   const dismissContext = () => {
     setSelected(undefined);
+    setReplacing(false);
     setNotice(undefined);
     setReset(false);
   };
@@ -296,19 +304,43 @@ export function DockScreens({
                   <AppText variant="heading" numberOfLines={2}>
                     {selected.label}
                   </AppText>
-                  <Action
-                    label={pinned ? 'Remove from Dock' : 'Add to Dock'}
-                    disabled={!dock.loaded || dock.busy}
-                    onPress={() => {
-                      const app = selected;
-                      dock.update(pins =>
-                        pinned
-                          ? removeApp(pins, appKey(app))
-                          : addApp(pins, app),
-                      );
-                      dismissContext();
-                    }}
-                  />
+                  {replacing ? (
+                    <>
+                      <AppText>Choose a dock slot to replace</AppText>
+                      <ScrollView style={styles.slotList}>
+                        {slots.map(app => (
+                          <Action
+                            key={appKey(app)}
+                            label={`Replace ${app.label}`}
+                            disabled={dock.busy}
+                            onPress={() => {
+                              dock.update(pins =>
+                                replaceApp(pins, appKey(app), selected),
+                              );
+                              dismissContext();
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    </>
+                  ) : (
+                    <Action
+                      label={pinned ? 'Remove from Dock' : 'Add to Dock'}
+                      disabled={!dock.loaded || dock.busy}
+                      onPress={() => {
+                        if (!pinned && slots.length === dockSlots) {
+                          setReplacing(true);
+                          return;
+                        }
+                        dock.update(pins =>
+                          pinned
+                            ? removeApp(pins, appKey(selected))
+                            : addApp(pins, selected),
+                        );
+                        dismissContext();
+                      }}
+                    />
+                  )}
                 </>
               )}
               {notice && (
@@ -423,9 +455,15 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   scrim: { backgroundColor: 'rgba(0,8,24,0.72)' },
+  slotList: {
+    alignSelf: 'stretch',
+    flexGrow: 0,
+    flexShrink: 1,
+  },
   menu: {
     width: '100%',
     maxWidth: 400,
+    maxHeight: '100%',
     padding: 28,
     gap: 20,
     alignItems: 'center',

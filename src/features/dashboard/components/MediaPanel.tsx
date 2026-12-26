@@ -21,6 +21,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { touchTarget } from '../../../design-system/tokens';
 import { BuiltInAppIcon } from '../../dock/AppIcon';
+import type { BuiltInAppId } from '../../dock/model';
 import type { ResolvedArtwork } from '../../media-library/mediaLibrary';
 import { useDelayedBuffering } from '../../media/useDelayedBuffering';
 import {
@@ -29,6 +30,7 @@ import {
 } from '../../music/ambientPalette';
 import { MusicIcon } from '../../music/components/MusicIcon';
 import { WaveProgressBar } from '../../music/components/WaveProgressBar';
+import { VideoThumbnail } from '../../video/components/VideoThumbnail';
 import { GlassPanel } from './GlassPanel';
 import { HudIcon } from './HudIcon';
 
@@ -39,7 +41,8 @@ export type MediaSession = {
   sourceIconUri?: string;
   mediaId?: string;
   mediaSourceId?: string;
-  mediaKind?: 'audio' | 'video';
+  builtInAppId?: BuiltInAppId;
+  togglePauses?: boolean;
   title?: string;
   artist?: string;
   artworkUri?: string;
@@ -194,7 +197,7 @@ function SourceBadge({ session }: { session: MediaSession }) {
   return (
     <View style={styles.sourceRow}>
       {session.origin === 'internal' ? (
-        <BuiltInAppIcon id="tonsu-music" size={14} />
+        <BuiltInAppIcon id={session.builtInAppId ?? 'tonsu-music'} size={14} />
       ) : session.sourceIconUri && iconFailed !== session.sourceIconUri ? (
         <Image
           accessible={false}
@@ -393,7 +396,13 @@ export function MediaPanel({
 
   const artworkSize = featuredFull ? 84 : compact ? 46 : 58;
   const artworkRadius = featuredFull ? 15 : compact ? 10 : 12;
-  const openTarget = session?.openApp ?? onOpenMusic;
+  const openTarget =
+    session?.openApp ?? (session?.preview ? onOpenMusic : undefined);
+  const togglePauses = session?.togglePauses ?? session?.playing;
+  const unsupportedTransportStyle =
+    session?.origin === 'external'
+      ? styles.hiddenControl
+      : styles.disabledControl;
 
   const hairline = dark
     ? 'rgba(255, 255, 255, 0.09)'
@@ -634,11 +643,29 @@ export function MediaPanel({
                   )}
                 </View>
 
-                <DashboardSquareArtwork
-                  session={session}
-                  size={artworkSize}
-                  borderRadius={artworkRadius}
-                />
+                {session.builtInAppId === 'tonsu-video' && session.mediaId ? (
+                  <VideoThumbnail
+                    mediaId={session.mediaId}
+                    sourceId={session.mediaSourceId}
+                    decodeSize={240}
+                    showDuration={false}
+                    resizeMode="contain"
+                    borderRadius={artworkRadius}
+                    style={[
+                      styles.videoArtwork,
+                      {
+                        width:
+                          artworkSize + (compact ? 16 : featuredFull ? 36 : 24),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <DashboardSquareArtwork
+                    session={session}
+                    size={artworkSize}
+                    borderRadius={artworkRadius}
+                  />
+                )}
               </View>
             </Pressable>
 
@@ -731,7 +758,7 @@ export function MediaPanel({
                       styles.skipButton,
                       showExtendedControls && styles.skipButtonCompact,
                       featuredFull && styles.skipButtonFeatured,
-                      styles.disabledControl,
+                      unsupportedTransportStyle,
                     ]}
                     importantForAccessibility="no-hide-descendants"
                   >
@@ -750,7 +777,7 @@ export function MediaPanel({
                       testID="media-panel-toggle"
                       accessibilityRole="button"
                       accessibilityLabel={
-                        session.playing ? 'Pause playback' : 'Play'
+                        togglePauses ? 'Pause playback' : 'Play'
                       }
                       onPress={session.togglePlayback}
                       onPressIn={() => animatePlay(0.92)}
@@ -772,13 +799,13 @@ export function MediaPanel({
                       ) : (
                         <View
                           style={
-                            !session.playing
+                            !togglePauses
                               ? styles.playIconOpticalOffset
                               : undefined
                           }
                         >
                           <MusicIcon
-                            name={session.playing ? 'pause' : 'play'}
+                            name={togglePauses ? 'pause' : 'play'}
                             size={featuredFull ? 26 : compact ? 19 : 21}
                             color={colors.accentContrast}
                           />
@@ -792,7 +819,7 @@ export function MediaPanel({
                       styles.playButton,
                       compact && styles.playButtonCompact,
                       featuredFull && styles.playButtonFeatured,
-                      styles.disabledControl,
+                      unsupportedTransportStyle,
                       { backgroundColor: subtlePill },
                     ]}
                     importantForAccessibility="no-hide-descendants"
@@ -832,7 +859,7 @@ export function MediaPanel({
                       styles.skipButton,
                       showExtendedControls && styles.skipButtonCompact,
                       featuredFull && styles.skipButtonFeatured,
-                      styles.disabledControl,
+                      unsupportedTransportStyle,
                     ]}
                     importantForAccessibility="no-hide-descendants"
                   >
@@ -844,7 +871,7 @@ export function MediaPanel({
                   </View>
                 )}
 
-                {/* Queue Popup Button (Internal Tonsu Music only) */}
+                {/* Queue Popup Button (internal session) */}
                 {showExtendedControls && (
                   <Pressable
                     testID="media-panel-queue"
@@ -1021,6 +1048,7 @@ const styles = StyleSheet.create({
   heroRowFeatured: {
     gap: 16,
   },
+  videoArtwork: { flexShrink: 0 },
   artworkFrame: {
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -1180,6 +1208,7 @@ const styles = StyleSheet.create({
   playIconOpticalOffset: {
     marginLeft: 2,
   },
+  hiddenControl: { opacity: 0 },
   disabledControl: {
     opacity: 0.28,
   },

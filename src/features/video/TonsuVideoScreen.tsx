@@ -6,6 +6,7 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import type { MediaEntry } from '../media-library/mediaLibrary';
+import type { VideoPlaybackRequest } from '../playback/playback';
 import { MusicIcon, type MusicIconName } from '../music/components/MusicIcon';
 import { VideoActionSheet } from './components/VideoActionSheet';
 import { VideoFoldersView } from './components/VideoFoldersView';
@@ -28,12 +29,14 @@ const TABS: readonly { id: VideoTab; label: string; icon: MusicIconName }[] = [
 function TonsuVideoShell({
   initialPlayerOpen = false,
   autoSwitchToVideo = false,
+  playbackRequest,
   onClose,
   onOpenMusicNowPlaying,
   backAction,
 }: {
   initialPlayerOpen?: boolean;
   autoSwitchToVideo?: boolean;
+  playbackRequest?: VideoPlaybackRequest;
   onClose: () => void;
   onOpenMusicNowPlaying: () => void;
   backAction: RefObject<(() => void) | null>;
@@ -47,6 +50,7 @@ function TonsuVideoShell({
   const [tab, setTab] = useState<VideoTab>('videos');
   const [playerOpen, setPlayerOpen] = useState(initialPlayerOpen);
   const [playerAutoSwitch, setPlayerAutoSwitch] = useState(autoSwitchToVideo);
+  const [initialRequest, setInitialRequest] = useState(playbackRequest);
   const lastLaunchRef = useRef(0);
 
   const handlePlayCollection = useCallback(
@@ -94,6 +98,7 @@ function TonsuVideoShell({
   );
 
   const handleExitPlayer = useCallback(() => {
+    setInitialRequest(undefined);
     setPlayerAutoSwitch(false);
     setPlayerOpen(false);
   }, []);
@@ -249,6 +254,7 @@ function TonsuVideoShell({
         <View style={StyleSheet.absoluteFill}>
           <VideoPlayerView
             autoSwitchToVideo={playerAutoSwitch}
+            playbackRequest={initialRequest}
             onExit={handleExitPlayer}
             backAction={backAction}
             onListenAsAudio={onOpenMusicNowPlaying}
@@ -262,11 +268,13 @@ function TonsuVideoShell({
 export function TonsuVideoScreen({
   initialPlayerOpen = false,
   autoSwitchToVideo = false,
+  playbackRequest,
   onClose,
   onOpenMusicNowPlaying,
 }: {
   initialPlayerOpen?: boolean;
   autoSwitchToVideo?: boolean;
+  playbackRequest?: VideoPlaybackRequest;
   onClose: () => void;
   onOpenMusicNowPlaying: () => void;
 }) {
@@ -287,6 +295,7 @@ export function TonsuVideoScreen({
         <TonsuVideoShell
           initialPlayerOpen={initialPlayerOpen}
           autoSwitchToVideo={autoSwitchToVideo}
+          playbackRequest={playbackRequest}
           onClose={onClose}
           backAction={backAction}
           onOpenMusicNowPlaying={onOpenMusicNowPlaying}

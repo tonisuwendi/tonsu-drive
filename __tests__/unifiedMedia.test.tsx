@@ -29,6 +29,7 @@ import {
   type PlaybackState,
 } from '../src/features/playback/playback';
 import * as playbackHook from '../src/features/playback/usePlaybackState';
+import { VideoThumbnail } from '../src/features/video/components/VideoThumbnail';
 import * as artworkHook from '../src/features/music/useTrackArtwork';
 
 jest.mock('../src/features/media/activeMedia', () => ({
@@ -117,6 +118,25 @@ const internalPlayingState: PlaybackState = {
   videoSelected: false,
   restoredPlayIntent: false,
   lastActivityElapsedMs: 24_376_458,
+};
+
+const pausedVideoState: PlaybackState = {
+  ...internalPlayingState,
+  status: 'paused',
+  mode: 'video',
+  requestedMode: 'video',
+  surfaceReady: false,
+  playing: false,
+  playIntent: false,
+  togglePauses: false,
+  videoDisabled: true,
+  current: {
+    ...internalPlayingState.current!,
+    title: 'Road_Trip.mp4',
+    filename: 'Road_Trip.mp4',
+    kind: 'video',
+    mime: 'video/mp4',
+  },
 };
 
 const externalPlayingSession: NativeMediaSession = {
@@ -423,6 +443,34 @@ describe('arbitrateActiveMedia deterministic policy', () => {
 });
 
 describe('unified presentation builders', () => {
+  test('maps the same video entry to Music or Video using effective mode', () => {
+    const video = buildInternalUnifiedSession(pausedVideoState);
+    const audio = buildInternalUnifiedSession({
+      ...pausedVideoState,
+      requestedMode: 'audioOnly',
+      mode: 'audioOnly',
+    });
+    expect(video).toMatchObject({
+      builtInAppId: 'tonsu-video',
+      sourceName: 'Tonsu Video',
+      title: 'Road Trip',
+      artist: 'MP4',
+      status: 'paused',
+      playing: false,
+    });
+    expect(audio).toMatchObject({
+      builtInAppId: 'tonsu-music',
+      sourceName: 'Tonsu Music',
+      title: 'Road Trip',
+      artist: 'Audio from video',
+      id: video!.id,
+      currentEntryId: video!.currentEntryId,
+      positionMs: video!.positionMs,
+      durationMs: video!.durationMs,
+      queueRevision: video!.queueRevision,
+    });
+  });
+
   test('formats internal metadata cleanly and marks unavailable storage without faking playback', () => {
     const playing = buildInternalUnifiedSession(internalPlayingState);
     expect(playing?.sourceName).toBe('Tonsu Music');
@@ -479,6 +527,190 @@ describe('unified presentation builders', () => {
 });
 
 describe('ConnectedMediaPanel unified routing and lifecycle', () => {
+  test('opens Video paused, routes explicit Play, and rejects stale callbacks across mode and provider changes', async () => {
+    const internal = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: pausedVideoState,
+        error: undefined,
+      });
+    const external = jest
+      .spyOn(externalHook, 'useActiveMediaSession')
+      .mockReturnValue({
+        snapshot: { status: 'empty' },
+        elapsedMs: 0,
+      });
+    const openVideo = jest.fn();
+    const openMusic = jest.fn();
+    const render = () => (
+      <ThemeProvider>
+        <ConnectedMediaPanel
+          enabled
+          compact={false}
+          onOpenMusicNowPlaying={openMusic}
+          onOpenVideo={openVideo}
+        />
+      </ThemeProvider>
+    );
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(render());
+      });
+      const video = tree.root.findByType(MediaPanel).props.session!;
+      expect(video.builtInAppId).toBe('tonsu-video');
+      expect(tree.root.findByType(VideoThumbnail.type).props.showDuration).toBe(
+        false,
+      );
+      await act(async () => {
+        video.openApp!();
+        video.togglePlayback!();
+      });
+      expect(openVideo.mock.calls).toEqual([[], [{ currentEntryId: 'e-1' }]]);
+      expect(playback.toggle).not.toHaveBeenCalled();
+      expect(playback.play).not.toHaveBeenCalled();
+
+      internal.mockReturnValue({
+        state: {
+          ...pausedVideoState,
+          mode: 'audioOnly',
+          requestedMode: 'audioOnly',
+        },
+        error: undefined,
+      });
+      await act(async () => tree.update(render()));
+      await act(async () => {
+        video.togglePlayback!();
+        video.openApp!();
+        tree.root.findByType(MediaPanel).props.session!.openApp!();
+      });
+      expect(openVideo).toHaveBeenCalledTimes(2);
+      expect(openMusic).toHaveBeenCalledTimes(1);
+
+      internal.mockReturnValue({ state: pausedVideoState, error: undefined });
+      external.mockReturnValue({
+        snapshot: { status: 'ready', session: externalPlayingSession },
+        elapsedMs: 0,
+      });
+      await act(async () => tree.update(render()));
+      const active = tree.root.findByType(MediaPanel).props.session!;
+      expect(active.sourceName).toBe('YouTube Music');
+      expect(active.openQueue).toBeUndefined();
+      await act(async () => {
+        video.togglePlayback!();
+        active.togglePlayback!();
+      });
+      expect(openVideo).toHaveBeenCalledTimes(2);
+      expect(activeMedia!.transport).toHaveBeenCalledWith('ext-1', 'pause');
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
+  test('shows cached video thumbnails and effective mixed queue order, then routes a video row to the visible player', async () => {
+    const current = pausedVideoState.current!;
+    const video = {
+      ...current,
+      entryId: 'e-v',
+      mediaId: 'm-v',
+      title: 'Wide_Shot.mp4',
+      duration: 90000,
+    };
+    const audio = { ...internalPlayingState.current!, entryId: 'e-a' };
+    jest.mocked(playback.getQueue).mockResolvedValueOnce({
+      revision: 1,
+      total: 3,
+      entries: [current, video, audio],
+    });
+    const internal = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: { ...pausedVideoState, shuffle: true },
+        error: undefined,
+      });
+    jest.spyOn(externalHook, 'useActiveMediaSession').mockReturnValue({
+      snapshot: { status: 'empty' },
+      elapsedMs: 0,
+    });
+    const openVideo = jest.fn();
+    const render = () => (
+      <ThemeProvider>
+        <ConnectedMediaPanel enabled compact={false} onOpenVideo={openVideo} />
+      </ThemeProvider>
+    );
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(render());
+      });
+      const panel = () => tree.root.findByType(MediaPanel).props.session!;
+      await act(async () => panel().openQueue!());
+      expect(playback.getQueue).toHaveBeenCalledWith(0, true);
+      expect(
+        tree.root
+          .findByType(FlatList)
+          .props.data.map(
+            (row: { entry: { entryId: string } }) => row.entry.entryId,
+          ),
+      ).toEqual(['e-v', 'e-a']);
+      expect(
+        tree.root
+          .findAllByType(VideoThumbnail.type)
+          .map(thumb => thumb.props.mediaId),
+      ).toEqual(['m-1', 'm-1', 'm-v']);
+      const queue = tree.root.findByProps({ testID: 'dashboard-queue-popup' });
+      expect(queue.findAllByProps({ children: '1:30' }).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        queue.findAllByProps({ children: 'Paused' }).length,
+      ).toBeGreaterThan(0);
+      expect(
+        queue.findAllByProps({
+          children: '2 upcoming items · Shuffled order',
+        }).length,
+      ).toBeGreaterThan(0);
+      expect(playback.select).not.toHaveBeenCalled();
+      expect(playback.play).not.toHaveBeenCalled();
+      await act(async () => {
+        queue
+          .findByProps({ testID: 'dashboard-queue-item-e-v' })
+          .props.onPress();
+      });
+      expect(openVideo).toHaveBeenCalledWith({
+        currentEntryId: 'e-1',
+        selectedEntryId: 'e-v',
+      });
+      expect(playback.select).not.toHaveBeenCalled();
+      expect(
+        tree.root.findAllByProps({ testID: 'dashboard-queue-popup' }),
+      ).toHaveLength(0);
+
+      jest
+        .mocked(playback.getQueue)
+        .mockResolvedValueOnce({ revision: 2, total: 1, entries: [current] });
+      internal.mockReturnValue({
+        state: {
+          ...pausedVideoState,
+          queueSize: 1,
+          queueRevision: 2,
+          shuffle: true,
+        },
+        error: undefined,
+      });
+      await act(async () => tree.update(render()));
+      await act(async () => panel().openQueue!());
+      expect(
+        tree.root.findByProps({ testID: 'dashboard-queue-empty' }),
+      ).toBeDefined();
+      expect(
+        tree.root.findAllByProps({ children: 'No upcoming items' }),
+      ).not.toHaveLength(0);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
   test('9: returning to foreground with older PAUSED Tonsu Music and newer STOPPED YouTube displays YouTube without autoplaying internal', async () => {
     jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
       state: {

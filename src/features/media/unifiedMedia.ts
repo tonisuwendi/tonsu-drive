@@ -1,9 +1,11 @@
+import { builtInAppName, type BuiltInAppId } from '../dock/model';
 import type { ResolvedArtwork } from '../media-library/mediaLibrary';
 import {
   friendlyPlaybackError,
   queueDisplayMetadata,
 } from '../music/musicFormat';
-import type { PlaybackState } from '../playback/playback';
+import type { PlaybackMode, PlaybackState } from '../playback/playback';
+import { videoSecondaryMeta } from '../video/videoFormat';
 import type { MediaSnapshot, NativeMediaSession } from './activeMedia';
 
 export type MediaOrigin = 'internal' | 'external';
@@ -22,7 +24,9 @@ export type UnifiedMediaSession = {
   sourceName: string;
   sourcePackageName?: string;
   sourceIconUri?: string;
-  /** Present for internal Tonsu Music items so artwork & vinyl fallback match M3/M4. */
+  builtInAppId?: BuiltInAppId;
+  requestedMode?: PlaybackMode;
+  togglePauses?: boolean;
   mediaId?: string;
   mediaSourceId?: string;
   mediaKind?: 'audio' | 'video';
@@ -113,7 +117,7 @@ export function getExternalArbitrationPhase(
 
 /**
  * Provider-independent Last Active Media Session arbitration between internal
- * Tonsu Music and external Android MediaSessions.
+ * Tonsu Drive playback and external Android MediaSessions.
  *
  * Priority 1 — Currently PLAYING:
  *   Internal and external sessions compete equally. If both are transiently playing
@@ -224,6 +228,8 @@ export function buildInternalUnifiedSession(
   if (!isInternalStateValid(state)) return null;
   const current = state.current;
   const formatted = queueDisplayMetadata(current);
+  const video = state.mode === 'video';
+  const builtInAppId = video ? 'tonsu-video' : 'tonsu-music';
 
   const isSourceProblem =
     state.status === 'sourceUnavailable' ||
@@ -235,9 +241,10 @@ export function buildInternalUnifiedSession(
     ? 'unavailable'
     : state.playing
     ? 'playing'
-    : state.buffering ||
-      state.status === 'loading' ||
-      state.status === 'buffering'
+    : (!video || state.playIntent) &&
+      (state.buffering ||
+        state.status === 'loading' ||
+        state.status === 'buffering')
     ? 'buffering'
     : state.status === 'ended'
     ? 'ended'
@@ -265,12 +272,25 @@ export function buildInternalUnifiedSession(
 
   const artist =
     formatted.artist ||
-    (current.kind === 'video' ? 'Audio from video' : undefined);
+    (video
+      ? videoSecondaryMeta({
+          mime: current.mime ?? null,
+          filename: current.filename ?? '',
+          width: state.videoWidth,
+          height: state.videoHeight,
+          hasAudio: state.hasAudio ?? null,
+        }) ?? undefined
+      : current.kind === 'video'
+      ? 'Audio from video'
+      : undefined);
 
   return {
     id: `internal:${current.entryId}`,
     origin: 'internal',
-    sourceName: 'Tonsu Music',
+    sourceName: builtInAppName(builtInAppId),
+    builtInAppId,
+    requestedMode: state.requestedMode ?? state.mode,
+    togglePauses: state.togglePauses,
     mediaId: current.mediaId,
     mediaSourceId: current.sourceId,
     mediaKind: current.kind ?? undefined,

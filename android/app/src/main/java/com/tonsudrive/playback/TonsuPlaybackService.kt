@@ -13,11 +13,14 @@ import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ContentDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
@@ -56,7 +59,18 @@ class TonsuPlaybackService : MediaSessionService() {
         FragmentedMp4Extractor.FLAG_READ_MFRA_FOR_SEEK_MAP or
           FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX,
       )
-    player = ExoPlayer.Builder(this)
+    val renderers = DefaultRenderersFactory(this)
+    if (Build.HARDWARE in listOf("ranchu", "goldfish")) {
+      // The emulator's Goldfish AVC decoder can fail while flushing after seeks.
+      // Prefer Android's software decoder for ordinary AVC on the emulator.
+      renderers.setMediaCodecSelector { mimeType, secure, tunneling ->
+        val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        if (mimeType == MimeTypes.VIDEO_H264 && !secure && !tunneling) {
+          decoders.sortedBy { !it.softwareOnly }
+        } else decoders
+      }.setEnableDecoderFallback(true)
+    }
+    player = ExoPlayer.Builder(this, renderers)
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
       .setHandleAudioBecomingNoisy(true)

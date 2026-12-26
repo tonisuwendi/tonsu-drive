@@ -4,6 +4,8 @@ import { launcher, discoverApps } from '../src/features/dock/applications';
 import {
   addApp,
   appKey,
+  builtInApps,
+  moveApp,
   removeApp,
   type ExternalInstalledApp,
 } from '../src/features/dock/model';
@@ -82,6 +84,69 @@ test('initializes once, serializes rapid edits, restores customization on restar
     });
     expect(current!.error).toBe('Disk full');
     expect(current!.pins.map(appKey)).toEqual([maps.componentName]);
+  } finally {
+    await act(async () => tree?.unmount());
+    subscription.mockRestore();
+  }
+});
+
+test('reloads legacy pins and persists Video pinning, reordering and removal with the same schema', async () => {
+  let saved = JSON.stringify({
+    version: 1,
+    pins: [other, { kind: 'builtin', id: 'tonsu-music' }],
+  });
+  jest.mocked(discoverApps).mockResolvedValue([maps, other, ...builtInApps]);
+  jest.mocked(launcher!.readPreferences).mockImplementation(async () => saved);
+  jest.mocked(launcher!.writePreferences).mockImplementation(async value => {
+    saved = value;
+  });
+  jest.mocked(launcher!.writePreferences).mockClear();
+  const subscription = jest
+    .spyOn(AppState, 'addEventListener')
+    .mockReturnValue({ remove: jest.fn() });
+  let tree: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      tree = create(<Harness />);
+    });
+    expect(current.pins.map(appKey)).toEqual([
+      other.componentName,
+      'builtin:tonsu-music',
+    ]);
+    expect(launcher!.writePreferences).not.toHaveBeenCalled();
+    const video = builtInApps.find(app => app.id === 'tonsu-video')!;
+    await act(async () => {
+      current.update(pins => addApp(pins, video));
+      current.update(pins => moveApp(pins, appKey(video), -2));
+    });
+    expect(JSON.parse(saved).pins[0]).toEqual({
+      kind: 'builtin',
+      id: 'tonsu-video',
+    });
+    await act(async () => tree!.unmount());
+    await act(async () => {
+      tree = create(<Harness />);
+    });
+    expect(current.pins.map(appKey)).toEqual([
+      'builtin:tonsu-video',
+      other.componentName,
+      'builtin:tonsu-music',
+    ]);
+    await act(async () =>
+      current.update(pins => removeApp(pins, appKey(video))),
+    );
+    expect(current.pins.map(appKey)).toEqual([
+      other.componentName,
+      'builtin:tonsu-music',
+    ]);
+    await act(async () => {
+      current.update(pins => addApp(pins, video));
+      current.restore();
+    });
+    expect(current.pins.map(appKey)).toEqual([
+      maps.componentName,
+      'builtin:tonsu-music',
+    ]);
   } finally {
     await act(async () => tree?.unmount());
     subscription.mockRestore();

@@ -96,6 +96,7 @@ jest.mock('../src/features/playback/playback', () => ({
     selectVideoTrack: jest.fn().mockResolvedValue(true),
     suspendVideo: jest.fn().mockResolvedValue(true),
     play: jest.fn().mockResolvedValue(true),
+    playVisibleVideo: jest.fn().mockResolvedValue(true),
     pause: jest.fn().mockResolvedValue(true),
     toggle: jest.fn().mockResolvedValue(true),
     seek: jest.fn().mockResolvedValue(true),
@@ -834,4 +835,101 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
       await act(async () => tree.unmount());
     }
   });
+});
+
+test('reopens dashboard video without a stale decoder error and only starts on explicit Play', async () => {
+  const state = {
+    ...playingVideoState,
+    status: 'paused' as const,
+    playIntent: false,
+    togglePauses: false,
+    playing: false,
+    surfaceReady: false,
+  };
+  const staleError = {
+    code: 'videoDecoderError' as const,
+    message: 'Decoder failed on the old surface.',
+  };
+  const snapshot = jest
+    .spyOn(playbackHook, 'usePlaybackState')
+    .mockReturnValue({
+      state: { ...state, error: staleError },
+      error: undefined,
+    });
+  const playbackRequest = { currentEntryId: 've-1', selectedEntryId: 've-2' };
+  const render = (request?: typeof playbackRequest) => (
+    <TestProviders>
+      <TonsuVideoScreen
+        initialPlayerOpen
+        playbackRequest={request}
+        onClose={jest.fn()}
+        onOpenMusicNowPlaying={jest.fn()}
+      />
+    </TestProviders>
+  );
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(render(playbackRequest));
+    });
+    expect(playback.playVisibleVideo).not.toHaveBeenCalled();
+    expect(
+      tree.root.findAllByProps({ testID: 'video-player-error' }),
+    ).toHaveLength(0);
+    snapshot.mockReturnValue({
+      state: { ...state, surfaceReady: true, status: 'loading' },
+      error: undefined,
+    });
+    await act(async () => tree.update(render(playbackRequest)));
+    expect(playback.playVisibleVideo).not.toHaveBeenCalled();
+
+    snapshot.mockReturnValue({
+      state: { ...state, surfaceReady: true },
+      error: undefined,
+    });
+    await act(async () => tree.update(render(playbackRequest)));
+    expect(playback.playVisibleVideo).toHaveBeenCalledWith(playbackRequest);
+    snapshot.mockReturnValue({
+      state: { ...state, surfaceReady: true, position: 26000 },
+      error: undefined,
+    });
+    await act(async () => tree.update(render(playbackRequest)));
+    expect(playback.playVisibleVideo).toHaveBeenCalledTimes(1);
+    expect(playback.setMode).not.toHaveBeenCalled();
+    expect(playback.playVideoQueue).not.toHaveBeenCalled();
+
+    await act(async () => tree.unmount());
+    snapshot.mockReturnValue({
+      state: { ...state, error: staleError },
+      error: undefined,
+    });
+    await act(async () => {
+      tree = create(render());
+    });
+    expect(
+      tree.root.findAllByProps({ testID: 'video-player-error' }),
+    ).toHaveLength(0);
+    snapshot.mockReturnValue({
+      state: { ...state, surfaceReady: true },
+      error: undefined,
+    });
+    await act(async () => tree.update(render()));
+    expect(
+      tree.root.findByProps({ testID: 'video-toggle' }).props
+        .accessibilityLabel,
+    ).toBe('Play');
+    expect(playback.playVisibleVideo).toHaveBeenCalledTimes(1);
+    expect(playback.play).not.toHaveBeenCalled();
+
+    snapshot.mockReturnValue({
+      state: { ...state, surfaceReady: true, error: staleError },
+      error: undefined,
+    });
+    await act(async () => tree.update(render()));
+    expect(
+      tree.root.findByProps({ testID: 'video-player-error' }),
+    ).toBeDefined();
+  } finally {
+    await act(async () => tree.unmount());
+  }
 });

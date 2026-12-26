@@ -26,6 +26,12 @@ export interface QueueEntry extends PlaybackMediaRef {
 }
 
 export type PlaybackMode = 'audioOnly' | 'video';
+
+/** An explicit Play action carried to the visible video player. */
+export type VideoPlaybackRequest = {
+  currentEntryId: string;
+  selectedEntryId?: string;
+};
 export const videoSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 export type VideoSpeed = (typeof videoSpeeds)[number];
 export type VideoTrackType = 'audio' | 'text';
@@ -206,6 +212,8 @@ export const playback = {
     trackId: string | null,
   ) => send('selectVideoTrack', { entryId, version, type, trackId }),
   play: () => send('play'),
+  playVisibleVideo: (intent: VideoPlaybackRequest) =>
+    send('playVisibleVideo', intent),
   pause: () => send('pause'),
   toggle: () => send('toggle'),
   stop: () => send('stop'),

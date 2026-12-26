@@ -36,6 +36,12 @@ internal val videoDecoderFailure = PlaybackFailure("videoDecoderError", "Android
 internal val surfaceUnavailable = PlaybackFailure("surfaceUnavailable", "Open the video player to display video playback.")
 internal val unknownFailure = PlaybackFailure("unknown", "Playback failed. Try again or select another item.")
 
+internal fun shouldAdvanceAfterFailure(
+  failure: PlaybackFailure,
+  play: Boolean,
+  seekingVideo: Boolean,
+): Boolean = play && !failure.blocksSource && !seekingVideo && failure != videoDecoderFailure
+
 internal data class PlaybackCheckpoint(
   val queue: List<QueueRef>,
   val currentId: String?,

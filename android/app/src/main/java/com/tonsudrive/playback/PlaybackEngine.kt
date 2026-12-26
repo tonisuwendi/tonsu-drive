@@ -39,6 +39,12 @@ internal class PlaybackEngine(
   private var pendingVideoResumeOnSurface = false
   private var videoSpeed = 1f
   private var itemGeneration = 0L
+  private var surfaceGeneration = 0L
+  private var detachedVideoEntryId: String? = null
+  private var reopenedVideoEntryId: String? = null
+  private var reopenedVideoRetried = false
+  private data class VideoSeek(val entryId: String, val targetMs: Long, val retried: Boolean = false)
+  private var videoSeek: VideoSeek? = null
   private var optionEntryId: String? = null
   private var subtitlesEnabled = false
   private var detailsTracks: Tracks? = null
@@ -131,9 +137,6 @@ internal class PlaybackEngine(
         player.setVideoSurface(surface)
         attachedSurface = surface
       }
-    } else if (attachedSurface != null) {
-      player.clearVideoSurface(attachedSurface)
-      attachedSurface = null
     }
 
     val parameters = player.trackSelectionParameters
@@ -158,6 +161,10 @@ internal class PlaybackEngine(
     }
     val selection = next.build()
     if (selection != parameters) player.trackSelectionParameters = selection
+    if (!enableVideo && attachedSurface != null) {
+      player.clearVideoSurface(attachedSurface)
+      attachedSurface = null
+    }
     if (selection.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) VideoSurfaceRegistry.publishCues(emptyList())
   }
 
@@ -254,9 +261,18 @@ internal class PlaybackEngine(
 
   override fun onSurfaceAvailable(surface: Surface) {
     if (closed) return
+    detachedVideoEntryId = null
+    val video = effectiveMode() == PlaybackMode.VIDEO
+    reopenedVideoEntryId = if (video) current?.ref?.id else null
+    reopenedVideoRetried = false
+    if (video && (error == surfaceUnavailable || error == videoDecoderFailure)) {
+      // A new presentation can prepare the same item at the saved position.
+      // Clear the old surface's error before emitting a surface-ready snapshot.
+      error = null
+      current?.ref?.id?.let(failed::remove)
+    }
     applyTrackAndSurfacePolicy()
-    if (effectiveMode() == PlaybackMode.VIDEO) {
-      if (error == surfaceUnavailable) error = null
+    if (video && !loading) {
       val active = current
       if (active != null && active.failure == null && error == null && !stopped) {
         if (player.playbackState == Player.STATE_IDLE) {
@@ -274,15 +290,12 @@ internal class PlaybackEngine(
 
   override fun onSurfaceUnavailable(surface: Surface?, hostPaused: Boolean) {
     if (closed) return
+    surfaceGeneration++
+    videoSeek = null
     pendingVideoResumeOnSurface = false
-    if (surface != null) player.clearVideoSurface(surface)
-    if (attachedSurface != null && (surface == null || attachedSurface === surface)) {
-      player.clearVideoSurface(attachedSurface)
-      attachedSurface = null
-    }
     if (effectiveMode() == PlaybackMode.VIDEO) {
-      // Leaving foreground video presentation pauses playback and stops video decoding;
-      // audio never silently continues in the background without explicit Listen as Audio.
+      if (attachedSurface != null) detachedVideoEntryId = current?.ref?.id
+      // Disable video selection before detaching the output surface.
       player.pause()
       applyTrackAndSurfacePolicy()
       persist()
@@ -317,6 +330,7 @@ internal class PlaybackEngine(
           "setVideoSpeed" -> setVideoSpeed(args)
           "selectVideoTrack" -> selectVideoTrack(args)
           "play" -> play()
+          "playVisibleVideo" -> playVisibleVideo(args)
           "pause" -> true.also { pause() }
           "toggle" -> if (togglePauses(player.playWhenReady, player.playbackState == Player.STATE_ENDED, loading)) {
             pause(); true
@@ -403,6 +417,7 @@ internal class PlaybackEngine(
     val wasPlayIntent = player.playWhenReady && player.playbackState != Player.STATE_ENDED && error == null
     val position = player.currentPosition.coerceAtLeast(0)
     requestedMode = PlaybackMode.AUDIO_ONLY
+    videoSeek = null
     pendingVideoResumeOnSurface = false
     if (error == noVideo || error == videoDecoderFailure || error == surfaceUnavailable) {
       error = null
@@ -626,16 +641,31 @@ internal class PlaybackEngine(
     }
   }
 
+  private fun playVisibleVideo(args: Bundle): Boolean {
+    if (!VideoSurfaceRegistry.isSurfaceReady) return false
+    val active = current ?: return false
+    if (active.ref.id != args.getString("currentEntryId") || requestedMode != PlaybackMode.VIDEO) return false
+    val selectedId = args.getString("selectedEntryId")
+    if (selectedId == null || selectedId == active.ref.id) {
+      return effectiveMode() == PlaybackMode.VIDEO && play()
+    }
+    if (queue.none { it.ref.id == selectedId && it.media?.kind?.value == "video" }) return false
+    return select(selectedId, play = true)
+  }
+
   private fun play(): Boolean {
     val item = current ?: return false
     if (loading) return false
-    if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady) {
+    val video = effectiveMode() == PlaybackMode.VIDEO
+    val videoSurface = if (video) VideoSurfaceRegistry.currentSurface else null
+    if (video && videoSurface == null) {
       error = surfaceUnavailable
       publish()
       return false
     }
     if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && error == null) return true
     val duration = player.duration.takeIf { it > 0 } ?: item.media?.metadata?.duration ?: C.TIME_UNSET
+    val generation = surfaceGeneration
     val position = resumePosition(player.currentPosition, duration,
       replayOnResume || player.playbackState == Player.STATE_ENDED)
     failed.clear()
@@ -643,6 +673,11 @@ internal class PlaybackEngine(
     lastActivityElapsedMs = SystemClock.elapsedRealtime()
     resolve(listOf(item.ref), item.ref.id) { results ->
       if (current?.ref?.id != item.ref.id) return@resolve
+      if (videoSurface != null &&
+        (generation != surfaceGeneration || VideoSurfaceRegistry.currentSurface !== videoSurface)) {
+        publish()
+        return@resolve
+      }
       replayOnResume = false
       updateCurrent(results.single(), position)
       prepareCurrent(true)
@@ -694,6 +729,7 @@ internal class PlaybackEngine(
 
   private fun stop() {
     cancelPending()
+    videoSeek = null
     pendingVideoResumeOnSurface = false
     error = null
     stopped = true
@@ -734,8 +770,13 @@ internal class PlaybackEngine(
   private fun seek(position: Long): Boolean {
     if (loading || !player.isCurrentMediaItemSeekable) return false
     val maximum = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+    val target = position.coerceIn(0, maximum)
+    val item = current
+    if (item != null && effectiveMode() == PlaybackMode.VIDEO && VideoSurfaceRegistry.isSurfaceReady) {
+      videoSeek = VideoSeek(item.ref.id, target)
+    }
     replayOnResume = false
-    player.seekTo(position.coerceIn(0, maximum))
+    player.seekTo(target)
     publish()
     return true
   }
@@ -749,7 +790,7 @@ internal class PlaybackEngine(
 
   private fun next(): Boolean = !loading && select(queue.getOrNull(player.nextMediaItemIndex)?.ref?.id)
 
-  private fun select(id: String?): Boolean {
+  private fun select(id: String?, play: Boolean = player.playWhenReady): Boolean {
     if (loading) return false
     val index = queue.indexOfFirst { it.ref.id == id }
     if (index < 0) return false
@@ -759,9 +800,9 @@ internal class PlaybackEngine(
     videoWidth = 0
     videoHeight = 0
     failed.clear()
-    if (player.playWhenReady) lastActivityElapsedMs = SystemClock.elapsedRealtime()
+    if (play) lastActivityElapsedMs = SystemClock.elapsedRealtime()
     player.seekToDefaultPosition(index)
-    prepareCurrent(player.playWhenReady)
+    prepareCurrent(play)
     return true
   }
 
@@ -848,27 +889,56 @@ internal class PlaybackEngine(
     stateChanged()
   }
 
+  override fun onRenderedFirstFrame() {
+    if (!recoveryPending) videoSeek = null
+  }
+
   override fun onPlayerError(failure: PlaybackException) {
     val item = current ?: return
+    val playbackFailure = failure.playbackFailure(effectiveMode())
+    val failureSurfaceGeneration = surfaceGeneration
+    val videoDecoderError = playbackFailure == videoDecoderFailure
+    if (videoDecoderError && detachedVideoEntryId == item.ref.id &&
+      !VideoSurfaceRegistry.isSurfaceReady) {
+      // A codec can report a late error as its old output surface is destroyed.
+      // Keep the paused checkpoint; the next visible surface can prepare the same item.
+      player.pause()
+      publish()
+      return
+    }
+    val seek = videoSeek?.takeIf { it.entryId == item.ref.id }
+    val reopeningVideo = reopenedVideoEntryId == item.ref.id
+    val retryVideo = videoDecoderError && VideoSurfaceRegistry.isSurfaceReady &&
+      (seek?.let { !it.retried } ?: (reopeningVideo && !reopenedVideoRetried))
+    if (retryVideo) {
+      if (seek != null) videoSeek = seek.copy(retried = true)
+      else reopenedVideoRetried = true
+    }
     val play = player.playWhenReady
-    val position = player.currentPosition
+    val position = seek?.targetMs ?: player.currentPosition
     player.pause()
     recoveryPending = true
     resolve(listOf(item.ref), item.ref.id) { results ->
       recoveryPending = false
       val updated = results.single()
       if (current?.ref?.id != item.ref.id) return@resolve publish()
-      if (item.failure != null && updated.failure == null) {
+      if (updated.failure == null && videoDecoderError &&
+        failureSurfaceGeneration != surfaceGeneration) {
+        // Recovery for an old surface must leave the current item paused, even if
+        // the player was reopened while storage was being checked.
+        prepareCurrent(false)
+      } else if (updated.failure == null && (retryVideo || item.failure != null)) {
+        // Prepare the same item, keeping the seek target if decoding failed after a seek.
         updateCurrent(updated, position)
         prepareCurrent(play)
-      } else fail(updated.failure ?: failure.playbackFailure(effectiveMode()), play)
+      } else fail(updated.failure ?: playbackFailure, play)
     }
   }
 
   private fun fail(failure: PlaybackFailure, play: Boolean) {
     val item = current
     if (item != null) failed += item.ref.id
-    if (play && !failure.blocksSource && item != null) {
+    if (item != null && shouldAdvanceAfterFailure(failure, play, videoSeek?.entryId == item.ref.id)) {
       val sorted = if (player.shuffleModeEnabled) shuffledIndices().map { queue[it].ref.id }
         else queue.map { it.ref.id }
       val next = nextUnfailed(sorted, item.ref.id, failed, player.repeatMode == Player.REPEAT_MODE_ALL)
@@ -900,6 +970,7 @@ internal class PlaybackEngine(
     if (closed) return
 
     if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+      if (videoSeek?.entryId != current?.ref?.id) videoSeek = null
       publishVideoSize(player.videoSize)
       applyTrackAndSurfacePolicy()
       if (effectiveMode() == PlaybackMode.VIDEO && !VideoSurfaceRegistry.isSurfaceReady && player.playWhenReady) {
@@ -979,7 +1050,11 @@ internal class PlaybackEngine(
     val surfaceReady = VideoSurfaceRegistry.isSurfaceReady
     val effective = effectiveMode()
     val playerMatchesActive = active != null && player.currentMediaItem?.mediaId == active.ref.id
-    val position = if (loading || !playerMatchesActive) 0L else player.currentPosition.coerceAtLeast(0)
+    val position = when {
+      !playerMatchesActive -> 0L
+      loading -> videoSeek?.takeIf { recoveryPending && it.entryId == active?.ref?.id }?.targetMs ?: 0L
+      else -> player.currentPosition.coerceAtLeast(0)
+    }
     val playState = player.playbackState
     val failure = error
     val playingNow = player.isPlaying && failure == null &&
@@ -1093,7 +1168,7 @@ internal class PlaybackEngine(
 
   private fun waiting(action: String): Boolean = when (action) {
     "state", "queue" -> restoring
-    "play", "replace", "toggle" -> loading
+    "play", "playVisibleVideo", "replace", "toggle" -> loading
     "append", "insert" -> editing
     else -> false
   }

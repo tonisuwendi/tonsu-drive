@@ -11,7 +11,11 @@ import {
   DockScreens,
   type DockController,
 } from '../src/features/dock/DockScreens';
-import { appKey, type ExternalInstalledApp } from '../src/features/dock/model';
+import {
+  appKey,
+  builtInApps,
+  type ExternalInstalledApp,
+} from '../src/features/dock/model';
 const apps: ExternalInstalledApp[] = ['Maps', 'Music', 'Clock'].map(label => ({
   kind: 'app',
   packageName: label,
@@ -266,5 +270,49 @@ test('small movement during a hold still starts dragging, and an upward pull can
     await act(async () => tree?.unmount());
     spy.mockRestore();
     jest.useRealTimers();
+  }
+});
+
+test('a full dock lets the driver choose which slot Tonsu Video replaces', async () => {
+  const music = builtInApps.find(app => app.id === 'tonsu-music')!;
+  const video = builtInApps.find(app => app.id === 'tonsu-video')!;
+  const phone = {
+    ...apps[0],
+    label: 'Phone',
+    packageName: 'Phone',
+    componentName: 'Phone/.Main',
+  };
+  const pins = [...apps, music, phone];
+  const dock = { ...controller(), pins, apps: [...pins, video] };
+  let tree!: ReactTestRenderer;
+  const press = (label: string, method = 'onPress') =>
+    tree.root.findByProps({ accessibilityLabel: label }).props[method]();
+  try {
+    await act(async () => {
+      tree = create(
+        <ThemeProvider>
+          <DockScreens screen="apps" close={jest.fn()} dock={dock} />
+        </ThemeProvider>,
+      );
+    });
+    await act(async () => press('Open Tonsu Video', 'onLongPress'));
+    await act(async () => press('Add to Dock'));
+    expect(dock.update).not.toHaveBeenCalled();
+    await act(async () => press('Cancel'));
+    expect(dock.update).not.toHaveBeenCalled();
+
+    await act(async () => press('Open Tonsu Video', 'onLongPress'));
+    await act(async () => press('Add to Dock'));
+    await act(async () => press('Replace Clock'));
+    const change = jest.mocked(dock.update).mock.calls[0][0];
+    expect(change(pins).map(appKey)).toEqual([
+      'Maps/.Main',
+      'Music/.Main',
+      'builtin:tonsu-video',
+      'builtin:tonsu-music',
+      'Phone/.Main',
+    ]);
+  } finally {
+    await act(async () => tree.unmount());
   }
 });

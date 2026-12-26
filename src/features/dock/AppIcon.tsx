@@ -6,6 +6,7 @@ import type { BuiltInAppId, InstalledApp } from './model';
 
 const builtInIcons: Record<BuiltInAppId, ImageSourcePropType> = {
   'tonsu-music': require('./assets/tonsu-music-icon.png'),
+  'tonsu-video': require('./assets/tonsu-video-icon.png'),
 };
 
 export function BuiltInAppIcon({

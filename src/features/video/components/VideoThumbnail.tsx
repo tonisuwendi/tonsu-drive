@@ -21,6 +21,7 @@ type Props = {
   decodeSize?: 240 | 512 | 640;
   borderRadius?: number;
   showDuration?: boolean;
+  resizeMode?: 'cover' | 'contain';
   style?: StyleProp<ViewStyle>;
 };
 
@@ -35,6 +36,7 @@ function VideoThumbnailComponent({
   decodeSize = 512,
   borderRadius = radius.sm,
   showDuration = true,
+  resizeMode = 'cover',
   style,
 }: Props) {
   const { mode } = useTheme();
@@ -79,7 +81,7 @@ function VideoThumbnailComponent({
           accessible={false}
           source={{ uri }}
           resizeMethod="resize"
-          resizeMode="cover"
+          resizeMode={resizeMode}
           fadeDuration={140}
           onError={() => setFailedUri(uri)}
           style={styles.image}

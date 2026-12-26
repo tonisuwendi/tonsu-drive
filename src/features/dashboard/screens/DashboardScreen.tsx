@@ -11,6 +11,7 @@ import {
   Animated,
   Easing,
   AppState,
+  DeviceEventEmitter,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -48,6 +49,7 @@ import { tripComputer } from '../../trip/trips';
 import { TonsuMusicScreen, type MusicTab } from '../../music/TonsuMusicScreen';
 import { TonsuVideoScreen } from '../../video/TonsuVideoScreen';
 import type { BuiltInAppId } from '../../dock/model';
+import type { VideoPlaybackRequest } from '../../playback/playback';
 
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
@@ -192,6 +194,7 @@ export function DashboardScreen({
     open: boolean;
     player: boolean;
     autoSwitch: boolean;
+    playbackRequest?: VideoPlaybackRequest;
   }>({ open: false, player: false, autoSwitch: false });
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
@@ -211,27 +214,53 @@ export function DashboardScreen({
     setMusicOpen(false);
     setMusicInitialTab(undefined);
   }, []);
-  const openTonsuVideo = useCallback((player = false, autoSwitch = false) => {
-    setSettingsOpen(false);
-    setTripTab(undefined);
-    setMusicOpen(false);
-    setMusicInitialTab(undefined);
-    setVideoState({ open: true, player, autoSwitch });
-  }, []);
+  const openTonsuVideo = useCallback(
+    (
+      player = false,
+      autoSwitch = false,
+      playbackRequest?: VideoPlaybackRequest,
+    ) => {
+      setSettingsOpen(false);
+      setTripTab(undefined);
+      setMusicOpen(false);
+      setMusicInitialTab(undefined);
+      setVideoState({ open: true, player, autoSwitch, playbackRequest });
+    },
+    [],
+  );
   const closeTonsuVideo = useCallback(() => {
     setVideoState({ open: false, player: false, autoSwitch: false });
   }, []);
+  useEffect(() => {
+    if (!videoState.open) return;
+    const home = DeviceEventEmitter.addListener(
+      'TonsuLauncherHome',
+      closeTonsuVideo,
+    );
+    return () => home.remove();
+  }, [closeTonsuVideo, videoState.open]);
   const openWatchVideoFromMusic = useCallback(() => {
     openTonsuVideo(true, true);
   }, [openTonsuVideo]);
-  const openMusicNowPlayingFromVideo = useCallback(() => {
+  const openDashboardVideo = useCallback(
+    (request?: VideoPlaybackRequest) => openTonsuVideo(true, false, request),
+    [openTonsuVideo],
+  );
+  const openMusicNowPlaying = useCallback(() => {
     openTonsuMusic('nowPlaying');
   }, [openTonsuMusic]);
   const openBuiltInApp = useCallback(
     (id: BuiltInAppId) => {
-      if (id === 'tonsu-music') openTonsuMusic();
+      switch (id) {
+        case 'tonsu-music':
+          openTonsuMusic();
+          break;
+        case 'tonsu-video':
+          openTonsuVideo();
+          break;
+      }
     },
-    [openTonsuMusic],
+    [openTonsuMusic, openTonsuVideo],
   );
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -579,6 +608,8 @@ export function DashboardScreen({
                 preview={mediaSession}
                 backdrop={mediaBackdrop}
                 onOpenMusic={openTonsuMusic}
+                onOpenMusicNowPlaying={openMusicNowPlaying}
+                onOpenVideo={openDashboardVideo}
               />
             </Animated.View>
           )}
@@ -601,7 +632,6 @@ export function DashboardScreen({
           onRunSetup={onRunSetup}
           onOpenTrip={tripComputer ? openTrip : undefined}
           onOpenMusic={() => openTonsuMusic()}
-          onOpenVideo={() => openTonsuVideo(false, false)}
           driving={driving}
         />
       )}
@@ -625,8 +655,9 @@ export function DashboardScreen({
         <TonsuVideoScreen
           initialPlayerOpen={videoState.player}
           autoSwitchToVideo={videoState.autoSwitch}
+          playbackRequest={videoState.playbackRequest}
           onClose={closeTonsuVideo}
-          onOpenMusicNowPlaying={openMusicNowPlayingFromVideo}
+          onOpenMusicNowPlaying={openMusicNowPlaying}
         />
       )}
       <StartupOverlay progress={progress} isPlaying={isPlaying} />

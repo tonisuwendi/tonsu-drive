@@ -1,9 +1,10 @@
-import { useState, type ComponentProps } from 'react';
+import { useCallback, useState, type ComponentProps } from 'react';
 import { Platform } from 'react-native';
 import {
   MediaPanel,
   type MediaSession,
 } from '../dashboard/components/MediaPanel';
+import type { VideoPlaybackRequest } from '../playback/playback';
 import { activeMedia } from './activeMedia';
 import { DashboardQueuePopup } from './DashboardQueuePopup';
 import { useUnifiedMedia } from './useUnifiedMedia';
@@ -11,19 +12,33 @@ import { useUnifiedMedia } from './useUnifiedMedia';
 type Props = Omit<ComponentProps<typeof MediaPanel>, 'session'> & {
   enabled: boolean;
   preview?: MediaSession;
+  onOpenMusicNowPlaying?: () => void;
+  onOpenVideo?: (request?: VideoPlaybackRequest) => void;
 };
 
 export function ConnectedMediaPanel({
   enabled,
   preview,
   onOpenMusic,
+  onOpenMusicNowPlaying = onOpenMusic,
+  onOpenVideo,
   ...props
 }: Props) {
   const unified = useUnifiedMedia({
     enabled,
-    onOpenTonsuMusic: onOpenMusic,
+    onOpenTonsuMusic: onOpenMusicNowPlaying,
+    onOpenTonsuVideo: onOpenVideo,
   });
   const [queueOpen, setQueueOpen] = useState(false);
+  const closeQueue = useCallback(() => setQueueOpen(false), []);
+  const { selectQueueEntry } = unified;
+  const selectEntry = useCallback(
+    (entryId: string, showVideo: boolean) => {
+      if (showVideo) closeQueue();
+      selectQueueEntry?.(entryId, showVideo);
+    },
+    [closeQueue, selectQueueEntry],
+  );
 
   const active = unified.session;
   const session: MediaSession | undefined = active
@@ -31,10 +46,14 @@ export function ConnectedMediaPanel({
         id: active.id,
         origin: active.origin,
         sourceName: active.sourceName,
+        builtInAppId: active.builtInAppId,
         sourceIconUri: active.sourceIconUri,
         mediaId: active.mediaId,
         mediaSourceId: active.mediaSourceId,
-        mediaKind: active.mediaKind,
+        togglePauses:
+          active.builtInAppId === 'tonsu-video'
+            ? active.togglePauses
+            : undefined,
         title: active.title,
         artist: active.artist,
         artworkUri: active.artworkUri,
@@ -83,8 +102,8 @@ export function ConnectedMediaPanel({
       <DashboardQueuePopup
         visible={queueOpen}
         session={active}
-        onSelectEntry={unified.selectQueueEntry}
-        onClose={() => setQueueOpen(false)}
+        onSelectEntry={selectQueueEntry ? selectEntry : undefined}
+        onClose={closeQueue}
       />
     </>
   );

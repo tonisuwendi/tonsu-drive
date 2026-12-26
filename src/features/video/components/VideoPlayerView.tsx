@@ -28,6 +28,7 @@ import {
   VideoSurfaceView,
   type VideoGestureEvent,
 } from '../../playback/VideoSurfaceView';
+import type { VideoPlaybackRequest } from '../../playback/playback';
 import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import {
   useVideoLibrary,
@@ -51,6 +52,7 @@ const AUTO_HIDE_MS = 4000;
 type Props = {
   /** When true (e.g. arriving from Tonsu Music Watch Video), switches session to video mode once mounted. */
   autoSwitchToVideo?: boolean;
+  playbackRequest?: VideoPlaybackRequest;
   onExit: () => void;
   backAction?: RefObject<(() => void) | null>;
   onListenAsAudio: () => void;
@@ -63,6 +65,7 @@ type Props = {
  */
 export function VideoPlayerView({
   autoSwitchToVideo = false,
+  playbackRequest,
   onExit,
   backAction,
   onListenAsAudio,
@@ -79,16 +82,27 @@ export function VideoPlayerView({
   const [queueOpen, setQueueOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [interactionTick, setInteractionTick] = useState(0);
+  const [presentationError, setPresentationError] = useState<string>();
   const [popup, setPopup] = useState<VideoSettingsRoute>();
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
   const gestureHud = useRef<VideoGestureHudHandle>(null);
 
   const switchingToAudioRef = useRef(false);
   const autoSwitchedRef = useRef(false);
+  const playbackRequestHandled = useRef(false);
   const overlayOpacity = useRef(new Animated.Value(1)).current;
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isLoading = session.buffering || session.status === 'loading';
+  const errorFromPreviousSurface =
+    !session.surfaceReady &&
+    (session.error?.code === 'videoDecoderError' ||
+      session.error?.code === 'surfaceUnavailable');
+  const waitingForSurface =
+    !session.surfaceReady &&
+    (errorFromPreviousSurface ||
+      Boolean(playbackRequest && !playbackRequestHandled.current));
+  const isLoading =
+    waitingForSurface || session.buffering || session.status === 'loading';
   const showBuffering = useDelayedBuffering(
     isLoading,
     session.current?.entryId,
@@ -112,6 +126,28 @@ export function VideoPlayerView({
     session.requestedMode,
   ]);
 
+  useEffect(() => {
+    if (!session.surfaceReady) return;
+    setPresentationError(undefined);
+    if (
+      !playbackRequest ||
+      playbackRequestHandled.current ||
+      session.status === 'loading'
+    )
+      return;
+    playbackRequestHandled.current = true;
+    session.controls.playVisibleVideo(playbackRequest);
+  }, [playbackRequest, session.controls, session.status, session.surfaceReady]);
+
+  useEffect(() => {
+    if (!waitingForSurface) return;
+    const timer = setTimeout(() => {
+      playbackRequestHandled.current = true;
+      setPresentationError('Video display is unavailable.');
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [waitingForSurface]);
+
   // The native surface owns background suspension and window cleanup.
   useEffect(() => {
     const sub = AppState.addEventListener('change', next => {
@@ -132,7 +168,7 @@ export function VideoPlayerView({
     scrubbing ||
     queueOpen ||
     Boolean(popup) ||
-    Boolean(session.error) ||
+    Boolean(session.error || presentationError) ||
     session.status === 'error' ||
     session.status === 'sourceUnavailable' ||
     session.mode === 'audioOnly';
@@ -276,7 +312,8 @@ export function VideoPlayerView({
 
   const errorMessage =
     session.actionError ??
-    (session.error ? friendlyPlaybackError(session.error) : null);
+    presentationError ??
+    (errorFromPreviousSurface ? null : friendlyPlaybackError(session.error));
 
   const repeatLabel =
     session.repeat === 1
@@ -327,16 +364,18 @@ export function VideoPlayerView({
         testID="video-toggle"
         accessibilityRole="button"
         accessibilityLabel={session.togglePauses ? 'Pause' : 'Play'}
-        disabled={!current}
+        disabled={!current || waitingForSurface}
         onPress={() => {
           bumpInteraction();
+          setPresentationError(undefined);
+          if (playbackRequest) playbackRequestHandled.current = true;
           session.controls.toggle();
         }}
         style={({ pressed }) => [
           styles.playBtn,
           compact && styles.playBtnCompact,
           pressed && styles.playPressed,
-          !current && styles.disabled,
+          (!current || waitingForSurface) && styles.disabled,
         ]}
       >
         {showBuffering ? (

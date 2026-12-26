@@ -193,6 +193,10 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
       "seek" -> putLong("position", options.getDouble("position").toLong())
       "repeat" -> putInt("mode", options.getInt("mode"))
       "shuffle" -> putBoolean("enabled", options.getBoolean("enabled"))
+      "playVisibleVideo" -> {
+        putString("currentEntryId", requireNotNull(options.getString("currentEntryId")))
+        if (options.hasKey("selectedEntryId")) putString("selectedEntryId", options.getString("selectedEntryId"))
+      }
       "remove", "select" -> putString("entryId", options.getString("entryId"))
       "move" -> {
         putString("entryId", options.getString("entryId"))
