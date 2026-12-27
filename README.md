@@ -9,7 +9,7 @@ Tonsu Drive aims to bring a modern, customizable, and elegant dashboard experien
 Inspired by modern automotive interfaces, Tonsu Drive focuses on usability, performance, privacy, and extensibility.
 
 > [!IMPORTANT]
-> Tonsu Drive is in early development. It is not production-ready, and compatibility with physical head units is not yet established.
+> The first public beta is `1.0.0-beta.1`. Physical ORCA G3 verification is pending. Use the launcher while parked and keep access to the stock launcher.
 
 ## Vision
 
@@ -24,29 +24,27 @@ Our principles:
 - **Open source:** Transparent and community-driven development.
 - **Safety:** Important vehicle functions must remain accessible.
 
-## Planned Features
+## Current Features
 
-- [ ] Modern landscape dashboard
-- [ ] Customizable vehicle visualization
-- [ ] Application dock and shortcuts
-- [ ] Music and media controls
-- [ ] Garage and vehicle skins
-- [x] Local settings and preferences ([Settings guide](docs/settings.md))
-- [ ] Lightweight startup animations
-- [ ] Support for compatible Android head units
+- Landscape dashboard with vehicle visualization, speed and trip information, and automatic GPS scene switching.
+- Customizable app dock, app drawer, and Android HOME launcher integration.
+- Garage vehicle scene and persistent launcher settings.
+- Local audio and video library with shared Media3 playback, queue, media controls, and recovery from unavailable sources.
+- Android media session and external media controls.
+
+See the [settings](docs/settings.md), [media library](docs/media-library.md), [audio playback](docs/audio-playback.md), and [video controls](docs/video-controls.md) guides for details and limits.
 
 ## Current Development Status
 
-The following milestones have been completed:
+The launcher, media features, and HOME behavior have been developed and tested on an Android emulator. Physical ORCA G3 compatibility remains unverified and will be tested after the first public beta.
 
-- React Native project initialized.
-- Android emulator configured.
-- Initial Android build successful.
-- Android HOME intent registered.
-- HOME launcher behavior tested successfully on an emulator.
-- Development tooling configured.
+## Install the beta APK
 
-**Physical device compatibility remains unverified.**
+Download `TonsuDrive-v1.0.0-beta.1.apk` and its `.sha256` file from the [GitHub Releases page](https://github.com/tonisuwendi/tonsu-drive/releases) once published. Check the download with `sha256sum -c TonsuDrive-v1.0.0-beta.1.apk.sha256` (on macOS, use `shasum -a 256 -c`). Transfer the APK to the Android device and open it, allowing installs from that source when prompted. With Android Platform Tools, you can use `adb install TonsuDrive-v1.0.0-beta.1.apk` instead.
+
+To set Tonsu Drive as the default launcher, open **Settings → Apps → Default apps → Home app** and select **Tonsu Drive**. The exact menu name may vary by head unit. Press Home to open it. You can return to the stock launcher through the same default Home app setting. An existing debug install signed with the development key may need to be uninstalled before installing the beta; uninstalling clears its local data.
+
+Release signing and publishing instructions are in [Release guide](docs/release.md).
 
 ## Technology Stack
 

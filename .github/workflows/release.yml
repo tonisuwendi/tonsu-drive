@@ -1,0 +1,87 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+
+      - name: Validate tag and version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          test "${RELEASE_TAG}" = "v$(node -p 'require("./package.json").version')"
+          grep -Fq "versionName \"${version}\"" android/app/build.gradle
+          test -f "docs/releases/${RELEASE_TAG}.md"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TONSU_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE_BASE64}"
+          umask 077
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/tonsu-release.jks"
+          test -s "${RUNNER_TEMP}/tonsu-release.jks"
+
+      - name: Build signed APK
+        env:
+          TONSU_RELEASE_STORE_FILE: ${{ runner.temp }}/tonsu-release.jks
+          TONSU_RELEASE_STORE_PASSWORD: ${{ secrets.TONSU_RELEASE_STORE_PASSWORD }}
+          TONSU_RELEASE_KEY_ALIAS: ${{ secrets.TONSU_RELEASE_KEY_ALIAS }}
+          TONSU_RELEASE_KEY_PASSWORD: ${{ secrets.TONSU_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${TONSU_RELEASE_STORE_PASSWORD}"
+          test -n "${TONSU_RELEASE_KEY_ALIAS}"
+          test -n "${TONSU_RELEASE_KEY_PASSWORD}"
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify and checksum APK
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/TonsuDrive-${RELEASE_TAG}.apk"
+          "${ANDROID_HOME}/build-tools/37.0.0/apksigner" verify --verbose "dist/TonsuDrive-${RELEASE_TAG}.apk"
+          cd dist
+          sha256sum "TonsuDrive-${RELEASE_TAG}.apk" > "TonsuDrive-${RELEASE_TAG}.apk.sha256"
+
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "${RELEASE_TAG}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "${RELEASE_TAG}" \
+            "dist/TonsuDrive-${RELEASE_TAG}.apk" \
+            "dist/TonsuDrive-${RELEASE_TAG}.apk.sha256" \
+            --verify-tag --title "Tonsu Drive ${RELEASE_TAG}" \
+            --notes-file "docs/releases/${RELEASE_TAG}.md" "${flags[@]}"
