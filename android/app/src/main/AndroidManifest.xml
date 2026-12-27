@@ -77,5 +77,23 @@
             <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
       </activity>
+      <activity
+        android:name=".MusicActivity"
+        android:label="Tonsu Music"
+        android:icon="@drawable/ic_tonsu_music_task"
+        android:taskAffinity="com.tonsudrive.music"
+        android:launchMode="singleTask"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize"
+        android:exported="false" />
+      <activity
+        android:name=".VideoActivity"
+        android:label="Tonsu Video"
+        android:icon="@drawable/ic_tonsu_video_task"
+        android:taskAffinity="com.tonsudrive.video"
+        android:launchMode="singleTask"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize"
+        android:exported="false" />
     </application>
 </manifest>

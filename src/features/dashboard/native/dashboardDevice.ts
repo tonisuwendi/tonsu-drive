@@ -20,6 +20,15 @@ export type LauncherStatus = {
 type DashboardDevice = {
   setStartupImmersive?(enabled: boolean): void;
   getVisualVisibility?(): Promise<boolean>;
+  openMediaTask?(
+    kind: 'music' | 'video',
+    initialTab: string | null,
+    player: boolean,
+    autoSwitch: boolean,
+    currentEntryId: string | null,
+    selectedEntryId: string | null,
+  ): Promise<boolean>;
+  closeMediaTask?(): void;
   readLauncherPreferences(): Promise<string | null>;
   writeLauncherPreferences(value: string): Promise<void>;
   getLauncherStatus(): Promise<LauncherStatus>;

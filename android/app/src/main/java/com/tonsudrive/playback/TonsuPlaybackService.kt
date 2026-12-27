@@ -35,7 +35,8 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
-import com.tonsudrive.MainActivity
+import com.tonsudrive.MusicActivity
+import com.tonsudrive.VideoActivity
 import com.tonsudrive.BuildConfig
 import com.tonsudrive.PerformanceDiagnostics
 
@@ -46,6 +47,7 @@ internal val playbackSnapshot = SessionCommand("com.tonsudrive.playback.SNAPSHOT
 class TonsuPlaybackService : MediaSessionService() {
   private val main = Handler(Looper.getMainLooper())
   private var session: MediaSession? = null
+  private var sessionRoute: String? = null
   private lateinit var engine: PlaybackEngine
   private lateinit var player: ExoPlayer
   private val observers = mutableSetOf<MediaSession.ControllerInfo>()
@@ -100,8 +102,9 @@ class TonsuPlaybackService : MediaSessionService() {
       main.removeCallbacks(update)
       main.post(update)
     }
-    val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
-      .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val initialRoute = engine.snapshot().getString("requestedMode") ?: "audioOnly"
+    sessionRoute = initialRoute
+    val activity = mediaActivityIntent(initialRoute)
     val transport = object : ForwardingSimpleBasePlayer(player) {
       private var publishedFailure: PlaybackException? = null
       private var publishedRecovery = false
@@ -253,11 +256,25 @@ class TonsuPlaybackService : MediaSessionService() {
 
   private fun broadcast() {
     main.removeCallbacks(progress)
-    if (observers.isEmpty()) return
     val state = engine.snapshot()
     val activeSession = session ?: return
+    val route = state.getString("requestedMode") ?: "audioOnly"
+    if (route != sessionRoute) {
+      sessionRoute = route
+      activeSession.setSessionActivity(mediaActivityIntent(route))
+      triggerNotificationUpdate()
+    }
+    if (observers.isEmpty()) return
     for (controller in observers.toList()) activeSession.sendCustomCommand(controller, playbackSnapshot, state)
     if (state.getBoolean("playing")) scheduleProgress()
+  }
+
+  private fun mediaActivityIntent(mode: String): PendingIntent {
+    val video = mode == "video"
+    val target = if (video) VideoActivity::class.java else MusicActivity::class.java
+    val intent = Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return PendingIntent.getActivity(this, if (video) 2 else 1, intent,
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
   private fun broadcastProgress() {

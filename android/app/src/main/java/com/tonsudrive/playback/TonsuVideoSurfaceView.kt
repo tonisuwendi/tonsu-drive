@@ -44,6 +44,7 @@ class TonsuVideoSurfaceView(
   private var stopVisibilityObservation: (() -> Unit)? = null
   private val canRender: Boolean
     get() = attached && !disposed && active && windowVisibility == VISIBLE &&
+      hasWindowFocus() &&
       ((reactContext.currentActivity as? MainActivity)?.visualsVisible ?: !hostPaused)
   private var attached = false
   private var disposed = false
@@ -306,6 +307,7 @@ class TonsuVideoSurfaceView(
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) updateNavigationBars() else gestures.cancel()
+    updateRenderingVisibility()
   }
 
   override fun onWindowVisibilityChanged(visibility: Int) {

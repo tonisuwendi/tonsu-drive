@@ -13,7 +13,7 @@ import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
-class MainActivity : ReactActivity() {
+open class MainActivity : ReactActivity() {
   private var started = false
   private var startupImmersive = false
   private val visualObservers = mutableSetOf<(Boolean) -> Unit>()

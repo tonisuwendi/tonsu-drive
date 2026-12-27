@@ -233,6 +233,17 @@ export function DashboardScreen({
   }, []);
   const closeTrip = useCallback(() => setTripTab(undefined), []);
   const openTonsuMusic = useCallback((initialTab?: MusicTab) => {
+    if (dashboardDevice?.openMediaTask) {
+      dashboardDevice.openMediaTask(
+        'music',
+        initialTab ?? null,
+        false,
+        false,
+        null,
+        null,
+      );
+      return;
+    }
     setSettingsOpen(false);
     setTripTab(undefined);
     setVideoState({ open: false, player: false, autoSwitch: false });
@@ -249,6 +260,17 @@ export function DashboardScreen({
       autoSwitch = false,
       playbackRequest?: VideoPlaybackRequest,
     ) => {
+      if (dashboardDevice?.openMediaTask) {
+        dashboardDevice.openMediaTask(
+          'video',
+          null,
+          player,
+          autoSwitch,
+          playbackRequest?.currentEntryId ?? null,
+          playbackRequest?.selectedEntryId ?? null,
+        );
+        return;
+      }
       setSettingsOpen(false);
       setTripTab(undefined);
       setMusicOpen(false);

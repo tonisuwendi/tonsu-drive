@@ -44,6 +44,40 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun openMediaTask(
+    kind: String,
+    initialTab: String?,
+    player: Boolean,
+    autoSwitch: Boolean,
+    currentEntryId: String?,
+    selectedEntryId: String?,
+    promise: Promise,
+  ) {
+    val target = when (kind) {
+      "music" -> MusicActivity::class.java
+      "video" -> VideoActivity::class.java
+      else -> { promise.resolve(false); return }
+    }
+    val options = android.os.Bundle().apply {
+      putString("initialTab", initialTab)
+      putBoolean("player", player)
+      putBoolean("autoSwitch", autoSwitch)
+      putString("currentEntryId", currentEntryId)
+      putString("selectedEntryId", selectedEntryId)
+    }
+    val intent = MediaActivity.requestIntent(
+      Intent(context, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
+    launchFirst(promise, intent)
+  }
+
+  @ReactMethod
+  fun closeMediaTask() {
+    com.facebook.react.bridge.UiThreadUtil.runOnUiThread {
+      (reactApplicationContext.currentActivity as? MediaActivity)?.finish()
+    }
+  }
+
+  @ReactMethod
   fun readLauncherPreferences(promise: Promise) {
     promise.resolve(preferences.all["preferences.v1"] as? String)
   }
