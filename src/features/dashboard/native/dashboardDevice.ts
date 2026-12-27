@@ -18,6 +18,7 @@ export type LauncherStatus = {
 };
 
 type DashboardDevice = {
+  setStartupImmersive?(enabled: boolean): void;
   getVisualVisibility?(): Promise<boolean>;
   readLauncherPreferences(): Promise<string | null>;
   writeLauncherPreferences(value: string): Promise<void>;

@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
-  Modal,
-  Pressable,
-  StatusBar,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
@@ -52,10 +55,12 @@ function TonsuMusicShell({
   initialTab,
   onClose,
   onWatchVideo,
+  backAction,
 }: {
   initialTab?: MusicTab;
   onClose: () => void;
   onWatchVideo?: () => void;
+  backAction: RefObject<(() => void) | null>;
 }) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -68,6 +73,10 @@ function TonsuMusicShell({
   const [tab, setTab] = useState<MusicTab>(initialTab ?? 'nowPlaying');
   const [returnTab, setReturnTab] = useState<MusicTab | null>(null);
   const initialRouted = useRef(initialTab !== undefined);
+  const nestedBack = useRef<(() => void) | null>(null);
+  const onNestedBackChange = useCallback((next: (() => void) | null) => {
+    nestedBack.current = next;
+  }, []);
 
   const currentTrack = session.current;
   const { hydrated } = session;
@@ -141,6 +150,15 @@ function TonsuMusicShell({
     }
     onClose();
   };
+  useEffect(() => {
+    backAction.current = () => {
+      if (nestedBack.current) nestedBack.current();
+      else handleBackPress();
+    };
+    return () => {
+      backAction.current = null;
+    };
+  });
 
   const topPad = Math.max(insets.top, 8);
   const showMiniPlayer = !isNowPlaying && Boolean(current);
@@ -161,8 +179,6 @@ function TonsuMusicShell({
         },
       ]}
     >
-      <StatusBar hidden />
-
       {/* Full-bleed adaptive ambient backdrop on Now Playing */}
       {isNowPlaying && (
         <AmbientBackdrop ambient={ambient} reducedMotion={reducedMotion} />
@@ -270,6 +286,7 @@ function TonsuMusicShell({
             onBrowseSongs={() => switchTab('songs')}
             onBrowseFolders={() => switchTab('folders')}
             onWatchVideo={onWatchVideo}
+            onBackChange={onNestedBackChange}
           />
         ) : tab === 'songs' ? (
           <SongsView
@@ -277,9 +294,12 @@ function TonsuMusicShell({
             onOpenFolders={() => switchTab('folders')}
           />
         ) : tab === 'folders' ? (
-          <FoldersView visible={visible} />
+          <FoldersView visible={visible} onBackChange={onNestedBackChange} />
         ) : (
-          <CollectionsView onBrowseSongs={() => switchTab('songs')} />
+          <CollectionsView
+            onBrowseSongs={() => switchTab('songs')}
+            onBackChange={onNestedBackChange}
+          />
         )}
       </Animated.View>
 
@@ -333,6 +353,7 @@ export function TonsuMusicScreen({
   onClose: () => void;
   onWatchVideo?: () => void;
 }) {
+  const backAction = useRef<(() => void) | null>(null);
   return (
     <Modal
       visible
@@ -341,15 +362,18 @@ export function TonsuMusicScreen({
       statusBarTranslucent
       navigationBarTranslucent
       supportedOrientations={['landscape', 'portrait']}
-      onRequestClose={onClose}
+      onRequestClose={() => (backAction.current ?? onClose)()}
     >
-      <MusicProvider>
-        <TonsuMusicShell
-          initialTab={initialTab}
-          onClose={onClose}
-          onWatchVideo={onWatchVideo}
-        />
-      </MusicProvider>
+      <SafeAreaProvider>
+        <MusicProvider>
+          <TonsuMusicShell
+            initialTab={initialTab}
+            onClose={onClose}
+            onWatchVideo={onWatchVideo}
+            backAction={backAction}
+          />
+        </MusicProvider>
+      </SafeAreaProvider>
     </Modal>
   );
 }

@@ -54,7 +54,13 @@ const sortLabels: Record<MediaSort, string> = {
   duration: 'Duration',
 };
 
-export function FoldersView({ visible = true }: { visible?: boolean }) {
+export function FoldersView({
+  visible = true,
+  onBackChange,
+}: {
+  visible?: boolean;
+  onBackChange?: (back: (() => void) | null) => void;
+}) {
   const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -146,9 +152,13 @@ export function FoldersView({ visible = true }: { visible?: boolean }) {
     setTrail(prev => [...prev, { id: folder.id, name: folder.name }]);
   }, []);
 
-  const navigateUp = () => {
+  const navigateUp = useCallback(() => {
     setTrail(prev => prev.slice(0, -1));
-  };
+  }, []);
+  useEffect(() => {
+    onBackChange?.(trail.length > 0 ? navigateUp : null);
+    return () => onBackChange?.(null);
+  }, [navigateUp, onBackChange, trail.length]);
 
   const jumpToBreadcrumb = (index: number) => {
     // index === -1 means source root

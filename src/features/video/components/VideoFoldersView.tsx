@@ -57,6 +57,7 @@ const sortLabels: Record<MediaSort, string> = {
 
 type Props = {
   visible?: boolean;
+  onBackChange?: (back: (() => void) | null) => void;
   onPlayVideo: (
     scope: VideoCollectionScope,
     options?: { selected?: MediaEntry; shuffle?: boolean },
@@ -66,6 +67,7 @@ type Props = {
 
 export function VideoFoldersView({
   visible = true,
+  onBackChange,
   onPlayVideo,
   onResumeCurrent,
 }: Props) {
@@ -191,7 +193,11 @@ export function VideoFoldersView({
     setTrail(prev => [...prev, { id: folder.id, name: folder.name }]);
   }, []);
 
-  const navigateUp = () => setTrail(prev => prev.slice(0, -1));
+  const navigateUp = useCallback(() => setTrail(prev => prev.slice(0, -1)), []);
+  useEffect(() => {
+    onBackChange?.(trail.length > 0 ? navigateUp : null);
+    return () => onBackChange?.(null);
+  }, [navigateUp, onBackChange, trail.length]);
   const jumpToBreadcrumb = (index: number) => {
     if (index < 0) setTrail([]);
     else setTrail(prev => prev.slice(0, index + 1));

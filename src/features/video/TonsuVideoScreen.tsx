@@ -1,6 +1,15 @@
-import { useCallback, useRef, useState, type RefObject } from 'react';
-import { Modal, Pressable, StatusBar, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
@@ -52,11 +61,26 @@ function TonsuVideoShell({
   const visualsVisible = useVisualVisibility();
   const [tab, setTab] = useState<VideoTab>('videos');
   const [foldersOpened, setFoldersOpened] = useState(false);
+  const folderBack = useRef<(() => void) | null>(null);
+  const onFolderBackChange = useCallback((next: (() => void) | null) => {
+    folderBack.current = next;
+  }, []);
   const selectTab = useCallback((next: VideoTab) => {
     if (next === 'folders') setFoldersOpened(true);
     setTab(next);
   }, []);
   const [playerOpen, setPlayerOpen] = useState(initialPlayerOpen);
+  useEffect(() => {
+    if (playerOpen) return;
+    const back = () => {
+      if (tab === 'folders' && folderBack.current) folderBack.current();
+      else onClose();
+    };
+    backAction.current = back;
+    return () => {
+      if (backAction.current === back) backAction.current = null;
+    };
+  }, [backAction, onClose, playerOpen, tab]);
   const [playerAutoSwitch, setPlayerAutoSwitch] = useState(autoSwitchToVideo);
   const [initialRequest, setInitialRequest] = useState(playbackRequest);
   const lastLaunchRef = useRef(0);
@@ -137,8 +161,6 @@ function TonsuVideoShell({
           },
         ]}
       >
-        <StatusBar hidden />
-
         {/* Header matching Tonsu Music language: Left Home/Brand, Center 2-tab pill, Right Clock */}
         <View
           style={[
@@ -229,6 +251,7 @@ function TonsuVideoShell({
             {foldersOpened && (
               <VideoFoldersView
                 visible={visualsVisible && !playerOpen && tab === 'folders'}
+                onBackChange={onFolderBackChange}
                 onPlayVideo={handlePlayCollection}
                 onResumeCurrent={handleResumeCurrent}
               />
@@ -310,16 +333,18 @@ export function TonsuVideoScreen({
       supportedOrientations={['landscape', 'portrait']}
       onRequestClose={onRequestClose}
     >
-      <VideoProvider>
-        <TonsuVideoShell
-          initialPlayerOpen={initialPlayerOpen}
-          autoSwitchToVideo={autoSwitchToVideo}
-          playbackRequest={playbackRequest}
-          onClose={onClose}
-          backAction={backAction}
-          onOpenMusicNowPlaying={onOpenMusicNowPlaying}
-        />
-      </VideoProvider>
+      <SafeAreaProvider>
+        <VideoProvider>
+          <TonsuVideoShell
+            initialPlayerOpen={initialPlayerOpen}
+            autoSwitchToVideo={autoSwitchToVideo}
+            playbackRequest={playbackRequest}
+            onClose={onClose}
+            backAction={backAction}
+            onOpenMusicNowPlaying={onOpenMusicNowPlaying}
+          />
+        </VideoProvider>
+      </SafeAreaProvider>
     </Modal>
   );
 }

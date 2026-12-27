@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -28,6 +28,7 @@ type SelectedCollection =
 
 type Props = {
   onBrowseSongs: () => void;
+  onBackChange?: (back: (() => void) | null) => void;
 };
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -96,7 +97,7 @@ function PlaylistCoverArt({
   );
 }
 
-export function CollectionsView({ onBrowseSongs }: Props) {
+export function CollectionsView({ onBrowseSongs, onBackChange }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width } = useWindowDimensions();
@@ -107,6 +108,10 @@ export function CollectionsView({ onBrowseSongs }: Props) {
 
   const [selected, setSelected] = useState<SelectedCollection>(null);
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    onBackChange?.(selected ? () => setSelected(null) : null);
+    return () => onBackChange?.(null);
+  }, [onBackChange, selected]);
 
   const selectedPlaylist =
     selected?.kind === 'playlist'

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  DeviceEventEmitter,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { dockAppearance } from '../../dock/appearance';
 import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
@@ -36,6 +42,12 @@ export function DockBar({
   const { preferences } = useLauncherPreferences();
   const dock = useDock(ready);
   const [screen, setScreen] = useState<'apps' | null>(null);
+  useEffect(() => {
+    const home = DeviceEventEmitter.addListener('TonsuLauncherHome', () =>
+      setScreen(null),
+    );
+    return () => home.remove();
+  }, []);
   useEffect(
     () => onDrawerVisibilityChange?.(screen === 'apps'),
     [onDrawerVisibilityChange, screen],

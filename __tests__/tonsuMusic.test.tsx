@@ -1,4 +1,4 @@
-import { Animated } from 'react-native';
+import { Animated, Modal } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
@@ -413,5 +413,53 @@ test('opens on Songs when no playback session exists and supports Folders browsi
     await act(async () => {
       tree.unmount();
     });
+  }
+});
+
+test('Android Back climbs two folder levels before closing Music', async () => {
+  jest.mocked(playback.getState).mockResolvedValue(idleState);
+  jest
+    .mocked(nativeLib.getFolders)
+    .mockImplementation(async (_source, parent) =>
+      parent === ''
+        ? [{ id: 'one', parent: '', name: 'One' }]
+        : parent === 'one'
+        ? [{ id: 'two', parent: 'one', name: 'Two' }]
+        : [],
+    );
+  const onClose = jest.fn();
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(wrap(onClose));
+    });
+    await act(async () =>
+      tree.root.findByProps({ testID: 'music-tab-folders' }).props.onPress(),
+    );
+    await act(async () =>
+      tree.root
+        .findByProps({ accessibilityLabel: 'Open folder One' })
+        .props.onPress(),
+    );
+    await act(async () =>
+      tree.root
+        .findByProps({ accessibilityLabel: 'Open folder Two' })
+        .props.onPress(),
+    );
+    const back = () => tree.root.findAllByType(Modal)[0].props.onRequestClose();
+    await act(async () => back());
+    expect(
+      tree.root.findByProps({ accessibilityLabel: 'Open folder Two' }),
+    ).toBeDefined();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => back());
+    expect(
+      tree.root.findByProps({ accessibilityLabel: 'Open folder One' }),
+    ).toBeDefined();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => back());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => tree?.unmount());
   }
 });

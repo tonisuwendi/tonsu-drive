@@ -376,6 +376,63 @@ describe('Tonsu Video formatting and preferences', () => {
 });
 
 describe('TonsuVideoScreen library, folders, and contextual actions', () => {
+  test('Android Back climbs nested Video folders before closing the library', async () => {
+    jest.spyOn(catalogPageHook, 'useCatalogPage').mockImplementation(query => ({
+      rows:
+        query.folder === ''
+          ? [{ type: 'folder', folder: { id: 'one', parent: '', name: 'One' } }]
+          : query.folder === 'one'
+          ? [
+              {
+                type: 'folder',
+                folder: { id: 'two', parent: 'one', name: 'Two' },
+              },
+            ]
+          : [],
+      loading: false,
+      error: undefined,
+      loadMore: jest.fn(),
+    }));
+    const onClose = jest.fn();
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(
+          <TestProviders>
+            <TonsuVideoScreen
+              onClose={onClose}
+              onOpenMusicNowPlaying={jest.fn()}
+            />
+          </TestProviders>,
+        );
+      });
+      await act(async () =>
+        tree.root.findByProps({ testID: 'video-tab-folders' }).props.onPress(),
+      );
+      await act(async () =>
+        tree.root.findByProps({ testID: 'video-folder-one' }).props.onPress(),
+      );
+      await act(async () =>
+        tree.root.findByProps({ testID: 'video-folder-two' }).props.onPress(),
+      );
+      const back = () =>
+        tree.root.findAllByType(Modal)[0].props.onRequestClose();
+      await act(async () => back());
+      expect(
+        tree.root.findByProps({ testID: 'video-folder-two' }),
+      ).toBeDefined();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => back());
+      expect(
+        tree.root.findByProps({ testID: 'video-folder-one' }),
+      ).toBeDefined();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => back());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => tree?.unmount());
+    }
+  });
   test('renders Videos and Folders tabs without interrupting playback, toggles Grid/List, and opens contextual actions', async () => {
     jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
       state: {

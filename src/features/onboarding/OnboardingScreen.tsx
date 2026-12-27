@@ -6,7 +6,6 @@ import {
   Image,
   Pressable,
   ScrollView,
-  StatusBar,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -205,7 +204,6 @@ export function OnboardingScreen({
         { backgroundColor: colors.canvasBase },
       ]}
     >
-      <StatusBar hidden />
       <View
         style={[
           styles.header,

@@ -30,6 +30,13 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
   override fun getName() = "DashboardDevice"
 
   @ReactMethod
+  fun setStartupImmersive(enabled: Boolean) {
+    com.facebook.react.bridge.UiThreadUtil.runOnUiThread {
+      (reactApplicationContext.currentActivity as? MainActivity)?.setStartupImmersive(enabled)
+    }
+  }
+
+  @ReactMethod
   fun getVisualVisibility(promise: Promise) {
     com.facebook.react.bridge.UiThreadUtil.runOnUiThread {
       promise.resolve((reactApplicationContext.currentActivity as? MainActivity)?.visualsVisible == true)

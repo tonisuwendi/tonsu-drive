@@ -66,6 +66,7 @@ type Props = {
   onBrowseSongs: () => void;
   onBrowseFolders: () => void;
   onWatchVideo?: () => void;
+  onBackChange?: (back: (() => void) | null) => void;
 };
 
 export function NowPlayingView({
@@ -75,6 +76,7 @@ export function NowPlayingView({
   onBrowseSongs,
   onBrowseFolders,
   onWatchVideo,
+  onBackChange,
 }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
@@ -86,6 +88,10 @@ export function NowPlayingView({
   const { width, height } = useWindowDimensions();
 
   const [queueOpen, setQueueOpen] = useState(false);
+  useEffect(() => {
+    onBackChange?.(queueOpen ? () => setQueueOpen(false) : null);
+    return () => onBackChange?.(null);
+  }, [onBackChange, queueOpen]);
 
   const isLoadingAudio = session.buffering || session.status === 'loading';
   const showLoadingSpinner = useDelayedBuffering(

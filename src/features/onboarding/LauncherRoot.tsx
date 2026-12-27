@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { StatusBar, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
@@ -40,7 +40,6 @@ export function LauncherRoot({
       <SafeAreaView
         style={[styles.recovery, { backgroundColor: colors.canvasBase }]}
       >
-        <StatusBar hidden />
         <AppText accessibilityRole="alert">
           Unable to load saved launcher preferences.
         </AppText>

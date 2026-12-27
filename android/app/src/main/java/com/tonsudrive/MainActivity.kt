@@ -9,13 +9,13 @@ import android.os.Bundle
 import android.os.PowerManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
   private var started = false
+  private var startupImmersive = false
   private val visualObservers = mutableSetOf<(Boolean) -> Unit>()
 
   internal fun observeVisualVisibility(observer: (Boolean) -> Unit): () -> Unit {
@@ -49,14 +49,19 @@ class MainActivity : ReactActivity() {
     publishVisualVisibility()
   }
 
+  internal fun setStartupImmersive(enabled: Boolean) {
+    if (startupImmersive == enabled) return
+    startupImmersive = enabled
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    if (enabled) controller.hide(WindowInsetsCompat.Type.navigationBars())
+    else controller.show(WindowInsetsCompat.Type.navigationBars())
+  }
+
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (!hasFocus) return
-    // StatusBar's React update can run before the Activity window is attached.
-    // React Native dialogs inherit the Activity's insets when they are shown.
-    WindowCompat.getInsetsController(window, window.decorView).apply {
-      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      hide(WindowInsetsCompat.Type.statusBars())
+    if (hasFocus && startupImmersive) {
+      WindowCompat.getInsetsController(window, window.decorView)
+        .hide(WindowInsetsCompat.Type.navigationBars())
     }
   }
 

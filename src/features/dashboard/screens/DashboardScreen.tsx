@@ -13,6 +13,7 @@ import {
   Animated,
   Easing,
   AppState,
+  BackHandler,
   DeviceEventEmitter,
   Pressable,
   StatusBar,
@@ -41,6 +42,7 @@ import { initialSceneState, sceneReducer } from '../state/sceneMachine';
 import { SettingsScreen } from '../../settings/SettingsScreen';
 import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import { useVehicle } from '../../settings/useVehicle';
+import { dashboardDevice } from '../native/dashboardDevice';
 import { hudAt } from '../scene/startupTiming';
 
 import { dashboardComposition } from '../personalization';
@@ -205,6 +207,10 @@ export function DashboardScreen({
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
   );
+  useEffect(() => {
+    dashboardDevice?.setStartupImmersive?.(isPlaying);
+    return () => dashboardDevice?.setStartupImmersive?.(false);
+  }, [isPlaying]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tripTab, setTripTab] = useState<TripTab>();
   const [musicOpen, setMusicOpen] = useState(false);
@@ -255,13 +261,24 @@ export function DashboardScreen({
     setVideoState({ open: false, player: false, autoSwitch: false });
   }, []);
   useEffect(() => {
-    if (!videoState.open) return;
-    const home = DeviceEventEmitter.addListener(
-      'TonsuLauncherHome',
-      closeTonsuVideo,
-    );
+    const home = DeviceEventEmitter.addListener('TonsuLauncherHome', () => {
+      setSettingsOpen(false);
+      setTripTab(undefined);
+      setMusicOpen(false);
+      setMusicInitialTab(undefined);
+      setVideoState({ open: false, player: false, autoSwitch: false });
+      setDrawerOpen(false);
+    });
     return () => home.remove();
-  }, [closeTonsuVideo, videoState.open]);
+  }, []);
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (covered) return false;
+      if (drawerOpen) setDrawerOpen(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [covered, drawerOpen]);
   const openWatchVideoFromMusic = useCallback(() => {
     openTonsuVideo(true, true);
   }, [openTonsuVideo]);
@@ -492,7 +509,7 @@ export function DashboardScreen({
       collapsable={false}
       style={[styles.root, { backgroundColor: colors.canvasBase }]}
     >
-      <StatusBar hidden />
+      <StatusBar hidden={isPlaying} />
       <DashboardVehicleStage
         scene={scene}
         introProgress={progress}

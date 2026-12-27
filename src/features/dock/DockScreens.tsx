@@ -10,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { GlassPanel } from '../dashboard/components/GlassPanel';
@@ -82,6 +83,7 @@ export function DockScreens({
   onOpenBuiltIn?: (id: BuiltInAppId) => void;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<InstalledApp>();
@@ -125,10 +127,22 @@ export function DockScreens({
       transparent
       animationType="fade"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={contextual ? dismissContext : dismiss}
       supportedOrientations={['landscape', 'portrait']}
     >
-      <View style={[styles.screen, { backgroundColor: colors.canvasBase }]}>
+      <View
+        style={[
+          styles.screen,
+          {
+            backgroundColor: colors.canvasBase,
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}
+      >
         <View
           style={[
             StyleSheet.absoluteFill,
