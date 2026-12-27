@@ -15,6 +15,8 @@ type VehicleStageProps = {
   visible: boolean;
   previewStart?: number;
   onTransitionComplete: () => void;
+  onStartupAssetReady?: (asset: 'turn' | 'mask' | 'showroom') => void;
+  onStartupAssetError?: () => void;
 };
 
 export function VehicleStage({
@@ -24,6 +26,8 @@ export function VehicleStage({
   visible,
   onTransitionComplete,
   previewStart,
+  onStartupAssetReady,
+  onStartupAssetError,
 }: VehicleStageProps) {
   const { mode } = useTheme();
   const { width, height } = useWindowDimensions();
@@ -66,7 +70,12 @@ export function VehicleStage({
   return (
     <View pointerEvents="none" style={styles.root}>
       {scene.phase !== 'driving' && scene.phase !== 'returning' && (
-        <ShowroomScene progress={introProgress} revealing={revealing} />
+        <ShowroomScene
+          progress={introProgress}
+          revealing={revealing}
+          onStartupAssetReady={onStartupAssetReady}
+          onStartupAssetError={onStartupAssetError}
+        />
       )}
       {/* Decode only the current theme, after the startup overlay unmounts. */}
       {!revealing && (

@@ -112,7 +112,11 @@ function Headlight({ progress, right }: Timeline & { right: boolean }) {
   );
 }
 
-function ApproachingRush({ progress }: Timeline) {
+function ApproachingRush({
+  progress,
+  onTurnReady,
+  onAssetError,
+}: Timeline & { onTurnReady?: () => void; onAssetError?: () => void }) {
   const { width, height } = useWindowDimensions();
   const vehicle = useVehicle();
   const atlas = atlasOffset(progress);
@@ -161,6 +165,8 @@ function ApproachingRush({ progress }: Timeline) {
       >
         <Animated.Image
           source={vehicle.startup.turn}
+          onLoad={onTurnReady}
+          onError={onAssetError}
           fadeDuration={0}
           resizeMode="stretch"
           resizeMethod="none"
@@ -248,7 +254,13 @@ function LightTrail({ progress }: Timeline) {
 export function StartupOverlay({
   progress,
   isPlaying,
-}: Timeline & { isPlaying: boolean }) {
+  onTurnReady,
+  onAssetError,
+}: Timeline & {
+  isPlaying: boolean;
+  onTurnReady?: () => void;
+  onAssetError?: () => void;
+}) {
   if (!isPlaying) return null;
   return (
     <View
@@ -281,7 +293,11 @@ export function StartupOverlay({
         ]}
       />
       <IgnitionMark progress={progress} />
-      <ApproachingRush progress={progress} />
+      <ApproachingRush
+        progress={progress}
+        onTurnReady={onTurnReady}
+        onAssetError={onAssetError}
+      />
       <LightTrail progress={progress} />
     </View>
   );

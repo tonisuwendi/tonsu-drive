@@ -124,6 +124,24 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
+test('saved startup preference is applied only after hydration', async () => {
+  let resolveRead!: (value: string) => void;
+  read.mockReturnValueOnce(
+    new Promise(resolve => {
+      resolveRead = resolve;
+    }),
+  );
+  await launch();
+  expect(tree!.root.findAllByType(DashboardScreen)).toHaveLength(0);
+  await act(async () =>
+    resolveRead(
+      encodePreferences({ ...defaultPreferences, startupAnimation: true }),
+    ),
+  );
+  expect(tree!.root.findByType(VehicleStage).props.revealing).toBe(true);
+  await press('Skip startup animation');
+});
+
 test('waits for hydration and loads the dashboard for a legacy preference snapshot', async () => {
   let resolveRead!: (value: string) => void;
   read.mockReturnValueOnce(

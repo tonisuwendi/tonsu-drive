@@ -5,9 +5,19 @@ import { revealAt } from '../scene/startupTiming';
 
 import { useVehicle } from '../../settings/useVehicle';
 
-type Props = { progress: Animated.Value; revealing: boolean };
+type Props = {
+  progress: Animated.Value;
+  revealing: boolean;
+  onStartupAssetReady?: (asset: 'turn' | 'mask' | 'showroom') => void;
+  onStartupAssetError?: () => void;
+};
 
-export function ShowroomScene({ progress, revealing }: Props) {
+export function ShowroomScene({
+  progress,
+  revealing,
+  onStartupAssetReady,
+  onStartupAssetError,
+}: Props) {
   const { mode } = useTheme();
   const vehicle = useVehicle();
   // The cutout and artwork share the same 16:9 crop and camera transform.
@@ -29,6 +39,8 @@ export function ShowroomScene({ progress, revealing }: Props) {
       <Animated.Image
         testID="showroom-image"
         source={vehicle.showroom[mode]}
+        onLoad={() => onStartupAssetReady?.('showroom')}
+        onError={onStartupAssetError}
         resizeMode="cover"
         fadeDuration={0}
         style={styles.scene}
@@ -36,6 +48,8 @@ export function ShowroomScene({ progress, revealing }: Props) {
       {revealing && (
         <Animated.Image
           source={vehicle.startup.mask}
+          onLoad={() => onStartupAssetReady?.('mask')}
+          onError={onStartupAssetError}
           resizeMode="cover"
           fadeDuration={0}
           style={[

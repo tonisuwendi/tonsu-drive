@@ -11,14 +11,28 @@ import { startupDuration } from '../src/features/dashboard/scene/startupTiming';
 let intro: ReturnType<typeof useStartupAnimation>;
 let tree: ReactTestRenderer;
 
-function Probe() {
-  intro = useStartupAnimation();
+function Probe({
+  enabled = true,
+  replayOnMount = false,
+}: {
+  enabled?: boolean;
+  replayOnMount?: boolean;
+}) {
+  intro = useStartupAnimation(enabled, replayOnMount);
   return null;
 }
-async function mount() {
-  await act(() => {
-    tree = create(<Probe />);
+async function mount(
+  props: { enabled?: boolean; replayOnMount?: boolean; ready?: boolean } = {},
+) {
+  await act(async () => {
+    tree = create(<Probe {...props} />);
   });
+  if (props.ready !== false)
+    await act(async () => {
+      intro.assetReady('showroom');
+      intro.assetReady('mask');
+      intro.assetReady('turn');
+    });
 }
 
 beforeEach(() => {
@@ -54,6 +68,7 @@ test('a fresh session plays once and settles after the dock arrives', async () =
   await act(() => tree.unmount());
   await mount();
   expect(intro.isPlaying).toBe(false);
+  expect(intro.status.result).toBe('Completed');
 });
 
 test('backgrounding during a manual replay finishes the intro without replaying on return', async () => {
@@ -62,7 +77,7 @@ test('backgrounding during a manual replay finishes the intro without replaying 
   const change = listener.mock.calls.find(
     ([type]) => type === 'change',
   )![1] as (state: AppStateStatus) => void;
-  await act(() => intro.replay());
+  await act(async () => intro.replay());
   expect(intro.isPlaying).toBe(true);
   await act(() => {
     jest.advanceTimersByTime(1550);
@@ -75,24 +90,72 @@ test('backgrounding during a manual replay finishes the intro without replaying 
 
 test('skip cancels an active sweep without completing a later replay', async () => {
   await mount();
-  await act(() => intro.replay());
+  await act(async () => intro.replay());
   await act(() => {
     jest.advanceTimersByTime(2500);
     intro.skip();
   });
   expect(intro.isPlaying).toBe(false);
-  await act(() => intro.replay());
+  await act(async () => intro.replay());
   await act(() => {
     jest.advanceTimersByTime(2050);
   });
   expect(intro.isPlaying).toBe(true);
-  await act(() => intro.skip());
+  await act(async () => intro.skip());
   expect(intro.isPlaying).toBe(false);
 });
 
 test('reduced motion bypasses manual replay', async () => {
   jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
   await mount();
-  await act(() => intro.replay());
+  await act(async () => intro.replay());
   expect(intro.isPlaying).toBe(false);
+  expect(intro.status.result).toContain('Reduce motion');
+});
+
+test('waits for startup assets before starting the native timeline', async () => {
+  const animation = jest.spyOn(Animated, 'timing');
+  await mount({ ready: false, replayOnMount: true });
+  expect(intro.isPlaying).toBe(true);
+  expect(intro.status.result).toBe('Preparing');
+  expect(animation).not.toHaveBeenCalled();
+  await act(async () => {
+    intro.assetReady('showroom');
+    intro.assetReady('mask');
+    expect(animation).not.toHaveBeenCalled();
+    intro.assetReady('turn');
+  });
+  expect(animation).toHaveBeenCalledTimes(1);
+  expect(intro.status.result).toBe('Playing');
+});
+
+test('disabled startup opens directly and repeated replay starts fresh runs', async () => {
+  await mount({ enabled: false });
+  expect(intro.isPlaying).toBe(false);
+  await act(async () => intro.replay());
+  expect(intro.isPlaying).toBe(true);
+  await act(async () => intro.replay());
+  expect(intro.status.trigger).toBe('replay');
+  expect(intro.isPlaying).toBe(true);
+  await act(async () => intro.skip());
+  expect(intro.status.result).toBe('Skipped by user');
+});
+
+test('reduced motion skips a replay-on-mount after the preference resolves', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  await mount({ replayOnMount: true });
+  expect(intro.isPlaying).toBe(false);
+  expect(intro.status.result).toContain('Reduce motion');
+});
+
+test('unmount cancels a run waiting for images', async () => {
+  const scheduled = jest.spyOn(globalThis, 'setTimeout');
+  const cleared = jest.spyOn(globalThis, 'clearTimeout');
+  await mount({ ready: false, replayOnMount: true });
+  expect(intro.isPlaying).toBe(true);
+  const index = scheduled.mock.calls.findIndex(([, delay]) => delay === 8000);
+  expect(index).toBeGreaterThanOrEqual(0);
+  const timer = scheduled.mock.results[index].value;
+  await act(async () => tree.unmount());
+  expect(cleared).toHaveBeenCalledWith(timer);
 });

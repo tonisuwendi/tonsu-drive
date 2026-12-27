@@ -193,7 +193,15 @@ export function DashboardScreen({
   const { colors, mode, toggleTheme } = useTheme();
   const { preferences } = useLauncherPreferences();
   const vehicle = useVehicle();
-  const { progress, isPlaying, skip, replay } = useStartupAnimation(
+  const {
+    progress,
+    isPlaying,
+    skip,
+    replay,
+    status: startupStatus,
+    assetReady,
+    assetFailed,
+  } = useStartupAnimation(
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
   );
@@ -492,6 +500,8 @@ export function DashboardScreen({
         visible={dashboardVisible}
         onTransitionComplete={onTransitionComplete}
         previewStart={previewStart}
+        onStartupAssetReady={assetReady}
+        onStartupAssetError={assetFailed}
       />
       <Animated.View
         pointerEvents={isPlaying ? 'none' : 'box-none'}
@@ -661,6 +671,7 @@ export function DashboardScreen({
         <SettingsScreen
           onClose={closeSettings}
           onReplay={replayIntro}
+          startupStatus={startupStatus}
           onRunSetup={onRunSetup}
           onOpenTrip={tripComputer ? openTrip : undefined}
           onOpenMusic={() => openTonsuMusic()}
@@ -694,7 +705,12 @@ export function DashboardScreen({
           onOpenMusicNowPlaying={openMusicNowPlaying}
         />
       )}
-      <StartupOverlay progress={progress} isPlaying={isPlaying} />
+      <StartupOverlay
+        progress={progress}
+        isPlaying={isPlaying}
+        onTurnReady={() => assetReady('turn')}
+        onAssetError={assetFailed}
+      />
       {isPlaying && (
         <Pressable
           testID="skip-startup"

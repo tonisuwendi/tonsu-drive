@@ -41,6 +41,7 @@ import { tripComputer } from '../trip/trips';
 import { DashboardSettings } from './DashboardSettings';
 import { SystemSettings } from './SystemSettings';
 import { GpsDiagnosticsScreen } from '../speed/GpsDiagnosticsScreen';
+import type { StartupStatus } from '../dashboard/hooks/useStartupAnimation';
 import type { SceneState } from '../dashboard/state/sceneMachine';
 import type { MotionPolicy } from '../speed/motionPolicy';
 import { useApplicationVersion } from './useLauncherSystem';
@@ -186,7 +187,13 @@ async function enableTripNotifications() {
     await Linking.openSettings();
 }
 
-function StartupSettings({ onReplay }: { onReplay: () => void }) {
+function StartupSettings({
+  onReplay,
+  status,
+}: {
+  onReplay: () => void;
+  status?: StartupStatus;
+}) {
   const { preferences, setPreference } = useLauncherPreferences();
   return (
     <SettingsGroup>
@@ -199,6 +206,18 @@ function StartupSettings({ onReplay }: { onReplay: () => void }) {
       <SettingsRow title="Startup preview">
         <SettingsAction label="Replay animation" onPress={onReplay} />
       </SettingsRow>
+      <SettingsRow
+        title="Animation status"
+        detail={`Reduce motion: ${
+          status?.reducedMotion === null || status?.reducedMotion === undefined
+            ? 'Checking'
+            : status.reducedMotion
+            ? 'On — replay skips the animation'
+            : 'Off'
+        } · Last: ${status?.trigger ?? 'none'} — ${
+          status?.result ?? 'Not started'
+        }`}
+      />
       <SwitchRow
         label="Automatic driving mode"
         value={preferences.automaticDriving}
@@ -312,6 +331,7 @@ export function SettingsScreen({
   driving = false,
   scene = { phase: 'showroom' },
   motionEvidence = null,
+  startupStatus,
 }: {
   onClose: () => void;
   onReplay: () => void;
@@ -321,6 +341,7 @@ export function SettingsScreen({
   driving?: boolean;
   scene?: SceneState;
   motionEvidence?: ReturnType<MotionPolicy['update']> | null;
+  startupStatus?: StartupStatus;
 }) {
   const { colors } = useTheme();
   const { storageError, retrySave } = useLauncherPreferences();
@@ -540,7 +561,7 @@ export function SettingsScreen({
                 )}
                 {category.id === 'appearance' && <AppearanceSettings />}
                 {category.id === 'startup' && (
-                  <StartupSettings onReplay={onReplay} />
+                  <StartupSettings onReplay={onReplay} status={startupStatus} />
                 )}
                 {category.id === 'trip' && (
                   <TripSettings onOpenTrip={onOpenTrip} />
