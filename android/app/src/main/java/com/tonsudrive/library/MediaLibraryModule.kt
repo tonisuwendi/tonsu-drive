@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.os.SystemClock
@@ -22,6 +23,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 class MediaLibraryModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private val repository = lazy { MediaLibrary(context) }
@@ -48,6 +50,7 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
           runCatching { reader.execute { current.cancel.cancel() } }
         }
       }
+      if (artwork.isInitialized()) runCatching { artworkWorker.execute { artwork.value.clearMissing() } }
       emit(event("storage"))
     }
   }
@@ -72,6 +75,12 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
   }
 
   override fun getName() = "TonsuMediaLibrary"
+
+  internal fun performanceSnapshot() = Bundle().apply {
+    putBoolean("scanning", synchronized(lock) { scan != null })
+    val cache = artwork.value.diagnostics()
+    for ((key, value) in cache) putDouble(key, value.toDouble())
+  }
 
   @ReactMethod
   fun addListener(eventName: String) {
@@ -105,14 +114,28 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
 
   @ReactMethod
   fun getSources(promise: Promise) = submit(reader, promise) {
+    sourceSnapshot(library.sources(), library.permissions())
+  }
+
+  @ReactMethod
+  fun getSnapshot(promise: Promise) = submit(reader, promise) {
     val sources = library.sources()
     val permissions = library.permissions()
+    val (audio, video) = library.counts(sources, permissions)
+    sourceSnapshot(sources, permissions).apply {
+      putMap("counts", Arguments.createMap().apply {
+        putInt("audio", audio)
+        putInt("video", video)
+      })
+    }
+  }
+
+  private fun sourceSnapshot(sources: List<MediaSource>, permissions: MediaPermissions) =
     Arguments.createMap().apply {
       putArray("sources", arrayOfMaps(sources.map { it.toMap() }))
       putString("audioPermission", permissions.audio.value)
       putString("videoPermission", permissions.video.value)
     }
-  }
 
   @ReactMethod
   fun getCounts(promise: Promise) = submit(reader, promise) {
@@ -258,7 +281,11 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod
   fun removeSource(source: String, promise: Promise) {
     cancelSource(source)
-    submit(writer, promise) { library.remove(source); null }
+    submit(writer, promise) {
+      library.remove(source)
+      emit(event("catalog"))
+      null
+    }
   }
 
   @ReactMethod
@@ -280,6 +307,8 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
             putMap("stats", progress.toMap())
           })
         }
+        if (artwork.isInitialized()) artwork.value.clearMissing()
+        emit(event("catalog"))
         stats.toMap().apply {
           putString("status", "complete")
           putNumber("elapsedMs", SystemClock.elapsedRealtime() - started)
@@ -323,6 +352,8 @@ class MediaLibraryModule(private val context: ReactApplicationContext) : ReactCo
     artworkWorker.shutdown()
     runCatching {
       writer.execute {
+        // Finish provider requests before the shared catalog closes.
+        artworkWorker.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
         runCatching { reader.execute { if (repository.isInitialized()) library.close() } }
         reader.shutdown()
       }

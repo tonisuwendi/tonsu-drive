@@ -17,15 +17,17 @@ export function useDeparture(
   mode: ThemeMode,
   revealing: boolean,
   onComplete: () => void,
+  visible?: boolean,
 ) {
   const transitioning = phase === 'transitioning';
   const progress = useRef(
     new Animated.Value(phase === 'driving' ? departureDuration : 0),
   ).current;
-  const [active, setActive] = useState(
+  const [appActive, setActive] = useState(
     AppState.currentState !== 'background' &&
       AppState.currentState !== 'inactive',
   );
+  const active = visible ?? appActive;
   const loaded = useRef(new Set<Layer>()).current;
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(
     'loading',
@@ -63,11 +65,12 @@ export function useDeparture(
   }, [onComplete, progress]);
 
   useEffect(() => {
+    if (visible !== undefined) return;
     const state = AppState.addEventListener('change', next =>
       setActive(next === 'active'),
     );
     return () => state.remove();
-  }, []);
+  }, [visible]);
 
   useEffect(() => {
     if (phase === 'driving') return;

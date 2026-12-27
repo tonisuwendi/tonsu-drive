@@ -9,7 +9,7 @@ import com.tonsudrive.playback.TonsuVideoSurfaceManager
 class DashboardPackage : ReactPackage {
   @Suppress("OVERRIDE_DEPRECATION")
   override fun createNativeModules(reactContext: ReactApplicationContext) =
-    listOf(
+    listOfNotNull(
       DashboardDeviceModule(reactContext),
       LauncherAppsModule(reactContext),
       ActiveMediaModule(reactContext),
@@ -17,6 +17,7 @@ class DashboardPackage : ReactPackage {
       TripComputerModule(reactContext),
       MediaLibraryModule(reactContext),
       PlaybackModule(reactContext),
+      PerformanceDiagnostics.module(reactContext),
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext) =

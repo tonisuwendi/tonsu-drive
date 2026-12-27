@@ -8,6 +8,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  artworkViewability,
+  useVisibleRows,
+} from '../../media-library/useVisibleRows';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -46,10 +50,12 @@ const sortLabels: Record<MediaSort, string> = {
 };
 
 type Props = {
+  visible?: boolean;
   onOpenFolders: () => void;
 };
 
-export function SongsView({ onOpenFolders }: Props) {
+export function SongsView({ onOpenFolders, visible = true }: Props) {
+  const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width } = useWindowDimensions();
@@ -160,6 +166,9 @@ export function SongsView({ onOpenFolders }: Props) {
       return (
         <TrackRow
           entry={item}
+          loadArtwork={
+            visible && visibleRows.has(`${item.sourceId}:${item.id}`)
+          }
           active={isActive}
           playing={isActive && session.playing}
           onPress={handleTrackPress}
@@ -168,6 +177,8 @@ export function SongsView({ onOpenFolders }: Props) {
       );
     },
     [
+      visible,
+      visibleRows,
       activeMediaId,
       activeSourceId,
       handleTrackMore,
@@ -740,6 +751,8 @@ export function SongsView({ onOpenFolders }: Props) {
         data={tracks}
         keyExtractor={item => `${item.sourceId}:${item.id}`}
         renderItem={renderItem}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={artworkViewability}
         getItemLayout={getItemLayout}
         onEndReached={page.loadMore}
         onEndReachedThreshold={0.4}

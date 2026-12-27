@@ -27,6 +27,16 @@ export function usePlaybackState(enabled = true) {
     }
 
     const listener = playback.subscribe(event => {
+      if ('progressPosition' in event) {
+        setState(current =>
+          current?.playing &&
+          current.current?.entryId === event.progressEntryId &&
+          current.position !== event.progressPosition
+            ? { ...current, position: event.progressPosition }
+            : current,
+        );
+        return;
+      }
       version++;
       if ('disconnected' in event) {
         setState(undefined);

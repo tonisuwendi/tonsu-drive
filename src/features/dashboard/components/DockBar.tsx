@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { dockAppearance } from '../../dock/appearance';
@@ -21,11 +21,13 @@ export function DockBar({
   availableWidth,
   ready,
   onOpenSettings,
+  onDrawerVisibilityChange,
   onOpenBuiltIn,
 }: {
   compact: boolean;
   availableWidth?: number;
   ready: boolean;
+  onDrawerVisibilityChange?: (visible: boolean) => void;
   onOpenSettings: () => void;
   onOpenBuiltIn?: (id: BuiltInAppId) => void;
 }) {
@@ -34,6 +36,10 @@ export function DockBar({
   const { preferences } = useLauncherPreferences();
   const dock = useDock(ready);
   const [screen, setScreen] = useState<'apps' | null>(null);
+  useEffect(
+    () => onDrawerVisibilityChange?.(screen === 'apps'),
+    [onDrawerVisibilityChange, screen],
+  );
   const apps = availablePins(dock.pins, dock.apps);
   const appearance = dockAppearance(
     preferences.dockIconSize,
@@ -129,6 +135,7 @@ export function DockBar({
     </>
   );
 }
+
 const styles = StyleSheet.create({
   dock: {
     alignSelf: 'center',

@@ -16,6 +16,7 @@ export const VIDEO_LIST_ROW_HEIGHT = 86;
 
 type CardProps = {
   entry: MediaEntry;
+  loadArtwork?: boolean;
   sourceName?: string | null;
   active: boolean;
   playing: boolean;
@@ -26,6 +27,7 @@ type CardProps = {
 
 function VideoGridCardComponent({
   entry,
+  loadArtwork,
   sourceName,
   active,
   playing,
@@ -70,6 +72,7 @@ function VideoGridCardComponent({
       >
         <VideoThumbnail
           mediaId={entry.id}
+          loadArtwork={loadArtwork}
           sourceId={entry.sourceId}
           durationMs={entry.duration}
           decodeSize={512}
@@ -133,6 +136,7 @@ export const VideoGridCard = memo(VideoGridCardComponent);
 
 function VideoListRowComponent({
   entry,
+  loadArtwork,
   sourceName,
   active,
   playing,
@@ -181,6 +185,7 @@ function VideoListRowComponent({
 
       <VideoThumbnail
         mediaId={entry.id}
+        loadArtwork={loadArtwork}
         sourceId={entry.sourceId}
         durationMs={entry.duration}
         decodeSize={240}

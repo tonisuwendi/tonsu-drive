@@ -24,5 +24,7 @@ export const NativeGauge =
 const name = 'TonsuPreviewRoad';
 export const NativePreviewRoad =
   Platform.OS === 'android' && UIManager.hasViewManagerConfig(name)
-    ? requireNativeComponent<ViewProps & { previewStart: number }>(name)
+    ? requireNativeComponent<
+        ViewProps & { previewStart: number; visualsVisible: boolean }
+      >(name)
     : null;

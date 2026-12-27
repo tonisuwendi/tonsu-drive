@@ -15,6 +15,7 @@ import { formatVideoDuration } from '../videoFormat';
 
 type Props = {
   mediaId: string;
+  loadArtwork?: boolean;
   sourceId?: string | null;
   durationMs?: number | null;
   /** Target decode size: 512 for grid cards, 240 for list/queue thumbnails, 640 for hero surfaces. */
@@ -31,6 +32,7 @@ type Props = {
  */
 function VideoThumbnailComponent({
   mediaId,
+  loadArtwork,
   sourceId,
   durationMs,
   decodeSize = 512,
@@ -43,6 +45,7 @@ function VideoThumbnailComponent({
   const dark = mode === 'dark';
   const { artwork, loading } = useTrackArtwork(mediaId, sourceId, {
     maxSize: decodeSize,
+    enabled: loadArtwork,
     includePalette: false,
   });
   const [failedUri, setFailedUri] = useState<string>();

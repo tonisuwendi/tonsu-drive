@@ -200,6 +200,7 @@ type Props = {
   width: number;
   compact: boolean;
   ready: boolean;
+  visible: boolean;
   sceneProgress: Animated.Value;
   phase: SceneState['phase'];
   previewStart?: number;
@@ -213,6 +214,7 @@ export function AdaptivePanel({
   width,
   compact,
   ready,
+  visible,
   sceneProgress: progress,
   phase,
   previewStart,
@@ -223,10 +225,10 @@ export function AdaptivePanel({
 }: Props) {
   const showSpeedometer = phase === 'transitioning' || phase === 'driving';
   const showTrip = ready && !!onOpenTrip;
-  const tripSnapshot = useTripSnapshot(false, showTrip);
+  const tripSnapshot = useTripSnapshot(false, showTrip && visible);
   const status = useForegroundRefresh(
     loadStatus,
-    ready && !showSpeedometer,
+    visible && ready && !showSpeedometer,
     5000,
   );
 
@@ -269,7 +271,7 @@ export function AdaptivePanel({
             },
           ]}
         >
-          {phase !== 'showroom' && (
+          {visible && phase !== 'showroom' && (
             <DashboardSpeed
               width={width}
               phase={phase}
@@ -279,7 +281,7 @@ export function AdaptivePanel({
           )}
         </Animated.View>
       </View>
-      {showTrip && onOpenTrip && (
+      {visible && showTrip && onOpenTrip && (
         <Animated.View
           pointerEvents={showSpeedometer ? 'auto' : 'none'}
           importantForAccessibility={
@@ -341,7 +343,7 @@ export function AdaptivePanel({
             horizontal={short && showTrip}
             progress={progress}
           />
-          {showTrip && onOpenTrip && (
+          {visible && showTrip && onOpenTrip && (
             <ShowroomTripSummary
               snapshot={tripSnapshot}
               enabled={!showSpeedometer}

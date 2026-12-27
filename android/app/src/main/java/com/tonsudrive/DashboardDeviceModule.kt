@@ -30,6 +30,13 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
   override fun getName() = "DashboardDevice"
 
   @ReactMethod
+  fun getVisualVisibility(promise: Promise) {
+    com.facebook.react.bridge.UiThreadUtil.runOnUiThread {
+      promise.resolve((reactApplicationContext.currentActivity as? MainActivity)?.visualsVisible == true)
+    }
+  }
+
+  @ReactMethod
   fun readLauncherPreferences(promise: Promise) {
     promise.resolve(preferences.all["preferences.v1"] as? String)
   }

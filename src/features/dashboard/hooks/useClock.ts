@@ -53,12 +53,13 @@ export function formatClock(
   };
 }
 
-export function useClock(): ClockSnapshot {
+export function useClock(enabled = true): ClockSnapshot {
   const {
     preferences: { clockFormat },
   } = useLauncherPreferences();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
+    if (!enabled) return;
     const refresh = () => {
       const next = new Date();
       setNow(current =>
@@ -71,12 +72,13 @@ export function useClock(): ClockSnapshot {
     const lifecycle = AppState.addEventListener('change', state => {
       if (state === 'active') setNow(new Date());
     });
+    refresh();
     const interval = setInterval(refresh, 15_000);
     return () => {
       lifecycle.remove();
       clearInterval(interval);
     };
-  }, []);
+  }, [enabled]);
 
   return formatClock(now, clockFormat);
 }

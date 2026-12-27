@@ -1,4 +1,10 @@
-import { Animated, Linking, Modal, PermissionsAndroid } from 'react-native';
+import {
+  Animated,
+  Linking,
+  Modal,
+  PermissionsAndroid,
+  Platform,
+} from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
   SafeAreaInsetsContext,
@@ -215,20 +221,36 @@ test('disabling automatic driving returns to showroom and still accepts GPS spee
   expect(stage.props.scene.phase).toBe('transitioning');
   await act(async () => jest.advanceTimersByTime(1600));
   expect(stage.props.scene.phase).toBe('driving');
-  await press('Tonsu Drive Settings');
-  await press('Dashboard');
+  const closeSettings = () =>
+    act(async () =>
+      tree.root
+        .findAllByType(Modal)
+        .find(node => node.props.visible)!
+        .props.onRequestClose(),
+    );
+  const openDashboardSettings = async () => {
+    await press('Tonsu Drive Settings');
+    await press('Dashboard');
+  };
+  await openDashboardSettings();
+  expect(stage.props.visible).toBe(false);
   await press('Media Focus');
   await press('Digital');
+  await closeSettings();
   expect(
     tree.root.findAllByProps({ accessibilityLabel: 'Course unavailable' })
       .length,
   ).toBeGreaterThan(0);
+  await openDashboardSettings();
   await toggle('Show compass', false);
+  await closeSettings();
   expect(
     tree.root.findAllByProps({ accessibilityLabel: 'Course unavailable' }),
   ).toHaveLength(0);
+  await openDashboardSettings();
   await toggle('Show elevation', false);
   await toggle('Show GPS status', false);
+  await closeSettings();
   expect(
     tree.root.findAllByProps({ testID: 'driving-information' }),
   ).toHaveLength(0);
@@ -237,7 +259,9 @@ test('disabling automatic driving returns to showroom and still accepts GPS spee
     showElevation: false,
     showGpsStatus: false,
   });
+  await openDashboardSettings();
   await toggle('Show GPS status', true);
+  await closeSettings();
   expect(
     tree.root.findAllByProps({ testID: 'driving-information' }).length,
   ).toBeGreaterThan(0);
@@ -247,14 +271,27 @@ test('disabling automatic driving returns to showroom and still accepts GPS spee
       .findAllByType(SpeedometerFace)
       .find(face => !face.props.illustration)?.props.instrumentStyle,
   ).toBe('digital');
+  await press('Tonsu Drive Settings');
   await press('Startup & Driving');
   await toggle('Automatic driving mode', false);
-  expect(stage.props.scene.phase).toBe('returning');
   await act(async () => jest.advanceTimersByTime(1000));
   expect(stage.props.scene.phase).toBe('showroom');
   for (let second = 0; second < 3; second++) await feedGps();
   expect(stage.props.scene.phase).toBe('showroom');
   expect(gps).toHaveBeenLastCalledWith(true);
+});
+
+test('Android System opens the debug diagnostics screen without starting monitoring', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await act(async () => {
+    tree = create(app());
+  });
+  await press('Tonsu Drive Settings');
+  await press('System');
+  await press('Open performance diagnostics');
+  expect(JSON.stringify(tree.toJSON())).toContain('Monitoring paused');
+  await press('Back to System');
+  expect(button('Open performance diagnostics')).toBeDefined();
 });
 
 test('system and about actions use Android status, settings intents and project links', async () => {

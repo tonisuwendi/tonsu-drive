@@ -192,3 +192,60 @@ test('nested folders and mixed entries keep their scopes and preserve unknown me
     tree.unmount();
   });
 });
+
+test('large synthetic catalogs page incrementally and discard obsolete requests when search or sort changes', async () => {
+  const audio = Array.from({ length: 5000 }, (_, i) => ({
+    ...entry('audio'),
+    id: `audio-${i}`,
+    filename: `Audio fixture with a long name ${i}`,
+  }));
+  const video = Array.from({ length: 1000 }, (_, i) => ({
+    ...entry('video'),
+    id: `video-${i}`,
+  }));
+  let release!: () => void;
+  jest.mocked(native.getMedia).mockImplementation(async query => {
+    if (query.offset === 60 && !query.search) {
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+    }
+    const rows = query.kind === 'video' ? video : audio;
+    const filtered = query.search
+      ? rows.filter(row => row.id.includes(query.search!))
+      : rows;
+    const ordered = query.sort === 'date' ? [...filtered].reverse() : filtered;
+    return ordered.slice(query.offset, query.offset + query.limit);
+  });
+
+  let page!: ReturnType<typeof useCatalogPage>;
+  function Harness({
+    kind,
+    search,
+  }: {
+    kind: 'audio' | 'video';
+    search?: string;
+  }) {
+    page = useCatalogPage(
+      { kind, search, sort: search ? 'date' : 'name' },
+      1,
+      true,
+    );
+    return null;
+  }
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(<Harness kind="audio" />);
+  });
+  expect(page.rows).toHaveLength(60);
+  await act(async () => {
+    page.loadMore();
+  });
+  await act(async () => tree.update(<Harness kind="video" search="video-9" />));
+  expect(page.rows[0]).toMatchObject({ media: { id: 'video-999' } });
+  await act(async () => release());
+  expect(page.rows).toHaveLength(60);
+  expect(native.getMedia).toHaveBeenCalledTimes(3);
+  expect(native.scanSource).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});

@@ -179,7 +179,7 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     }
 
   fun counts(access: CatalogAccess): Pair<Int, Int> =
-    readableDatabase.rawQuery("SELECT kind, COUNT(*) FROM (${rankedEntries(access.sql)}) GROUP BY kind", access.args).use {
+    readableDatabase.rawQuery("SELECT kind, COUNT(*) FROM (${rankedEntries(access.sql, "m.kind")}) GROUP BY kind", access.args).use {
       var audio = 0
       var video = 0
       while (it.moveToNext()) {
@@ -216,8 +216,8 @@ internal class MediaCatalog(context: Context) : SQLiteOpenHelper(context, "media
     }
   }
 
-  private fun rankedEntries(where: String) = """
-    SELECT m.*, MIN((CASE WHEN m.row_id IS NULL THEN '1' ELSE '0' END) || m.uri)
+  private fun rankedEntries(where: String, columns: String = "m.*") = """
+    SELECT $columns, MIN((CASE WHEN m.row_id IS NULL THEN '1' ELSE '0' END) || m.uri)
     FROM media m WHERE $where GROUP BY m.id
   """.trimIndent()
 }

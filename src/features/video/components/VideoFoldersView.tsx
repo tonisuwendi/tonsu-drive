@@ -9,6 +9,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  artworkViewability,
+  useVisibleRows,
+} from '../../media-library/useVisibleRows';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing } from '../../../design-system/tokens';
@@ -52,6 +56,7 @@ const sortLabels: Record<MediaSort, string> = {
 };
 
 type Props = {
+  visible?: boolean;
   onPlayVideo: (
     scope: VideoCollectionScope,
     options?: { selected?: MediaEntry; shuffle?: boolean },
@@ -59,7 +64,12 @@ type Props = {
   onResumeCurrent: () => void;
 };
 
-export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
+export function VideoFoldersView({
+  visible = true,
+  onPlayVideo,
+  onResumeCurrent,
+}: Props) {
+  const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width } = useWindowDimensions();
@@ -335,6 +345,9 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
       return (
         <VideoListRow
           entry={entry}
+          loadArtwork={
+            visible && visibleRows.has(`media:${entry.sourceId}:${entry.id}`)
+          }
           active={isActive}
           playing={isActive && session.playing}
           onPress={handleVideoPress}
@@ -343,6 +356,8 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
       );
     },
     [
+      visibleRows,
+      visible,
       activeMediaId,
       activeSourceId,
       colors.accent,
@@ -363,6 +378,9 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
       return (
         <VideoGridCard
           entry={item}
+          loadArtwork={
+            visible && visibleRows.has(`${item.sourceId}:${item.id}`)
+          }
           active={isActive}
           playing={isActive && session.playing}
           width={cardWidth}
@@ -372,6 +390,8 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
       );
     },
     [
+      visibleRows,
+      visible,
       activeMediaId,
       activeSourceId,
       cardWidth,
@@ -995,6 +1015,8 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
             numColumns={gridColumns}
             keyExtractor={item => `${item.sourceId}:${item.id}`}
             renderItem={renderGridVideo}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={artworkViewability}
             columnWrapperStyle={gridColumns > 1 ? styles.gridRow : undefined}
             onEndReached={page.loadMore}
             onEndReachedThreshold={0.4}
@@ -1022,6 +1044,8 @@ export function VideoFoldersView({ onPlayVideo, onResumeCurrent }: Props) {
                 : `media:${row.media.sourceId}:${row.media.id}`
             }
             renderItem={renderListRow}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={artworkViewability}
             onEndReached={page.loadMore}
             onEndReachedThreshold={0.4}
             removeClippedSubviews

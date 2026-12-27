@@ -95,10 +95,11 @@ export interface SourceSnapshot {
 }
 
 type LibraryEvent =
-  | { type: 'storage' }
+  | { type: 'storage' | 'catalog' }
   | { type: 'progress'; token: string; stats: ScanStats };
 
 interface NativeLibrary {
+  getSnapshot?(): Promise<SourceSnapshot & { counts: MediaCounts }>;
   getSources(): Promise<SourceSnapshot>;
   getCounts(): Promise<MediaCounts>;
   getFolders(
@@ -142,6 +143,16 @@ export const mediaLibrary = nativeLibrary
       },
     }
   : undefined;
+
+export async function getLibrarySnapshot(native = mediaLibrary?.native) {
+  if (!native) throw new Error('The Android media library is unavailable.');
+  if (native.getSnapshot) return native.getSnapshot();
+  const [sources, counts] = await Promise.all([
+    native.getSources(),
+    native.getCounts(),
+  ]);
+  return { ...sources, counts };
+}
 
 export function canScan(source: MediaSource) {
   return (

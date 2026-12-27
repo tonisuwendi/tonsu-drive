@@ -22,6 +22,7 @@ type Props = {
   driving: boolean;
   departure: Departure;
   moving: boolean;
+  visible: boolean;
   previewStart?: number;
   width: number;
   height: number;
@@ -29,6 +30,7 @@ type Props = {
 
 export const EnvironmentLayer = memo(function RoadScene({
   moving,
+  visible,
   previewStart,
   driving,
   departure,
@@ -37,7 +39,8 @@ export const EnvironmentLayer = memo(function RoadScene({
 }: Props) {
   const { mode } = useTheme();
   const vehicle = useVehicle();
-  const loopOn = moving && !(NativePreviewRoad && previewStart !== undefined);
+  const loopOn =
+    visible && moving && !(NativePreviewRoad && previewStart !== undefined);
   const progress = useRef(new Animated.Value(0)).current;
   const pausedAt = useRef(0);
   useEffect(() => {
@@ -129,6 +132,7 @@ export const EnvironmentLayer = memo(function RoadScene({
           <NativePreviewRoad
             style={StyleSheet.absoluteFill}
             previewStart={previewStart}
+            visualsVisible={visible}
             importantForAccessibility="no"
           />
         ) : (

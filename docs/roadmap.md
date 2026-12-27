@@ -92,3 +92,11 @@ Tonsu Drive is not yet intended for production use.
 ### M6.4.1 video background playback
 
 Tonsu Video can continue its audio in the background on the shared player. See [video controls and verification](video-controls.md#m641-background-playback).
+
+### M7.1 performance and diagnostics
+
+- [x] Implement targeted dashboard, playback bridge, catalog and artwork changes.
+- [x] Add Android debug Performance Diagnostics.
+- [ ] Complete the 60-minute emulator and physical ORCA G3 validation matrix.
+
+See the [performance and diagnostics guide](performance.md) for measurements and reproduction steps.

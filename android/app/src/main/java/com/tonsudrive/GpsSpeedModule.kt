@@ -42,7 +42,7 @@ class GpsSpeedModule(private val context: ReactApplicationContext) :
 
   @ReactMethod fun getPreviewDrivingFix(startedAt: Double, promise: Promise) {
     handler.post {
-      if (!BuildConfig.DEBUG || !resumed || startedAt <= 0 || !startedAt.isFinite()) {
+      if (!BuildConfig.DEBUG || !canObserve() || startedAt <= 0 || !startedAt.isFinite()) {
         promise.resolve(null)
         return@post
       }
@@ -51,9 +51,14 @@ class GpsSpeedModule(private val context: ReactApplicationContext) :
     }
   }
 
+  private fun canObserve(): Boolean {
+    val activity = context.currentActivity as? MainActivity
+    return resumed || (activity?.isInMultiWindowMode == true && activity.visualsVisible)
+  }
+
   private fun reconcile() {
     val pipeline = GpsPipeline.get(context)
-    if (!destroyed && requested && resumed) pipeline.attach(observer)
+    if (!destroyed && requested && canObserve()) pipeline.attach(observer)
     else pipeline.detach(observer)
   }
 

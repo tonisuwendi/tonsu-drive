@@ -143,7 +143,10 @@ export interface QueuePage {
   entries: QueueEntry[];
 }
 
-type PlaybackEvent = PlaybackState | { disconnected: true };
+type PlaybackEvent =
+  | PlaybackState
+  | { disconnected: true }
+  | { progressEntryId: string; progressPosition: number };
 const native: NativePlayback | undefined =
   Platform.OS === 'android' ? NativeModules.TonsuPlayback : undefined;
 

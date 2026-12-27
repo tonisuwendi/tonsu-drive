@@ -93,6 +93,20 @@ test('native events supersede older snapshots and reconnect reports the current 
       resolveInitial(paused);
     });
     expect(observed.state).toEqual(playing);
+    await act(async () =>
+      emit({ progressEntryId: 'old-item', progressPosition: 100 }),
+    );
+    expect(observed.state).toBe(playing);
+    await act(async () =>
+      emit({ progressEntryId: 'occurrence', progressPosition: 19500 }),
+    );
+    expect(observed.state).toEqual({ ...playing, position: 19500 });
+    expect(observed.state?.current).toBe(playing.current);
+    await act(async () => emit(paused));
+    await act(async () =>
+      emit({ progressEntryId: 'occurrence', progressPosition: 20000 }),
+    );
+    expect(observed.state).toBe(paused);
     await act(async () => {
       emit({ disconnected: true });
     });

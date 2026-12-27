@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
+import { useVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import type { MediaEntry } from '../media-library/mediaLibrary';
 import type { VideoPlaybackRequest } from '../playback/playback';
@@ -47,7 +48,13 @@ function TonsuVideoShell({
   const session = useVideoSession();
   const feedback = useVideoFeedback();
 
+  const visualsVisible = useVisualVisibility();
   const [tab, setTab] = useState<VideoTab>('videos');
+  const [foldersOpened, setFoldersOpened] = useState(false);
+  const selectTab = useCallback((next: VideoTab) => {
+    if (next === 'folders') setFoldersOpened(true);
+    setTab(next);
+  }, []);
   const [playerOpen, setPlayerOpen] = useState(initialPlayerOpen);
   const [playerAutoSwitch, setPlayerAutoSwitch] = useState(autoSwitchToVideo);
   const [initialRequest, setInitialRequest] = useState(playbackRequest);
@@ -172,7 +179,7 @@ function TonsuVideoShell({
                   testID={`video-tab-${item.id}`}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  onPress={() => setTab(item.id)}
+                  onPress={() => selectTab(item.id)}
                   style={({ pressed }) => [
                     styles.tabButton,
                     selected && { backgroundColor: tabActiveBg },
@@ -203,7 +210,7 @@ function TonsuVideoShell({
           </View>
 
           <View style={styles.headerRight}>
-            <HeaderClock />
+            <HeaderClock visible={visualsVisible && !playerOpen} />
           </View>
         </View>
 
@@ -211,16 +218,20 @@ function TonsuVideoShell({
         <View style={styles.body}>
           <View style={tab === 'videos' ? styles.tabPane : styles.hiddenPane}>
             <VideosView
-              onOpenFolders={() => setTab('folders')}
+              visible={visualsVisible && !playerOpen && tab === 'videos'}
+              onOpenFolders={() => selectTab('folders')}
               onPlayVideo={handlePlayCollection}
               onResumeCurrent={handleResumeCurrent}
             />
           </View>
           <View style={tab === 'folders' ? styles.tabPane : styles.hiddenPane}>
-            <VideoFoldersView
-              onPlayVideo={handlePlayCollection}
-              onResumeCurrent={handleResumeCurrent}
-            />
+            {foldersOpened && (
+              <VideoFoldersView
+                visible={visualsVisible && !playerOpen && tab === 'folders'}
+                onPlayVideo={handlePlayCollection}
+                onResumeCurrent={handleResumeCurrent}
+              />
+            )}
           </View>
         </View>
 

@@ -27,7 +27,6 @@ import {
   snapshotFromMediaEntry,
   toggleFavoriteTrack,
 } from '../src/features/music/collectionsModel';
-import { clearArtworkMemoryCache } from '../src/features/music/useTrackArtwork';
 import { TonsuMusicScreen } from '../src/features/music/TonsuMusicScreen';
 
 jest.mock('../src/features/media-library/mediaLibrary', () => ({
@@ -239,7 +238,6 @@ function wrap() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  clearArtworkMemoryCache();
   jest.spyOn(Dimensions, 'get').mockReturnValue({
     width: 1280,
     height: 720,

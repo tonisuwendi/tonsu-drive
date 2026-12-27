@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
 import { gpsSpeed } from '../speed/gpsSpeed';
 import {
   noDrivingInformation,
@@ -19,12 +18,7 @@ export function usePreviewDrivingInformation(startedAt?: number) {
     let pending = false;
     let disposed = false;
     const refresh = async () => {
-      if (
-        pending ||
-        AppState.currentState === 'background' ||
-        AppState.currentState === 'inactive'
-      )
-        return;
+      if (pending) return;
       pending = true;
       try {
         const fix = await bridge.getPreviewDrivingFix?.(startedAt);

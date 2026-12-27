@@ -1,5 +1,7 @@
 import {
+  memo,
   useCallback,
+  useMemo,
   useEffect,
   useReducer,
   useRef,
@@ -33,6 +35,7 @@ import { usePreviewDrivingInformation } from '../../driving/usePreviewDrivingInf
 import { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
+import { useVisualVisibility } from '../hooks/useVisualVisibility';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
 import { SettingsScreen } from '../../settings/SettingsScreen';
@@ -54,16 +57,18 @@ import type { VideoPlaybackRequest } from '../../playback/playback';
 const previewTrackDuration = 251;
 const ticks = Array.from({ length: 49 }, (_, i) => i);
 
-function Clock({
+const Clock = memo(function DashboardClock({
   compact,
   sceneProgress,
   narrow,
+  visible,
 }: {
   compact: boolean;
   narrow: boolean;
+  visible: boolean;
   sceneProgress: Animated.Value;
 }) {
-  const clock = useClock();
+  const clock = useClock(visible);
   const { colors } = useTheme();
   return (
     <Animated.View
@@ -166,7 +171,13 @@ function Clock({
       </Animated.View>
     </Animated.View>
   );
-}
+});
+
+const DashboardVehicleStage = memo(VehicleStage);
+const DashboardDock = memo(DockBar);
+const DashboardMedia = memo(ConnectedMediaPanel);
+const MusicScreen = memo(TonsuMusicScreen);
+const VideoScreen = memo(TonsuVideoScreen);
 
 export function DashboardScreen({
   developmentMode = false,
@@ -196,6 +207,10 @@ export function DashboardScreen({
     autoSwitch: boolean;
     playbackRequest?: VideoPlaybackRequest;
   }>({ open: false, player: false, autoSwitch: false });
+  const visualsVisible = useVisualVisibility();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const covered = settingsOpen || !!tripTab || musicOpen || videoState.open;
+  const dashboardVisible = visualsVisible && !covered && !drawerOpen;
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
     setMusicOpen(false);
@@ -361,17 +376,18 @@ export function DashboardScreen({
   useEffect(() => {
     const animation = Animated.timing(sceneProgress, {
       toValue: showroom ? 0 : 1,
-      duration: reducedMotion ? 0 : 600,
+      duration: reducedMotion || !dashboardVisible ? 0 : 600,
       easing: Easing.inOut(Easing.quad),
       useNativeDriver: true,
       isInteraction: false,
     });
     animation.start();
     return () => animation.stop();
-  }, [sceneProgress, showroom, reducedMotion]);
+  }, [sceneProgress, showroom, reducedMotion, dashboardVisible]);
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
   const showDrivingInformation =
+    dashboardVisible &&
     !isPlaying &&
     scene.phase !== 'showroom' &&
     (preferences.showCompass ||
@@ -386,7 +402,7 @@ export function DashboardScreen({
     compact || minimal || featureMedia || available < 1220;
 
   useEffect(() => {
-    if (!previewEnabled || !mediaPreview.playing) return;
+    if (!dashboardVisible || !previewEnabled || !mediaPreview.playing) return;
     const timer = setInterval(() => {
       if (
         AppState.currentState === 'background' ||
@@ -399,33 +415,44 @@ export function DashboardScreen({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [previewEnabled, mediaPreview.playing]);
+  }, [dashboardVisible, previewEnabled, mediaPreview.playing]);
 
-  const mediaSession = previewEnabled
-    ? {
-        title: 'Die With A Smile',
-        artist: 'Lady Gaga, Bruno Mars',
-        artworkUri:
-          'https://i.scdn.co/image/ab67616d0000b27382ea2e9e1858aa012c57cd45',
-        playing: mediaPreview.playing,
-        elapsedSeconds: mediaPreview.elapsed,
-        durationSeconds: previewTrackDuration,
-        preview: true,
-        togglePlayback: () =>
-          setMediaPreview(current => ({
-            playing: !current.playing,
-            elapsed:
-              current.elapsed === previewTrackDuration ? 0 : current.elapsed,
-          })),
-      }
-    : undefined;
-  const mediaBackdrop =
-    !isPlaying && scene.phase !== 'transitioning' && scene.phase !== 'returning'
-      ? {
-          root,
-          source: driving ? vehicle.driving[mode] : vehicle.showroom[mode],
-        }
-      : undefined;
+  const mediaSession = useMemo(
+    () =>
+      previewEnabled
+        ? {
+            title: 'Die With A Smile',
+            artist: 'Lady Gaga, Bruno Mars',
+            artworkUri:
+              'https://i.scdn.co/image/ab67616d0000b27382ea2e9e1858aa012c57cd45',
+            playing: mediaPreview.playing,
+            elapsedSeconds: mediaPreview.elapsed,
+            durationSeconds: previewTrackDuration,
+            preview: true,
+            togglePlayback: () =>
+              setMediaPreview(current => ({
+                playing: !current.playing,
+                elapsed:
+                  current.elapsed === previewTrackDuration
+                    ? 0
+                    : current.elapsed,
+              })),
+          }
+        : undefined,
+    [previewEnabled, mediaPreview],
+  );
+  const mediaBackdrop = useMemo(
+    () =>
+      !isPlaying &&
+      scene.phase !== 'transitioning' &&
+      scene.phase !== 'returning'
+        ? {
+            root,
+            source: driving ? vehicle.driving[mode] : vehicle.showroom[mode],
+          }
+        : undefined,
+    [driving, isPlaying, mode, scene.phase, vehicle],
+  );
 
   const drivePreview = previewEnabled &&
     !isPlaying &&
@@ -458,10 +485,11 @@ export function DashboardScreen({
       style={[styles.root, { backgroundColor: colors.canvasBase }]}
     >
       <StatusBar hidden />
-      <VehicleStage
+      <DashboardVehicleStage
         scene={scene}
         introProgress={progress}
         revealing={isPlaying}
+        visible={dashboardVisible}
         onTransitionComplete={onTransitionComplete}
         previewStart={previewStart}
       />
@@ -470,6 +498,7 @@ export function DashboardScreen({
         importantForAccessibility={isPlaying ? 'no-hide-descendants' : 'auto'}
         style={[
           styles.hud,
+          covered && styles.covered,
           {
             left: margin + insets.left,
             right: margin + insets.right,
@@ -484,6 +513,7 @@ export function DashboardScreen({
               compact={compact}
               narrow={narrowHeader}
               sceneProgress={sceneProgress}
+              visible={dashboardVisible}
             />
           </Animated.View>
           <Animated.View
@@ -589,6 +619,7 @@ export function DashboardScreen({
               compact={compact}
               sceneProgress={sceneProgress}
               ready={!isPlaying}
+              visible={dashboardVisible}
               phase={scene.phase}
               gps={gps}
               previewStart={previewStart}
@@ -601,10 +632,10 @@ export function DashboardScreen({
             <Animated.View
               style={[{ width: mediaWidth }, activate(hudAt + 370, 16)]}
             >
-              <ConnectedMediaPanel
+              <DashboardMedia
                 compact={compact}
                 featured={featureMedia}
-                enabled={!isPlaying}
+                enabled={dashboardVisible && !isPlaying}
                 preview={mediaSession}
                 backdrop={mediaBackdrop}
                 onOpenMusic={openTonsuMusic}
@@ -615,10 +646,11 @@ export function DashboardScreen({
           )}
         </View>
         <Animated.View style={activate(hudAt + 560, 24)}>
-          <DockBar
+          <DashboardDock
             compact={compact}
             availableWidth={available - margin * 2}
             ready={!isPlaying}
+            onDrawerVisibilityChange={setDrawerOpen}
             onOpenSettings={openSettings}
             onOpenBuiltIn={openBuiltInApp}
           />
@@ -645,14 +677,14 @@ export function DashboardScreen({
         />
       )}
       {musicOpen && (
-        <TonsuMusicScreen
+        <MusicScreen
           initialTab={musicInitialTab}
           onClose={closeTonsuMusic}
           onWatchVideo={openWatchVideoFromMusic}
         />
       )}
       {videoState.open && (
-        <TonsuVideoScreen
+        <VideoScreen
           initialPlayerOpen={videoState.player}
           autoSwitchToVideo={videoState.autoSwitch}
           playbackRequest={videoState.playbackRequest}
@@ -685,6 +717,7 @@ export function DashboardScreen({
 }
 
 const styles = StyleSheet.create({
+  covered: { display: 'none' },
   root: { flex: 1, overflow: 'hidden' },
   hud: { position: 'absolute', justifyContent: 'space-between' },
   header: {

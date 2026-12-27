@@ -18,6 +18,9 @@ class PreviewRoadManager : SimpleViewManager<PreviewRoadView>() {
 
   @ReactProp(name = "previewStart")
   fun setPreviewStart(view: PreviewRoadView, start: Double) = view.setPreviewStart(start)
+
+  @ReactProp(name = "visualsVisible", defaultBoolean = true)
+  fun setVisualsVisible(view: PreviewRoadView, visible: Boolean) = view.setVisualsVisible(visible)
 }
 
 class PreviewRoadView(context: Context) : View(context) {
@@ -26,18 +29,31 @@ class PreviewRoadView(context: Context) : View(context) {
   }
   private val sample = PreviewDrive.Sample()
   private var preview: PreviewDrive? = null
+  private var visualsVisible = true
+  private var aggregatedVisible = false
+  private val drawingVisible get() = visualsVisible && aggregatedVisible
   private val density = resources.displayMetrics.density
 
   fun setPreviewStart(start: Double) {
     preview = if (start > 0) PreviewDrive.forStart(start.toLong()) else null
-    if (isAttachedToWindow) preview?.setVisible(windowVisibility == VISIBLE)
-    invalidate()
+    updateVisibility()
   }
 
-  override fun onWindowVisibilityChanged(visibility: Int) {
-    super.onWindowVisibilityChanged(visibility)
-    preview?.setVisible(visibility == VISIBLE)
-    if (visibility == VISIBLE) invalidate()
+  fun setVisualsVisible(visible: Boolean) {
+    visualsVisible = visible
+    updateVisibility()
+  }
+
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(isVisible)
+    aggregatedVisible = isVisible
+    updateVisibility()
+  }
+
+  private fun updateVisibility() {
+    if (!isAttachedToWindow) return
+    preview?.setVisible(drawingVisible)
+    if (drawingVisible) invalidate()
   }
 
   override fun onDraw(canvas: Canvas) {
@@ -71,6 +87,6 @@ class PreviewRoadView(context: Context) : View(context) {
         canvas.restore()
       }
     }
-    if (animate) postInvalidateOnAnimation()
+    if (animate && drawingVisible) postInvalidateOnAnimation()
   }
 }

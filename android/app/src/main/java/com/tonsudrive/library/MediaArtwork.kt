@@ -9,8 +9,10 @@ import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import android.util.Size
+import com.tonsudrive.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -72,76 +74,118 @@ internal fun artworkSizeBucket(maxSize: Int): Int = when {
   else -> 640
 }
 
+internal fun artworkCacheKey(entry: CatalogEntry, bucket: Int): String {
+  val media = entry.media
+  val raw = libraryId("v4", entry.source, media.uri, media.id, media.modified.toString(),
+    media.size.toString(), media.metadata.duration.toString(), bucket.toString())
+  val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+  return digest.copyOf(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+}
+
 internal class MediaArtwork(private val context: Context) {
   private val cacheDir = File(context.cacheDir, "tonsu-artwork")
   private val memoryCache = LruCache<String, ArtworkResult>(160)
   private val inFlight = ConcurrentHashMap<String, CompletableFuture<ArtworkResult>>()
   private val cacheLock = Any()
+  private val disk = linkedMapOf<String, Long>()
+  private var diskIndexed = false
+  private var diskBytes = 0L
+  private var hits = 0L
+  private var misses = 0L
 
   fun resolve(entry: CatalogEntry, maxSize: Int, includePalette: Boolean): ArtworkResult {
     val bucket = artworkSizeBucket(maxSize)
-    val key = cacheKey(entry, bucket)
-    synchronized(cacheLock) {
-      val cached = memoryCache.get(key)
-      if (cached != null) {
-        val fileStillExists = cached.uri == null || File(Uri.parse(cached.uri).path.orEmpty()).exists()
-        if (fileStillExists && (!includePalette || cached.uri == null || cached.palette != null)) {
-          return cached
-        }
-      }
-    }
-
-    val imageFile = File(cacheDir, "$key.jpg")
-    val paletteFile = File(cacheDir, "$key.pal")
-
-    if (imageFile.exists() && imageFile.length() > 0) {
-      imageFile.setLastModified(System.currentTimeMillis())
-      val uri = Uri.fromFile(imageFile).toString()
-      val palette = if (includePalette) {
-        readPalette(paletteFile) ?: computePaletteFromFile(imageFile)?.also { writePalette(paletteFile, it) }
-      } else null
-      val result = ArtworkResult(uri, palette)
-      synchronized(cacheLock) { memoryCache.put(key, result) }
-      return result
-    }
-
-    // Deduplicate concurrent extraction jobs for the same media & size bucket.
+    val key = artworkCacheKey(entry, bucket)
     val mine = CompletableFuture<ArtworkResult>()
     val existing = inFlight.putIfAbsent(key, mine)
     if (existing != null) {
       val shared = runCatching { existing.get() }.getOrNull() ?: ArtworkResult(null, null)
       if (includePalette && shared.uri != null && shared.palette == null) {
-        val pal = readPalette(paletteFile)
-          ?: computePaletteFromFile(imageFile)?.also { writePalette(paletteFile, it) }
-        return shared.copy(palette = pal)
+        // Compute a sidecar from the shared JPEG without extracting another frame.
+        synchronized(cacheLock) {
+          val image = File(cacheDir, "$key.jpg")
+          val sidecar = File(cacheDir, "$key.pal")
+          val palette = readPalette(sidecar) ?: computePaletteFromFile(image)?.also {
+            writePalette(sidecar, it)
+            recordDisk(key)
+          }
+          return shared.copy(palette = palette)
+        }
       }
       return shared
     }
 
     return try {
-      val bitmap = extractBitmap(entry.media, bucket)
-      val result = if (bitmap == null) {
-        ArtworkResult(null, null)
-      } else {
-        try {
-          val palette = if (includePalette) extractAmbientPalette(bitmap) else null
-          val savedUri = saveBitmap(imageFile, bitmap)
-          if (savedUri != null && palette != null) writePalette(paletteFile, palette)
-          ArtworkResult(savedUri, if (savedUri != null) palette else null)
-        } finally {
-          bitmap.recycle()
-        }
-      }
-      synchronized(cacheLock) { memoryCache.put(key, result) }
-      mine.complete(result)
-      result
-    } catch (error: Throwable) {
-      mine.complete(ArtworkResult(null, null))
-      ArtworkResult(null, null)
+      resolveOwned(entry, bucket, key, includePalette).also { mine.complete(it) }
+    } catch (_: Exception) {
+      ArtworkResult(null, null).also { mine.complete(it) }
     } finally {
       inFlight.remove(key, mine)
+      mine.complete(ArtworkResult(null, null))
     }
   }
+
+  private fun resolveOwned(entry: CatalogEntry, bucket: Int, key: String, includePalette: Boolean): ArtworkResult {
+    val image = File(cacheDir, "$key.jpg")
+    val sidecar = File(cacheDir, "$key.pal")
+    val cached = synchronized(cacheLock) {
+      indexDisk()
+      val known = memoryCache.get(key)
+      val present = image.isFile && image.length() > 0
+      val fileHit = present && (known?.uri != null || isCompleteJpeg(image))
+      if (BuildConfig.DEBUG) {
+        if (fileHit || known != null && known.uri == null) hits++ else misses++
+      }
+      if (fileHit) {
+        image.setLastModified(System.currentTimeMillis())
+        disk.remove(key)?.let { disk[key] = it }
+        val uri = Uri.fromFile(image).toString()
+        val palette = if (includePalette) {
+          known?.palette ?: readPalette(sidecar) ?: computePaletteFromFile(image)?.also {
+            writePalette(sidecar, it)
+            recordDisk(key)
+          }
+        } else known?.palette
+        ArtworkResult(uri, palette)
+      } else {
+        if (image.exists() || key in disk) removeDisk(key)
+        known?.takeIf { it.uri == null }
+      }
+    }
+    if (cached != null) return cached.also {
+      synchronized(cacheLock) { memoryCache.put(key, it) }
+    }
+
+    val bitmap = extractBitmap(entry.media, bucket)
+    val result = if (bitmap == null) ArtworkResult(null, null) else try {
+      val palette = if (includePalette) extractAmbientPalette(bitmap) else null
+      val savedUri = saveBitmap(image, bitmap, key, sidecar, palette)
+      ArtworkResult(savedUri, palette.takeIf { savedUri != null })
+    } finally {
+      bitmap.recycle()
+    }
+    // Storage and catalog events clear negative records. Failed writes are retried.
+    if (bitmap == null || result.uri != null) synchronized(cacheLock) { memoryCache.put(key, result) }
+    return result
+  }
+
+  fun clearMissing() = synchronized(cacheLock) {
+    memoryCache.snapshot().filterValues { it.uri == null }.keys.forEach { memoryCache.remove(it) }
+  }
+
+  fun diagnostics(): Map<String, Number> = synchronized(cacheLock) {
+    indexDisk()
+    mapOf("diskBytes" to diskBytes, "memoryEntries" to memoryCache.size(),
+      "hits" to hits, "misses" to misses, "pending" to inFlight.size)
+  }
+
+  private fun isCompleteJpeg(file: File): Boolean = runCatching {
+    RandomAccessFile(file, "r").use {
+      if (it.length() < 4 || it.readUnsignedShort() != 0xffd8) return@use false
+      it.seek(it.length() - 2)
+      it.readUnsignedShort() == 0xffd9
+    }
+  }.getOrDefault(false)
 
   private fun extractBitmap(media: MediaEntry, targetPx: Int): Bitmap? {
     val uri = Uri.parse(media.uri)
@@ -347,7 +391,7 @@ internal class MediaArtwork(private val context: Context) {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
+    while (max(bounds.outWidth, bounds.outHeight) / sample / 2 >= targetPx) {
       sample *= 2
     }
     val options = BitmapFactory.Options().apply {
@@ -369,36 +413,53 @@ internal class MediaArtwork(private val context: Context) {
     return scaled
   }
 
-  private fun saveBitmap(target: File, bitmap: Bitmap): String? {
+  private fun saveBitmap(target: File, bitmap: Bitmap, key: String, sidecar: File, palette: AmbientPalette?): String? {
+    val temp = File(cacheDir, "${target.name}.tmp")
     return runCatching {
+      cacheDir.mkdirs()
+      FileOutputStream(temp).use { out -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)) }
       synchronized(cacheLock) {
-        if (!cacheDir.exists()) cacheDir.mkdirs()
+        check(temp.renameTo(target))
+        if (palette != null) writePalette(sidecar, palette)
+        recordDisk(key)
+        pruneDiskCache()
       }
-      val temp = File(cacheDir, "${target.name}.tmp")
-      FileOutputStream(temp).use { out ->
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
-      }
-      if (!temp.renameTo(target)) {
-        temp.copyTo(target, overwrite = true)
-        temp.delete()
-      }
-      pruneDiskCache()
       Uri.fromFile(target).toString()
-    }.getOrNull()
+    }.getOrNull().also { temp.delete() }
+  }
+
+  // Called under cacheLock. Scan once, then account for writes and hits directly.
+  private fun indexDisk() {
+    if (diskIndexed) return
+    diskIndexed = true
+    val files = cacheDir.listFiles() ?: return
+    files.filter { it.extension == "jpg" }.sortedBy { it.lastModified() }
+      .forEach { recordDisk(it.nameWithoutExtension) }
+    files.filter { it.extension == "tmp" || it.extension == "pal" && it.nameWithoutExtension !in disk }
+      .forEach { it.delete() }
+    pruneDiskCache()
+  }
+
+  private fun recordDisk(key: String) {
+    val bytes = File(cacheDir, "$key.jpg").length() + File(cacheDir, "$key.pal").length()
+    diskBytes += bytes - (disk.remove(key) ?: 0L)
+    disk[key] = bytes
+  }
+
+  private fun removeDisk(key: String): Boolean {
+    val image = File(cacheDir, "$key.jpg")
+    if (image.exists() && !image.delete()) return false
+    File(cacheDir, "$key.pal").delete()
+    diskBytes -= disk.remove(key) ?: 0L
+    memoryCache.remove(key)
+    return true
   }
 
   private fun pruneDiskCache() {
-    val files = cacheDir.listFiles { file -> file.extension == "jpg" } ?: return
-    if (files.size <= MAX_DISK_FILES && files.sumOf { it.length() } <= MAX_DISK_BYTES) return
-    val sorted = files.sortedBy { it.lastModified() }
-    var totalBytes = sorted.sumOf { it.length() }
-    var remaining = sorted.size
-    for (file in sorted) {
-      if (remaining <= MAX_DISK_FILES * 3 / 4 && totalBytes <= MAX_DISK_BYTES * 3 / 4) break
-      totalBytes -= file.length()
-      remaining--
-      file.delete()
-      File(cacheDir, "${file.nameWithoutExtension}.pal").delete()
+    if (disk.size <= MAX_DISK_FILES && diskBytes <= MAX_DISK_BYTES) return
+    for (key in disk.keys.toList()) {
+      if (disk.size <= MAX_DISK_FILES * 7 / 8 && diskBytes <= MAX_DISK_BYTES * 7 / 8) break
+      removeDisk(key)
     }
   }
 
@@ -413,9 +474,9 @@ internal class MediaArtwork(private val context: Context) {
   }
 
   private fun readPalette(file: File): AmbientPalette? {
-    if (!file.exists()) return null
+    if (!file.exists() || file.length() > 64) return null
     val parts = runCatching { file.readText().trim().split(',') }.getOrNull() ?: return null
-    if (parts.size != 4) return null
+    if (parts.size != 4 || parts.take(3).any { it.length != 7 || !it.startsWith("#") || it.drop(1).toIntOrNull(16) == null }) return null
     return AmbientPalette(parts[0], parts[1], parts[2], parts[3] == "1")
   }
 
@@ -425,15 +486,9 @@ internal class MediaArtwork(private val context: Context) {
     }
   }
 
-  private fun cacheKey(entry: CatalogEntry, bucket: Int): String {
-    val raw = "v3|${entry.source}|${entry.media.id}|${entry.media.modified ?: 0}|${entry.media.size ?: 0}|$bucket"
-    val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-    return digest.take(16).joinToString("") { "%02x".format(it) }
-  }
-
   private companion object {
-    const val MAX_DISK_FILES = 240
-    const val MAX_DISK_BYTES = 32L * 1024L * 1024L
+    const val MAX_DISK_FILES = 1536
+    const val MAX_DISK_BYTES = 64L * 1024L * 1024L
   }
 }
 

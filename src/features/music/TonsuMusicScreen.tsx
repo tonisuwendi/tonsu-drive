@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
+import { useVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { resolveAmbientPalette } from './ambientPalette';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
@@ -62,6 +63,7 @@ function TonsuMusicShell({
   const feedback = useMusicFeedback();
   const reducedMotion = useMusicReducedMotion();
 
+  const visible = useVisualVisibility();
   const [tab, setTab] = useState<MusicTab>(initialTab ?? 'nowPlaying');
   const [returnTab, setReturnTab] = useState<MusicTab | null>(null);
   const initialRouted = useRef(initialTab !== undefined);
@@ -269,9 +271,12 @@ function TonsuMusicShell({
             onWatchVideo={onWatchVideo}
           />
         ) : tab === 'songs' ? (
-          <SongsView onOpenFolders={() => switchTab('folders')} />
+          <SongsView
+            visible={visible}
+            onOpenFolders={() => switchTab('folders')}
+          />
         ) : tab === 'folders' ? (
-          <FoldersView />
+          <FoldersView visible={visible} />
         ) : (
           <CollectionsView onBrowseSongs={() => switchTab('songs')} />
         )}

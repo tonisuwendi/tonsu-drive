@@ -16,6 +16,9 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.tonsudrive.BuildConfig
+import com.tonsudrive.MainActivity
+import com.tonsudrive.PerformanceDiagnostics
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
@@ -124,7 +127,11 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
   }
 
   private fun emit(state: Bundle) {
-    if (context.hasActiveReactInstance()) context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+    if (!context.hasActiveReactInstance()) return
+    if (state.containsKey("progressPosition") &&
+      (context.currentActivity as? MainActivity)?.visualsVisible != true) return
+    if (BuildConfig.DEBUG) PerformanceDiagnostics.playbackEvent()
+    context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
       .emit(EVENT, Arguments.fromBundle(state))
   }
 

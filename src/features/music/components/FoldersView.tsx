@@ -9,6 +9,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  artworkViewability,
+  useVisibleRows,
+} from '../../media-library/useVisibleRows';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -50,7 +54,8 @@ const sortLabels: Record<MediaSort, string> = {
   duration: 'Duration',
 };
 
-export function FoldersView() {
+export function FoldersView({ visible = true }: { visible?: boolean }) {
+  const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width } = useWindowDimensions();
@@ -273,6 +278,9 @@ export function FoldersView() {
       return (
         <TrackRow
           entry={entry}
+          loadArtwork={
+            visible && visibleRows.has(`media:${entry.sourceId}:${entry.id}`)
+          }
           active={isActive}
           playing={isActive && session.playing}
           onPress={handleTrackPress}
@@ -281,6 +289,8 @@ export function FoldersView() {
       );
     },
     [
+      visible,
+      visibleRows,
       activeMediaId,
       activeSourceId,
       colors.accent,
@@ -925,6 +935,8 @@ export function FoldersView() {
               : `m:${row.media.sourceId}:${row.media.id}`
           }
           renderItem={renderRow}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={artworkViewability}
           onEndReached={page.loadMore}
           onEndReachedThreshold={0.4}
           initialNumToRender={10}

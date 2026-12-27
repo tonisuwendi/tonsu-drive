@@ -35,3 +35,5 @@ The Android debug **Audio Playback Test** uses the shared native player to exerc
 ## Verification
 
 Use a landscape emulator or head unit at 1280 × 720 to check each category, both themes, Android Back, and the Dashboard shortcut. Change the clock, theme, startup switch, and driving preferences, then force-stop and relaunch to verify restoration. Open system settings, change a permission or home app, and return to check that the status updates. Verify real GPS transitions on hardware with a reliable fix.
+
+**Performance Diagnostics** in Android debug builds samples the app process, the Settings window, the local media engine and thumbnail cache while monitoring is enabled. See the [performance and diagnostics guide](performance.md).

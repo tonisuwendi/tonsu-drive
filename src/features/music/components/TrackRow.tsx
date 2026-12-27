@@ -16,6 +16,7 @@ export const TRACK_ROW_HEIGHT = 68;
 
 type Props = {
   entry: MediaEntry;
+  loadArtwork?: boolean;
   active: boolean;
   playing: boolean;
   onPress: (entry: MediaEntry) => void;
@@ -24,6 +25,7 @@ type Props = {
 
 function TrackRowComponent({
   entry,
+  loadArtwork,
   active,
   playing,
   onPress,
@@ -61,6 +63,7 @@ function TrackRowComponent({
         <View style={styles.artWrap}>
           <TrackArtwork
             mediaId={entry.id}
+            loadArtwork={loadArtwork}
             sourceId={entry.sourceId}
             kind={entry.kind}
             size={46}

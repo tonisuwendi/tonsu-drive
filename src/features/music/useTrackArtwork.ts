@@ -1,123 +1,131 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import {
   mediaLibrary,
   type ResolvedArtwork,
 } from '../media-library/mediaLibrary';
 
-const MAX_CACHE_ENTRIES = 160;
-const artworkCache = new Map<string, ResolvedArtwork>();
-const inFlight = new Map<string, Promise<ResolvedArtwork>>();
+const emptyArtwork: ResolvedArtwork = { uri: null, palette: null };
+const pending = new Map<string, ArtworkJob>();
+const waiting: ArtworkJob[] = [];
+let active = 0;
 
-function cacheKey(
-  mediaId: string,
-  sourceId: string | null | undefined,
-  maxSize: number,
-  includePalette: boolean,
-) {
-  const bucket = maxSize <= 240 ? 240 : maxSize <= 540 ? 512 : 640;
-  return `${mediaId}|${sourceId ?? ''}|${bucket}|${includePalette ? 'p' : 'n'}`;
+type ArtworkJob = {
+  key: string;
+  run: () => Promise<ResolvedArtwork>;
+  listeners: Set<(result: ResolvedArtwork) => void>;
+  started: boolean;
+};
+
+let revision = 0;
+const observers = new Set<() => void>();
+let stopObserving: (() => void) | undefined;
+
+function invalidateArtwork() {
+  revision++;
+  observers.forEach(listener => listener());
 }
 
-function writeCache(key: string, value: ResolvedArtwork) {
-  if (artworkCache.has(key)) {
-    artworkCache.delete(key);
-  } else if (artworkCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = artworkCache.keys().next().value;
-    if (oldest !== undefined) artworkCache.delete(oldest);
-  }
-  artworkCache.set(key, value);
-}
-
-export function clearArtworkMemoryCache() {
-  artworkCache.clear();
-  inFlight.clear();
-}
-
-export function resolveTrackArtwork(
-  mediaId: string,
-  sourceId: string | null | undefined,
-  maxSize: number,
-  includePalette: boolean,
-): Promise<ResolvedArtwork> {
-  const key = cacheKey(mediaId, sourceId, maxSize, includePalette);
-  const cached = artworkCache.get(key);
-  if (cached) return Promise.resolve(cached);
-
-  const pending = inFlight.get(key);
-  if (pending) return pending;
-
-  const resolver = mediaLibrary?.native.resolveArtwork;
-  if (!resolver) {
-    const empty: ResolvedArtwork = { uri: null, palette: null };
-    return Promise.resolve(empty);
-  }
-
-  const request = resolver(mediaId, sourceId ?? null, maxSize, includePalette)
-    .then(result => {
-      const normalized: ResolvedArtwork = {
-        uri: result?.uri ?? null,
-        palette: result?.palette ?? null,
-      };
-      writeCache(key, normalized);
-      return normalized;
-    })
-    .catch((): ResolvedArtwork => ({ uri: null, palette: null }))
-    .finally(() => {
-      inFlight.delete(key);
+function observeArtwork(listener: () => void) {
+  observers.add(listener);
+  if (!stopObserving) {
+    const library = mediaLibrary?.subscribe(event => {
+      if (event.type === 'storage' || event.type === 'catalog')
+        invalidateArtwork();
     });
+    const app = AppState.addEventListener('change', next => {
+      if (next === 'active') invalidateArtwork();
+    });
+    stopObserving = () => {
+      library?.remove?.();
+      app?.remove();
+    };
+  }
+  return () => {
+    observers.delete(listener);
+    if (observers.size === 0) {
+      stopObserving?.();
+      stopObserving = undefined;
+    }
+  };
+}
 
-  inFlight.set(key, request);
-  return request;
+const artworkRevision = () => revision;
+
+function drain() {
+  while (active < 2 && waiting.length) {
+    const job = waiting.pop()!;
+    job.started = true;
+    active++;
+    job
+      .run()
+      .catch(() => emptyArtwork)
+      .then(result => job.listeners.forEach(listener => listener(result)))
+      .finally(() => {
+        pending.delete(job.key);
+        active--;
+        drain();
+      });
+  }
+}
+
+function loadArtwork(
+  key: string,
+  run: ArtworkJob['run'],
+  listener: (result: ResolvedArtwork) => void,
+) {
+  let job = pending.get(key);
+  if (!job) {
+    job = { key, run, listeners: new Set(), started: false };
+    pending.set(key, job);
+    waiting.push(job);
+  }
+  const request = job;
+  request.listeners.add(listener);
+  drain();
+  return () => {
+    request.listeners.delete(listener);
+    if (request.started || request.listeners.size) return;
+    waiting.splice(waiting.indexOf(request), 1);
+    pending.delete(key);
+  };
 }
 
 export function useTrackArtwork(
   mediaId: string | null | undefined,
   sourceId: string | null | undefined,
-  options?: { maxSize?: number; includePalette?: boolean },
+  options?: { maxSize?: number; includePalette?: boolean; enabled?: boolean },
 ): { artwork: ResolvedArtwork | null; loading: boolean } {
   const maxSize = options?.maxSize ?? 160;
+  const bucket = maxSize <= 240 ? 240 : maxSize <= 540 ? 512 : 640;
   const includePalette = options?.includePalette ?? false;
+  const enabled = options?.enabled ?? true;
+  const version = useSyncExternalStore(observeArtwork, artworkRevision);
   const key = mediaId
-    ? cacheKey(mediaId, sourceId, maxSize, includePalette)
+    ? JSON.stringify([
+        mediaId,
+        sourceId ?? null,
+        bucket,
+        includePalette,
+        version,
+      ])
     : null;
-
   const [state, setState] = useState<{
-    key: string | null;
-    result: ResolvedArtwork | null;
-  }>(() => ({
-    key,
-    result: key ? artworkCache.get(key) ?? null : null,
-  }));
+    key: string;
+    result: ResolvedArtwork;
+  }>();
 
   useEffect(() => {
-    if (!mediaId || !key) {
-      setState({ key: null, result: null });
-      return;
-    }
+    const resolver = mediaLibrary?.native.resolveArtwork;
+    if (!enabled || !mediaId || !key || !resolver || state?.key === key) return;
 
-    const cached = artworkCache.get(key);
-    if (cached) {
-      setState({ key, result: cached });
-      return;
-    }
-
-    let cancelled = false;
-    resolveTrackArtwork(mediaId, sourceId, maxSize, includePalette).then(
-      result => {
-        if (!cancelled) {
-          setState({ key, result });
-        }
-      },
+    return loadArtwork(
+      key,
+      () => resolver(mediaId, sourceId ?? null, bucket, includePalette),
+      result => setState({ key, result }),
     );
+  }, [bucket, enabled, includePalette, key, mediaId, sourceId, state?.key]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [includePalette, key, maxSize, mediaId, sourceId]);
-
-  if (!key) return { artwork: null, loading: false };
-  if (state.key === key) return { artwork: state.result, loading: false };
-  const immediate = artworkCache.get(key);
-  if (immediate) return { artwork: immediate, loading: false };
-  return { artwork: null, loading: true };
+  const artwork = key && state?.key === key ? state.result : null;
+  return { artwork, loading: !!key && enabled && !artwork };
 }

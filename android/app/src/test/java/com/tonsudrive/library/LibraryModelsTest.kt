@@ -81,6 +81,20 @@ class LibraryModelsTest {
     assertEquals("Denny Caknan", resolveEffectiveArtist("Denny Caknan"))
   }
 
+  @Test fun artworkKeySeparatesRepresentationsAndChangedSourceMetadata() {
+    val video = MediaEntry("clip", "content://media/clip", "clip.mp4", MediaKind.VIDEO,
+      "video/mp4", 4000, 123, "", metadata = MediaMetadata(duration = 3000))
+    val entry = CatalogEntry("volume", video)
+    val key = artworkCacheKey(entry, artworkSizeBucket(160))
+    assertEquals(key, artworkCacheKey(entry.copy(media = video.copy(filename = "renamed.mp4")), 240))
+    assertNotEquals(key, artworkCacheKey(entry, 512))
+    assertNotEquals(key, artworkCacheKey(entry.copy(source = "tree"), 240))
+    assertNotEquals(key, artworkCacheKey(entry.copy(media = video.copy(uri = "content://other/clip")), 240))
+    assertNotEquals(key, artworkCacheKey(entry.copy(media = video.copy(modified = 124)), 240))
+    assertNotEquals(key, artworkCacheKey(entry.copy(media = video.copy(size = 6000)), 240))
+    assertNotEquals(key, artworkCacheKey(entry.copy(media = video.copy(metadata = MediaMetadata(duration = 5000))), 240))
+  }
+
   @Test fun videoThumbnailSamplingBucketsAndLuminanceScoringBehaveDeterministically() {
     assertEquals(240, artworkSizeBucket(160))
     assertEquals(240, artworkSizeBucket(240))

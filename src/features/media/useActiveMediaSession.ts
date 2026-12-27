@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppState, NativeEventEmitter } from 'react-native';
+import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { activeMedia, type MediaSnapshot } from './activeMedia';
 export function useActiveMediaSession(enabled: boolean) {
   const [snapshot, setSnapshot] = useState<MediaSnapshot>({
@@ -30,17 +31,21 @@ export function useActiveMediaSession(enabled: boolean) {
       if (active) bridge.start();
       else bridge.stop();
     };
+    const nativeVisibility = Boolean(dashboardDevice?.getVisualVisibility);
     update(
-      AppState.currentState !== 'background' &&
-        AppState.currentState !== 'inactive',
+      nativeVisibility ||
+        (AppState.currentState !== 'background' &&
+          AppState.currentState !== 'inactive'),
     );
-    const appState = AppState.addEventListener('change', state =>
-      update(state === 'active'),
-    );
+    const appState = nativeVisibility
+      ? undefined
+      : AppState.addEventListener('change', state =>
+          update(state === 'active'),
+        );
     return () => {
       disposed = true;
       events.remove();
-      appState.remove();
+      appState?.remove();
       bridge.stop();
     };
   }, [enabled]);

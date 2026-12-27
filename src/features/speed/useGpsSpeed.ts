@@ -1,17 +1,13 @@
 import { monotonicNow } from './monotonicTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  AppState,
-  Linking,
-  NativeEventEmitter,
-  PermissionsAndroid,
-} from 'react-native';
+import { Linking, NativeEventEmitter, PermissionsAndroid } from 'react-native';
 import {
   noDrivingInformation,
   updateDrivingInformation,
   type DrivingInformation,
 } from '../driving/drivingInformation';
 import type { SpeedReading } from '../dashboard/components/Speedometer';
+import { observeVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { gpsSpeed, type GpsEvent, type GpsStatus } from './gpsSpeed';
 import type { MotionSample } from './motionPolicy';
@@ -105,18 +101,17 @@ export function useGpsSpeed(enabled: boolean) {
           expiry = setTimeout(clear, remaining);
       },
     );
-    const foreground = (value: string | null | undefined) => {
-      active.current = value !== 'background' && value !== 'inactive';
+    const stopObserving = observeVisualVisibility(visible => {
+      if (active.current === visible) return;
+      active.current = visible;
       clear();
-      if (active.current) bridge.start();
+      if (visible) bridge.start();
       else bridge.stop();
-    };
-    const lifecycle = AppState.addEventListener('change', foreground);
-    foreground(AppState.currentState);
+    });
     return () => {
       active.current = false;
       clearTimeout(expiry);
-      lifecycle.remove();
+      stopObserving();
       subscription.remove();
       bridge.stop();
     };

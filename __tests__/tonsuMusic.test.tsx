@@ -24,7 +24,6 @@ import {
   trackSubtitle,
 } from '../src/features/music/musicFormat';
 import { playCollectionScope } from '../src/features/music/musicActions';
-import { clearArtworkMemoryCache } from '../src/features/music/useTrackArtwork';
 import { TonsuMusicScreen } from '../src/features/music/TonsuMusicScreen';
 
 jest.mock('../src/features/media-library/mediaLibrary', () => ({
@@ -194,7 +193,6 @@ function wrap(onClose = jest.fn()) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  clearArtworkMemoryCache();
   const timing = Animated.timing;
   jest
     .spyOn(Animated, 'timing')

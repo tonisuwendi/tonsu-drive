@@ -33,6 +33,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.tonsudrive.MainActivity
+import com.tonsudrive.BuildConfig
+import com.tonsudrive.PerformanceDiagnostics
 
 internal val playbackCommand = SessionCommand("com.tonsudrive.playback.COMMAND", Bundle.EMPTY)
 internal val playbackSnapshot = SessionCommand("com.tonsudrive.playback.SNAPSHOT", Bundle.EMPTY)
@@ -44,7 +46,7 @@ class TonsuPlaybackService : MediaSessionService() {
   private lateinit var engine: PlaybackEngine
   private lateinit var player: ExoPlayer
   private val observers = mutableSetOf<MediaSession.ControllerInfo>()
-  private val progress = Runnable { broadcast() }
+  private val progress = Runnable { broadcastProgress() }
   private val update = Runnable { broadcast() }
   private val storage = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = engine.verifyActive()
@@ -111,6 +113,28 @@ class TonsuPlaybackService : MediaSessionService() {
     }
     session = MediaSession.Builder(this, transport).setId("tonsudrive-local-playback")
       .setSessionActivity(activity).setCallback(callback).build()
+    if (BuildConfig.DEBUG) PerformanceDiagnostics.playback = {
+      val state = engine.snapshot()
+      Bundle().apply {
+        putBoolean("service", true)
+        putInt("players", 1)
+        putBoolean("session", session != null)
+        val item = state.getBundle("current")
+        putString("mediaKind", item?.getString("kind"))
+        putString("mediaSource", when {
+          item?.getString("sourceId")?.startsWith("volume") == true -> "Android shared storage"
+          item?.getString("sourceId")?.startsWith("tree") == true -> "Authorized folder"
+          else -> null
+        })
+        putString("mode", state.getString("mode"))
+        putString("status", state.getString("status"))
+        putBoolean("surface", VideoSurfaceRegistry.currentSurface != null)
+        putBoolean("videoSelected", state.getBoolean("videoSelected"))
+        putBoolean("videoEnabled", !state.getBoolean("videoDisabled"))
+        putBoolean("audioSelected", state.getBoolean("audioSelected"))
+        putInt("queue", state.getInt("queueSize"))
+      }
+    }
     setListener(object : Listener {
       override fun onForegroundServiceStartNotAllowedException() {
         engine.foregroundDenied()
@@ -162,10 +186,12 @@ class TonsuPlaybackService : MediaSessionService() {
       }
       val action = args.getString("action").orEmpty()
       if (action == "subscribe") {
+        val firstObserver = observers.isEmpty()
         observers.add(controller)
         engine.verifyActive()
-        broadcast()
-        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, engine.snapshot()))
+        val state = engine.snapshot()
+        if (firstObserver && state.getBoolean("playing")) scheduleProgress()
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, state))
       }
       val response = SettableFuture.create<SessionResult>()
       if (action == "state" || action == "queue") {
@@ -191,7 +217,20 @@ class TonsuPlaybackService : MediaSessionService() {
     val state = engine.snapshot()
     val activeSession = session ?: return
     for (controller in observers.toList()) activeSession.sendCustomCommand(controller, playbackSnapshot, state)
-    if (state.getBoolean("playing")) main.postDelayed(progress, 1500)
+    if (state.getBoolean("playing")) scheduleProgress()
+  }
+
+  private fun broadcastProgress() {
+    if (observers.isEmpty() || !player.isPlaying) return
+    val activeSession = session ?: return
+    val state = engine.progressSample() ?: return
+    for (controller in observers.toList()) activeSession.sendCustomCommand(controller, playbackSnapshot, state)
+    scheduleProgress()
+  }
+
+  private fun scheduleProgress() {
+    main.removeCallbacks(progress)
+    main.postDelayed(progress, 1500)
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
@@ -200,6 +239,7 @@ class TonsuPlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    if (BuildConfig.DEBUG) PerformanceDiagnostics.playback = null
     unregisterReceiver(storage)
     main.removeCallbacksAndMessages(null)
     observers.clear()

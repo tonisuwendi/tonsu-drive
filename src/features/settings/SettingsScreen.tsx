@@ -58,6 +58,12 @@ const VideoPlaybackTest:
   ? require('../playback/VideoPlaybackTest').VideoPlaybackTest
   : null;
 
+const PerformanceScreen:
+  | typeof import('../performance/PerformanceScreen').PerformanceScreen
+  | null = __DEV__
+  ? require('../performance/PerformanceScreen').PerformanceScreen
+  : null;
+
 const categories = [
   { id: 'vehicle', name: 'Vehicle', icon: 'car' },
   { id: 'dashboard', name: 'Dashboard', icon: 'apps' },
@@ -317,7 +323,7 @@ export function SettingsScreen({
     categories[0],
   );
   const [systemTool, setSystemTool] = useState<
-    'library' | 'playback' | 'videoPlayback'
+    'library' | 'playback' | 'videoPlayback' | 'performance'
   >();
   const tool = __DEV__ && Platform.OS === 'android' ? systemTool : undefined;
   const opacity = useRef(new Animated.Value(1)).current;
@@ -471,6 +477,8 @@ export function SettingsScreen({
                 ? 'Audio Playback Test'
                 : tool === 'videoPlayback'
                 ? 'Video Playback Test'
+                : tool === 'performance'
+                ? 'Performance Diagnostics'
                 : category.name}
             </AppText>
             {tool ? (
@@ -502,6 +510,8 @@ export function SettingsScreen({
               <PlaybackTest />
             ) : tool === 'videoPlayback' && VideoPlaybackTest ? (
               <VideoPlaybackTest />
+            ) : tool === 'performance' && PerformanceScreen ? (
+              <PerformanceScreen />
             ) : (
               <ScrollView
                 key={category.id}
@@ -525,6 +535,7 @@ export function SettingsScreen({
                     onOpenMediaLibrary={() => setSystemTool('library')}
                     onOpenPlayback={() => setSystemTool('playback')}
                     onOpenVideoPlayback={() => setSystemTool('videoPlayback')}
+                    onOpenPerformance={() => setSystemTool('performance')}
                   />
                 )}
                 {category.id === 'about' && <AboutSettings />}

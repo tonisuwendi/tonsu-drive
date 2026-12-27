@@ -1087,6 +1087,15 @@ internal class PlaybackEngine(
     fail(PlaybackFailure("backgroundStartDenied", "Open Tonsu Drive and press Play to start background playback."), false)
   }
 
+  fun progressSample(): Bundle? {
+    val item = current ?: return null
+    if (!player.isPlaying || loading || error != null || player.currentMediaItem?.mediaId != item.ref.id) return null
+    return Bundle().apply {
+      putString("progressEntryId", item.ref.id)
+      putLong("progressPosition", player.currentPosition.coerceAtLeast(0))
+    }
+  }
+
   fun snapshot(): Bundle {
     val active = current
     val tracks = player.currentTracks

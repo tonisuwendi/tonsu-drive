@@ -22,6 +22,7 @@ import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
 import com.facebook.react.views.modal.ReactModalHostView
+import com.tonsudrive.MainActivity
 import kotlin.math.roundToInt
 
 /** Keeps one hardware video surface, with dimming and Media3 captions in the window above it. */
@@ -36,6 +37,10 @@ class TonsuVideoSurfaceView(
   private val subtitles = SubtitleView(reactContext)
   private var active = true
   private var hostPaused = false
+  private var stopVisibilityObservation: (() -> Unit)? = null
+  private val canRender: Boolean
+    get() = attached && !disposed && active && windowVisibility == VISIBLE &&
+      ((reactContext.currentActivity as? MainActivity)?.visualsVisible ?: !hostPaused)
   private var attached = false
   private var disposed = false
   private var videoWidth = 0
@@ -231,7 +236,7 @@ class TonsuVideoSurfaceView(
   }
 
   private fun claimAndAttachIfReady() {
-    if (disposed || !active || !attached || hostPaused) return
+    if (!canRender) return
     if (!VideoSurfaceRegistry.claimOwner(ownerId, ::onVideoSize, ::onPresentation, ::setCues, ::closePresentation)) return
     val surface = surfaceView.holder.surface
     if (surface.isValid) VideoSurfaceRegistry.onSurfaceCreated(ownerId, surface)
@@ -272,11 +277,15 @@ class TonsuVideoSurfaceView(
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     attached = true
+    stopVisibilityObservation = (reactContext.currentActivity as? MainActivity)
+      ?.observeVisualVisibility { updateRenderingVisibility() }
     claimAndAttachIfReady()
   }
 
   override fun onDetachedFromWindow() {
     attached = false
+    stopVisibilityObservation?.invoke()
+    stopVisibilityObservation = null
     closePresentation()
     VideoSurfaceRegistry.releaseOwner(ownerId)
     super.onDetachedFromWindow()
@@ -287,10 +296,23 @@ class TonsuVideoSurfaceView(
     if (hasFocus) updateNavigationBars() else gestures.cancel()
   }
 
+  override fun onWindowVisibilityChanged(visibility: Int) {
+    super.onWindowVisibilityChanged(visibility)
+    if (attached) updateRenderingVisibility()
+  }
+
+  private fun updateRenderingVisibility() {
+    if (canRender) claimAndAttachIfReady()
+    else if (VideoSurfaceRegistry.ownsSurface(ownerId)) {
+      closePresentation()
+      VideoSurfaceRegistry.onHostPause(ownerId)
+    }
+  }
+
   override fun surfaceCreated(holder: SurfaceHolder) = claimAndAttachIfReady()
 
   override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-    if (!disposed && active && !hostPaused && holder.surface.isValid) {
+    if (canRender && holder.surface.isValid) {
       VideoSurfaceRegistry.onSurfaceCreated(ownerId, holder.surface)
     }
   }
@@ -307,8 +329,10 @@ class TonsuVideoSurfaceView(
 
   override fun onHostPause() {
     hostPaused = true
-    closePresentation()
-    VideoSurfaceRegistry.onHostPause(ownerId)
+    gestures.cancel()
+    restoreBrightness()
+    restoreNavigationBars()
+    updateRenderingVisibility()
   }
 
   override fun onHostDestroy() = dispose()
@@ -317,6 +341,8 @@ class TonsuVideoSurfaceView(
     if (disposed) return
     disposed = true
     attached = false
+    stopVisibilityObservation?.invoke()
+    stopVisibilityObservation = null
     closePresentation()
     reactContext.removeLifecycleEventListener(this)
     surfaceView.holder.removeCallback(this)

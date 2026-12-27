@@ -12,6 +12,7 @@ type VehicleStageProps = {
   scene: SceneState;
   introProgress: Animated.Value;
   revealing: boolean;
+  visible: boolean;
   previewStart?: number;
   onTransitionComplete: () => void;
 };
@@ -20,6 +21,7 @@ export function VehicleStage({
   scene,
   introProgress,
   revealing,
+  visible,
   onTransitionComplete,
   previewStart,
 }: VehicleStageProps) {
@@ -30,6 +32,7 @@ export function VehicleStage({
     mode,
     revealing,
     onTransitionComplete,
+    visible,
   );
 
   const returnOpacity = useRef(new Animated.Value(0)).current;
@@ -40,7 +43,7 @@ export function VehicleStage({
     }
     const animation = Animated.timing(returnOpacity, {
       toValue: 1,
-      duration: departure.reduced ? 0 : 700,
+      duration: departure.reduced || !visible ? 0 : 700,
       useNativeDriver: true,
       isInteraction: false,
     });
@@ -52,7 +55,13 @@ export function VehicleStage({
       disposed = true;
       animation.stop();
     };
-  }, [scene.phase, returnOpacity, departure.reduced, onTransitionComplete]);
+  }, [
+    scene.phase,
+    returnOpacity,
+    departure.reduced,
+    onTransitionComplete,
+    visible,
+  ]);
 
   return (
     <View pointerEvents="none" style={styles.root}>
@@ -67,6 +76,7 @@ export function VehicleStage({
           departure={departure}
           previewStart={previewStart}
           driving={scene.phase === 'driving' || scene.phase === 'returning'}
+          visible={visible}
           moving={
             departure.active &&
             scene.phase === 'driving' &&

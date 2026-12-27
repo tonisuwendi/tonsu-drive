@@ -8,6 +8,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  artworkViewability,
+  useVisibleRows,
+} from '../../media-library/useVisibleRows';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -58,7 +62,13 @@ const sortLabels: Record<MediaSort, string> = {
  * Compact static-thumbnail resume strip for a previously watched/paused video.
  * Subscribes to progress locally so VideosView never rerenders on playback ticks.
  */
-function VideoResumeStripComponent({ onResume }: { onResume: () => void }) {
+function VideoResumeStripComponent({
+  onResume,
+  visible,
+}: {
+  onResume: () => void;
+  visible: boolean;
+}) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const session = useVideoSession();
@@ -92,6 +102,7 @@ function VideoResumeStripComponent({ onResume }: { onResume: () => void }) {
     >
       <VideoThumbnail
         mediaId={current.mediaId}
+        loadArtwork={visible}
         sourceId={current.sourceId}
         durationMs={progress.duration}
         decodeSize={240}
@@ -124,6 +135,7 @@ function VideoResumeStripComponent({ onResume }: { onResume: () => void }) {
 const VideoResumeStrip = memo(VideoResumeStripComponent);
 
 type Props = {
+  visible?: boolean;
   onOpenFolders: () => void;
   onPlayVideo: (
     scope: VideoCollectionScope,
@@ -133,10 +145,12 @@ type Props = {
 };
 
 export function VideosView({
+  visible = true,
   onOpenFolders,
   onPlayVideo,
   onResumeCurrent,
 }: Props) {
+  const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const { width } = useWindowDimensions();
@@ -261,6 +275,9 @@ export function VideosView({
       return (
         <VideoGridCard
           entry={item}
+          loadArtwork={
+            visible && visibleRows.has(`${item.sourceId}:${item.id}`)
+          }
           sourceName={sourceId ? null : library.sourceName(item.sourceId)}
           active={isActive}
           playing={isActive && session.playing}
@@ -271,6 +288,8 @@ export function VideosView({
       );
     },
     [
+      visibleRows,
+      visible,
       activeMediaId,
       activeSourceId,
       cardWidth,
@@ -289,6 +308,9 @@ export function VideosView({
       return (
         <VideoListRow
           entry={item}
+          loadArtwork={
+            visible && visibleRows.has(`${item.sourceId}:${item.id}`)
+          }
           sourceName={sourceId ? null : library.sourceName(item.sourceId)}
           active={isActive}
           playing={isActive && session.playing}
@@ -298,6 +320,8 @@ export function VideosView({
       );
     },
     [
+      visibleRows,
+      visible,
       activeMediaId,
       activeSourceId,
       feedback.openVideoActions,
@@ -779,6 +803,8 @@ export function VideosView({
           numColumns={columns}
           keyExtractor={item => `${item.sourceId}:${item.id}`}
           renderItem={renderGridItem}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={artworkViewability}
           columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}
           onEndReached={page.loadMore}
           onEndReachedThreshold={0.4}
@@ -787,7 +813,9 @@ export function VideosView({
           windowSize={5}
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={<VideoResumeStrip onResume={onResumeCurrent} />}
+          ListHeaderComponent={
+            <VideoResumeStrip onResume={onResumeCurrent} visible={visible} />
+          }
           contentContainerStyle={[
             styles.gridContent,
             { paddingHorizontal: horizontalPad },
@@ -801,6 +829,8 @@ export function VideosView({
           data={videos}
           keyExtractor={item => `${item.sourceId}:${item.id}`}
           renderItem={renderListItem}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={artworkViewability}
           getItemLayout={getListLayout}
           onEndReached={page.loadMore}
           onEndReachedThreshold={0.4}
@@ -811,7 +841,7 @@ export function VideosView({
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
             <View style={styles.listResumeWrap}>
-              <VideoResumeStrip onResume={onResumeCurrent} />
+              <VideoResumeStrip onResume={onResumeCurrent} visible={visible} />
             </View>
           }
           contentContainerStyle={[

@@ -36,6 +36,7 @@ const NativeVinylArtwork =
     : null;
 
 type Props = {
+  loadArtwork?: boolean;
   mediaId?: string | null;
   sourceId?: string | null;
   kind?: MediaKind | null;
@@ -52,6 +53,7 @@ type Props = {
 };
 
 function TrackArtworkComponent({
+  loadArtwork,
   mediaId,
   sourceId,
   kind,
@@ -77,6 +79,7 @@ function TrackArtworkComponent({
     {
       maxSize: isLandscapeVideo ? 640 : hero ? 512 : 240,
       includePalette: false,
+      enabled: loadArtwork,
     },
   );
 

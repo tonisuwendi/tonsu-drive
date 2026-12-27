@@ -1,11 +1,68 @@
 package com.tonsudrive
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
+  private var started = false
+  private val visualObservers = mutableSetOf<(Boolean) -> Unit>()
+
+  internal fun observeVisualVisibility(observer: (Boolean) -> Unit): () -> Unit {
+    visualObservers.add(observer)
+    return { visualObservers.remove(observer) }
+  }
+  internal val visualsVisible: Boolean
+    get() = started && getSystemService(PowerManager::class.java).isInteractive
+  private val screenEvents = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = publishVisualVisibility()
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_SCREEN_ON)
+      addAction(Intent.ACTION_SCREEN_OFF)
+    }
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenEvents, filter, Context.RECEIVER_NOT_EXPORTED)
+    else registerReceiver(screenEvents, filter)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    started = true
+    publishVisualVisibility()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    publishVisualVisibility()
+  }
+
+  override fun onStop() {
+    started = false
+    publishVisualVisibility()
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    unregisterReceiver(screenEvents)
+    super.onDestroy()
+  }
+
+  private fun publishVisualVisibility() {
+    val visible = visualsVisible
+    visualObservers.toList().forEach { it(visible) }
+    reactHost?.currentReactContext?.emitDeviceEvent("TonsuVisualVisibility", visible)
+  }
+
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)

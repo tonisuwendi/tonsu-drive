@@ -39,10 +39,8 @@ internal class MediaLibrary(context: Context) {
       source.id to PlaybackSourceEntries(source, entries)
     }
 
-  fun counts(): Pair<Int, Int> {
-    val available = sources.discover().filter { it.readable }
-    return catalog.counts(access(available))
-  }
+  fun counts(discovered: List<MediaSource> = sources.discover(), permissions: MediaPermissions = sources.permissions()): Pair<Int, Int> =
+    catalog.counts(access(discovered.filter { it.readable }, permissions))
 
   fun page(query: LibraryQuery): List<CatalogEntry> {
     val available = sources.discover(onlyTree = query.source).filter {
@@ -57,8 +55,7 @@ internal class MediaLibrary(context: Context) {
     return catalog.folders(available, parent, offset, limit, access(listOf(available)))
   }
 
-  private fun access(available: List<MediaSource>): CatalogAccess {
-    val permissions = sources.permissions()
+  private fun access(available: List<MediaSource>, permissions: MediaPermissions = sources.permissions()): CatalogAccess {
     val clauses = mutableListOf<String>()
     val args = mutableListOf<String>()
     for (source in available) {

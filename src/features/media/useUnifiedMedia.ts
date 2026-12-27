@@ -82,11 +82,11 @@ export function useUnifiedMedia({
   const internalValid = isInternalStateValid(internal.state);
   const internalPhase = getInternalArbitrationPhase(internal.state);
   const internalPlaying = internalPhase === 'playing';
-  if (internalPlaying !== metaRef.current.internalPlaying) {
+  if (enabled && internalPlaying !== metaRef.current.internalPlaying) {
     metaRef.current.internalFallbackActivity = ++metaRef.current.fallbackSeq;
     metaRef.current.internalPlaying = internalPlaying;
   }
-  if (!internalValid) {
+  if (enabled && !internalValid) {
     metaRef.current.internalPlaying = false;
   }
 
@@ -94,11 +94,11 @@ export function useUnifiedMedia({
   const externalSession = externalValid ? external.snapshot.session : undefined;
   const externalPhase = getExternalArbitrationPhase(externalSession);
   const externalPlaying = externalPhase === 'playing';
-  if (externalPlaying !== metaRef.current.externalPlaying) {
+  if (enabled && externalPlaying !== metaRef.current.externalPlaying) {
     metaRef.current.externalFallbackActivity = ++metaRef.current.fallbackSeq;
     metaRef.current.externalPlaying = externalPlaying;
   }
-  if (!externalValid) {
+  if (enabled && !externalValid) {
     metaRef.current.externalPlaying = false;
   }
 
@@ -141,13 +141,15 @@ export function useUnifiedMedia({
 
   // Clear stale explicitAction once arbitration settles onto a different source.
   if (
+    enabled &&
     metaRef.current.explicitAction &&
     selectedOrigin !== null &&
     metaRef.current.explicitAction.origin !== selectedOrigin
   ) {
     metaRef.current.explicitAction = null;
   }
-  metaRef.current.selectedOrigin = selectedOrigin;
+  if (enabled && (internalValid || externalValid))
+    metaRef.current.selectedOrigin = selectedOrigin;
 
   // Lazily resolve artwork only when the internal track is actually selected.
   const internalCurrent =
@@ -161,6 +163,7 @@ export function useUnifiedMedia({
   );
 
   const session: UnifiedMediaSession | undefined = useMemo(() => {
+    if (!enabled) return undefined;
     if (selectedOrigin === 'internal' && internal.state) {
       return (
         buildInternalUnifiedSession(internal.state, internalArtwork) ??
@@ -172,6 +175,7 @@ export function useUnifiedMedia({
     }
     return undefined;
   }, [
+    enabled,
     external.elapsedMs,
     externalSession,
     internal.state,

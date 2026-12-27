@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 import {
+  getLibrarySnapshot,
   mediaLibrary,
   type MediaCounts,
   type ScanResult,
@@ -46,10 +47,9 @@ export function useMediaLibrary() {
     // Drop previous rows while access is being revalidated after an Android lifecycle change.
     setRevision(version);
     try {
-      if (!mediaLibrary)
-        throw new Error('The Android media library is unavailable.');
-      const status = await mediaLibrary.native.getSources();
-      const totals = await mediaLibrary.native.getCounts();
+      const { counts: totals, ...status } = await getLibrarySnapshot(
+        mediaLibrary?.native,
+      );
       if (!mounted.current || version !== refreshVersion.current) return;
       setSnapshot(status);
       setCounts(totals);
@@ -68,8 +68,13 @@ export function useMediaLibrary() {
     mounted.current = true;
     refresh();
     const storage = mediaLibrary?.subscribe(event => {
-      if (event.type === 'storage') refresh();
-      else if (event.token === token.current) setProgress(event.stats);
+      if (
+        event.type === 'storage' ||
+        (event.type === 'catalog' && !token.current && !actionPending.current)
+      )
+        refresh();
+      else if (event.type === 'progress' && event.token === token.current)
+        setProgress(event.stats);
     });
     const app = AppState.addEventListener('change', state => {
       if (state === 'active') refresh();
