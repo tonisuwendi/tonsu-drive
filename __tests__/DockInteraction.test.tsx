@@ -1,4 +1,5 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import {
   PanResponder,
   TextInput,
@@ -90,9 +91,13 @@ test('drawer filters locally, shows no matches and offers remove for a pinned ap
   try {
     await act(async () => {
       tree = create(
-        <ThemeProvider>
-          <DockScreens screen="apps" close={jest.fn()} dock={dock} />
-        </ThemeProvider>,
+        <SafeAreaInsetsContext.Provider
+          value={{ top: 0, bottom: 24, left: 0, right: 0 }}
+        >
+          <ThemeProvider>
+            <DockScreens screen="apps" close={jest.fn()} dock={dock} />
+          </ThemeProvider>
+        </SafeAreaInsetsContext.Provider>,
       );
     });
     await act(async () => {
@@ -290,9 +295,13 @@ test('a full dock lets the driver choose which slot Tonsu Video replaces', async
   try {
     await act(async () => {
       tree = create(
-        <ThemeProvider>
-          <DockScreens screen="apps" close={jest.fn()} dock={dock} />
-        </ThemeProvider>,
+        <SafeAreaInsetsContext.Provider
+          value={{ top: 0, bottom: 24, left: 0, right: 0 }}
+        >
+          <ThemeProvider>
+            <DockScreens screen="apps" close={jest.fn()} dock={dock} />
+          </ThemeProvider>
+        </SafeAreaInsetsContext.Provider>,
       );
     });
     await act(async () => press('Open Tonsu Video', 'onLongPress'));

@@ -1,4 +1,5 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
 import { DockBar } from '../src/features/dashboard/components/DockBar';
 import { DockScreens } from '../src/features/dock/DockScreens';
@@ -21,9 +22,13 @@ test('empty dock keeps working permanent shortcuts and has no Home button', asyn
   try {
     await act(async () => {
       tree = create(
-        <ThemeProvider>
-          <DockBar compact={false} ready onOpenSettings={onOpenSettings} />
-        </ThemeProvider>,
+        <SafeAreaInsetsContext.Provider
+          value={{ top: 0, bottom: 24, left: 0, right: 0 }}
+        >
+          <ThemeProvider>
+            <DockBar compact={false} ready onOpenSettings={onOpenSettings} />
+          </ThemeProvider>
+        </SafeAreaInsetsContext.Provider>,
       );
     });
     expect(

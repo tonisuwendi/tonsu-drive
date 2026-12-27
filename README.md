@@ -9,7 +9,7 @@ Tonsu Drive aims to bring a modern, customizable, and elegant dashboard experien
 Inspired by modern automotive interfaces, Tonsu Drive focuses on usability, performance, privacy, and extensibility.
 
 > [!IMPORTANT]
-> The first public beta is `1.0.0-beta.1`. Physical ORCA G3 verification is pending. Use the launcher while parked and keep access to the stock launcher.
+> The current beta is `1.0.0-beta.2`. Physical ORCA G3 verification of these updates is pending. Use the launcher while parked and keep access to the stock launcher.
 
 ## Vision
 
@@ -36,11 +36,11 @@ See the [settings](docs/settings.md), [media library](docs/media-library.md), [a
 
 ## Current Development Status
 
-The launcher, media features, and HOME behavior have been developed and tested on an Android emulator. Physical ORCA G3 compatibility remains unverified and will be tested after the first public beta.
+The launcher, media features, and HOME behavior have been developed and tested on an Android emulator. The beta.2 changes still need physical ORCA G3 verification.
 
 ## Install the beta APK
 
-Download `TonsuDrive-v1.0.0-beta.1.apk` and its `.sha256` file from the [GitHub Releases page](https://github.com/tonisuwendi/tonsu-drive/releases) once published. Check the download with `sha256sum -c TonsuDrive-v1.0.0-beta.1.apk.sha256` (on macOS, use `shasum -a 256 -c`). Transfer the APK to the Android device and open it, allowing installs from that source when prompted. With Android Platform Tools, you can use `adb install TonsuDrive-v1.0.0-beta.1.apk` instead.
+Download `TonsuDrive-v1.0.0-beta.2.apk` and its `.sha256` file from the [GitHub Releases page](https://github.com/tonisuwendi/tonsu-drive/releases) once published. Check the download with `sha256sum -c TonsuDrive-v1.0.0-beta.2.apk.sha256` (on macOS, use `shasum -a 256 -c`). Transfer the APK to the device and open it, allowing installs from that source when prompted. With Android Platform Tools, use `adb install -r TonsuDrive-v1.0.0-beta.2.apk` to update an existing beta.1 installation without clearing its data.
 
 To set Tonsu Drive as the default launcher, open **Settings → Apps → Default apps → Home app** and select **Tonsu Drive**. The exact menu name may vary by head unit. Press Home to open it. You can return to the stock launcher through the same default Home app setting. An existing debug install signed with the development key may need to be uninstalled before installing the beta; uninstalling clears its local data.
 
