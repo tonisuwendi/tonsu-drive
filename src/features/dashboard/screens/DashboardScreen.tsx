@@ -333,7 +333,7 @@ export function DashboardScreen({
     preferences.tripCompletionDelayMinutes,
   ]);
   const gps = useGpsSpeed(!!tripComputer || (!isPlaying && !previewActive));
-  useAutomaticScene(
+  const motionEvidence = useAutomaticScene(
     preferences.automaticDriving && !isPlaying && !previewActive,
     gps.sample,
     scene,
@@ -665,6 +665,8 @@ export function DashboardScreen({
           onOpenTrip={tripComputer ? openTrip : undefined}
           onOpenMusic={() => openTonsuMusic()}
           driving={driving}
+          scene={scene}
+          motionEvidence={motionEvidence}
         />
       )}
       {tripTab && (

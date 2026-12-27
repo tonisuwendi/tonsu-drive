@@ -23,6 +23,7 @@ import { VehicleStage } from '../src/features/dashboard/components/VehicleStage'
 import { noDrivingInformation } from '../src/features/driving/drivingInformation';
 import { useGpsSpeed } from '../src/features/speed/useGpsSpeed';
 import { monotonicNow } from '../src/features/speed/monotonicTime';
+import { gpsSpeed } from '../src/features/speed/gpsSpeed';
 import { activeMedia } from '../src/features/media/activeMedia';
 import {
   decodePreferences,
@@ -54,6 +55,29 @@ jest.mock('../src/features/media/activeMedia', () => ({
 }));
 
 jest.mock('../src/features/speed/useGpsSpeed');
+jest.mock('../src/features/speed/gpsSpeed', () => ({
+  ...jest.requireActual('../src/features/speed/gpsSpeed'),
+  gpsSpeed: {
+    getDiagnostics: jest.fn().mockResolvedValue(
+      JSON.stringify({
+        permission: 'Precise granted',
+        provider: 'gps',
+        providerEnabled: true,
+        receivingUpdates: true,
+        updateCount: 3,
+        lastFixAgeMs: 100,
+        horizontalAccuracyM: 0.5,
+        hasSpeed: true,
+        rawSpeedMps: 5.5,
+        speedAccuracyMps: null,
+        validatedKmh: 19.8,
+        validationStatus: 'available',
+        rejectionReason: null,
+      }),
+    ),
+    copyDiagnostics: jest.fn(),
+  },
+}));
 const gps = jest.mocked(useGpsSpeed);
 const read = jest.mocked(dashboardDevice!.readLauncherPreferences);
 const write = jest.mocked(dashboardDevice!.writeLauncherPreferences);
@@ -292,6 +316,26 @@ test('Android System opens the debug diagnostics screen without starting monitor
   expect(JSON.stringify(tree.toJSON())).toContain('Monitoring paused');
   await press('Back to System');
   expect(button('Open performance diagnostics')).toBeDefined();
+});
+
+test('GPS diagnostics shows optional accuracy as unavailable and copies no coordinates', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await act(async () => {
+    tree = create(app());
+  });
+  await press('Tonsu Drive Settings');
+  await press('System');
+  await press('Open GPS diagnostics');
+  const screen = JSON.stringify(tree.toJSON());
+  expect(screen).toContain('GPS Diagnostics');
+  expect(screen).toContain('Precise granted');
+  expect(screen).toContain('19.8 km/h');
+  expect(screen).toContain('Unavailable');
+  await press('Copy Summary');
+  const summary = jest.mocked(gpsSpeed!.copyDiagnostics).mock.calls[0][0];
+  expect(summary).toContain('Speed accuracy: Unavailable');
+  expect(summary).toContain('Movement evidence: Unknown');
+  expect(summary).not.toMatch(/latitude|longitude|coordinates/i);
 });
 
 test('system and about actions use Android status, settings intents and project links', async () => {

@@ -46,6 +46,14 @@ internal class GpsPipeline private constructor(private val context: Context) : L
   private var acquisitionEndsAt = 0L
   private var newestSeenNanos = 0L
   private var reading = GpsReading("unavailable")
+  private var updateCount = 0L
+  private var lastUpdateAtNanos = 0L
+  private var lastFixNanos = 0L
+  private var lastHorizontalAccuracy: Float? = null
+  private var lastHasSpeed = false
+  private var lastRawSpeed: Float? = null
+  private var lastSpeedAccuracy: Float? = null
+  private var lastRejection: String? = null
   private var service: TripTrackingService? = null
   private var servicePending = false
   private var retryServiceAt = 0L
@@ -61,6 +69,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       if (!watching) return
       reconcile()
       if ((reading.kmh != null || reading.position != null) && reading.remainingMs() <= 0) {
+        lastRejection = "Fix expired"
         unavailable("unavailable")
       } else if (reading.positionStatus == "waiting" && now() >= acquisitionEndsAt) {
         reading = reading.copy(positionStatus = "unavailable")
@@ -121,6 +130,31 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       put("gps", gpsStatus)
       put("active", trip.snapshot(now)?.toJson())
       put("historyRevision", historyRevision)
+    }.toString()
+  }
+
+  /** Read-only diagnostics from the same listener; no coordinates or history. */
+  fun diagnostics(): String {
+    val providerExists = try { manager?.allProviders?.contains(LocationManager.GPS_PROVIDER) == true }
+      catch (_: RuntimeException) { false }
+    val providerEnabled = try { providerExists && manager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true }
+      catch (_: RuntimeException) { false }
+    val ageMs = if (lastFixNanos > 0) (SystemClock.elapsedRealtimeNanos() - lastFixNanos) / 1e6 else null
+    return JSONObject().apply {
+      put("permission", if (precise()) "Precise granted" else "Precise required")
+      put("provider", if (providerExists) LocationManager.GPS_PROVIDER else "Unavailable")
+      put("providerEnabled", providerEnabled)
+      put("receivingUpdates", listening && lastUpdateAtNanos > 0 &&
+        (SystemClock.elapsedRealtimeNanos() - lastUpdateAtNanos) / 1e6 < GpsSpeedPolicy.FRESH_MS)
+      put("updateCount", updateCount)
+      put("lastFixAgeMs", ageMs ?: JSONObject.NULL)
+      put("horizontalAccuracyM", lastHorizontalAccuracy ?: JSONObject.NULL)
+      put("hasSpeed", lastHasSpeed)
+      put("rawSpeedMps", lastRawSpeed ?: JSONObject.NULL)
+      put("speedAccuracyMps", lastSpeedAccuracy ?: JSONObject.NULL)
+      put("validatedKmh", reading.kmh?.takeIf { reading.remainingMs() > 0 } ?: JSONObject.NULL)
+      put("validationStatus", reading.status)
+      put("rejectionReason", lastRejection ?: JSONObject.NULL)
     }.toString()
   }
 
@@ -251,7 +285,16 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     if (!canUseLocation()) { reconcile(); return }
     val stamp = location.elapsedRealtimeNanos
     val ageMs = (SystemClock.elapsedRealtimeNanos() - stamp) / 1e6
+    updateCount++
+    lastUpdateAtNanos = SystemClock.elapsedRealtimeNanos()
+    lastFixNanos = stamp
+    lastHorizontalAccuracy = if (location.hasAccuracy()) location.accuracy else null
+    lastHasSpeed = location.hasSpeed()
+    lastRawSpeed = location.speed.takeIf { lastHasSpeed }
+    lastSpeedAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy())
+      location.speedAccuracyMetersPerSecond else null
     if (stamp <= newestSeenNanos) {
+      lastRejection = "Out-of-order fix"
       // A cached fix cannot replace newer speed data or confirm continued motion.
       if (ageMs >= GpsSpeedPolicy.FRESH_MS && trip.hasFix) {
         trip.interrupt()
@@ -260,18 +303,17 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       return
     }
     if (ageMs in 0.0..<GpsSpeedPolicy.FRESH_MS.toDouble()) newestSeenNanos = stamp
-    val speedError = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy()) {
-      location.speedAccuracyMetersPerSecond
-    } else null
-    val valid = location.provider == LocationManager.GPS_PROVIDER && GpsSpeedPolicy.valid(
+    val speedError = lastSpeedAccuracy
+    val rejection = if (location.provider != LocationManager.GPS_PROVIDER) "Unexpected provider" else GpsSpeedPolicy.rejection(
       ageMs, location.hasSpeed(), location.speed,
-      if (location.hasAccuracy()) location.accuracy else null,
-      speedError, Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+      lastHorizontalAccuracy, speedError,
     )
+    if (rejection != null) lastRejection = rejection
+    val valid = rejection == null
     @Suppress("DEPRECATION")
     val mock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else location.isFromMockProvider
     val simulated = mock || Build.HARDWARE in listOf("ranchu", "goldfish")
-    if (simulated && !BuildConfig.DEBUG) { unavailable("unavailable"); return }
+    if (simulated && !BuildConfig.DEBUG) { lastRejection = "Simulated fix"; unavailable("unavailable"); return }
     val position = if (!simulated && location.provider == LocationManager.GPS_PROVIDER &&
       ageMs >= 0 && ageMs < GpsSpeedPolicy.FRESH_MS &&
       location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0

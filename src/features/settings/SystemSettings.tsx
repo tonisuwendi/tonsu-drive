@@ -12,12 +12,14 @@ export function SystemSettings({
   onOpenPlayback,
   onOpenVideoPlayback,
   onOpenPerformance,
+  onOpenGpsDiagnostics,
 }: {
   onRunSetup?: () => void;
   onOpenMusic?: () => void;
   onOpenMediaLibrary?: () => void;
   onOpenPlayback?: () => void;
   onOpenPerformance?: () => void;
+  onOpenGpsDiagnostics?: () => void;
   onOpenVideoPlayback?: () => void;
 }) {
   const { savingSetup } = useLauncherPreferences();
@@ -69,6 +71,14 @@ export function SystemSettings({
           </SettingsRow>
         )}
       </SettingsGroup>
+      {Platform.OS === 'android' && onOpenGpsDiagnostics && (
+        <SettingsRow title="GPS Diagnostics">
+          <SettingsAction
+            label="Open GPS diagnostics"
+            onPress={onOpenGpsDiagnostics}
+          />
+        </SettingsRow>
+      )}
       {__DEV__ && Platform.OS === 'android' && (
         <>
           {onOpenMediaLibrary && (

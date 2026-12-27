@@ -31,7 +31,13 @@ Acceptance requires:
 - GPS provider, `hasSpeed()`, and finite nonnegative speed (including zero).
 - Monotonic `elapsedRealtimeNanos` sample age in `[0, 3000)` ms. Old/out-of-order updates cannot replace a newer fix; invalid future timestamps cannot poison ordering.
 - `hasAccuracy()` and finite horizontal uncertainty between 0 and 25 m.
-- On API 26+, `hasSpeedAccuracy()` and finite speed uncertainty between 0 and 1 m/s. Missing uncertainty is rejected on those versions. API 24–25 lack this field and use the remaining checks.
+- When Android reports speed uncertainty, it must be finite and between 0 and 1 m/s. Missing optional speed uncertainty does not reject an otherwise valid speed fix, including a measured zero. API 24–25 do not expose this field.
+
+## M8.1 compatibility and diagnostics
+
+Physical ORCA G3 observations exposed a code-level compatibility defect: the previous policy required `hasSpeedAccuracy()` on Android 8+ even though this metadata is optional. The ORCA GPSTest observation of missing speed accuracy makes this a plausible explanation for the head unit's unavailable speed, but only an on-device Tonsu Drive diagnostic reading can confirm that it is the actual cause. Reported speed accuracy, when present, still uses the same 1 m/s limit. Missing `hasSpeed()`, stale or out-of-order fixes, and missing or poor horizontal accuracy remain invalid. Missing bearing accuracy does not participate in speed validation; it only limits course display.
+
+Open **Settings → System → GPS Diagnostics** in debug or signed release builds. It reads the existing GPS pipeline once per second while the screen is open; it does not add a location listener. The screen shows permission, GPS provider and enabled state, update receipt and count, fix age, horizontal accuracy, raw speed and `hasSpeed`, optional speed accuracy, validated speed, status and latest rejection, plus automatic driving, scene and movement evidence. **Copy Summary** copies only these fields and excludes coordinates and location history. Trip data and scene timing are unchanged.
 
 These are conservative application thresholds, not a claim of instrument certification. Android speed uncertainty is a 68th-percentile estimate. See the [Android Location API](https://developer.android.com/reference/android/location/Location) for the underlying field semantics.
 
@@ -76,7 +82,7 @@ Validated on 2026-12-24:
 
 For manual emulator velocity testing, `adb emu help geo fix` documents the optional final velocity argument in **knots**, not m/s. Example: `adb emu geo fix 106.8456 -6.2088 0 10 10` represents about 18.52 km/h. Allow time for a fresh GNSS report. A point injection may keep generating fresh stationary reports; simply ceasing console commands is not a reliable stale-update test. Native/JS deadline tests cover stale timestamps deterministically.
 
-No physical ORCA G3 testing has been performed. GNSS antenna reception, receiver field availability, speed uncertainty quality, platform-specific lifecycle behavior, and real driving responsiveness still require physical validation. The strict accuracy policy can legitimately keep speed unavailable on receivers that omit speed uncertainty. Emulator and automated results do not establish ORCA hardware compatibility or real-world speed accuracy.
+The original milestone had no physical ORCA G3 testing. Subsequent v1.0.0-beta.1 physical testing found the head unit stayed in Showroom while GPSTest measured changing speed. M8.1 diagnostics and the optional metadata fix still require a new signed APK drive test on the ORCA G3 to establish the actual rejection reason and verify driving and return transitions.
 
 ## Unused-code cleanup
 

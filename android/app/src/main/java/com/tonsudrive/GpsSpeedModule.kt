@@ -2,6 +2,9 @@ package com.tonsudrive
 
 import android.os.Handler
 import android.os.Looper
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
@@ -39,6 +42,13 @@ class GpsSpeedModule(private val context: ReactApplicationContext) :
   @ReactMethod fun removeListeners(count: Double) = Unit
   @ReactMethod fun start() { handler.post { requested = true; reconcile() } }
   @ReactMethod fun stop() { handler.post { requested = false; reconcile() } }
+  @ReactMethod fun getDiagnostics(promise: Promise) {
+    handler.post { promise.resolve(GpsPipeline.get(context).diagnostics()) }
+  }
+  @ReactMethod fun copyDiagnostics(summary: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Tonsu Drive GPS Diagnostics", summary))
+  }
 
   @ReactMethod fun getPreviewDrivingFix(startedAt: Double, promise: Promise) {
     handler.post {

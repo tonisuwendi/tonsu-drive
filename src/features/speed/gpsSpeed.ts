@@ -15,9 +15,26 @@ export type GpsEvent = DrivingFix & {
   expiresInMs: number;
   emittedAt: number;
 };
+export type GpsDiagnostics = {
+  permission: string;
+  provider: string;
+  providerEnabled: boolean;
+  receivingUpdates: boolean;
+  updateCount: number;
+  lastFixAgeMs: number | null;
+  horizontalAccuracyM: number | null;
+  hasSpeed: boolean;
+  rawSpeedMps: number | null;
+  speedAccuracyMps: number | null;
+  validatedKmh: number | null;
+  validationStatus: GpsStatus;
+  rejectionReason: string | null;
+};
 type GpsBridge = {
   start(): void;
   stop(): void;
+  getDiagnostics(): Promise<string>;
+  copyDiagnostics(summary: string): void;
   getPreviewDrivingFix?(startedAt: number): Promise<DrivingFix | null>;
   addListener(event: string): void;
   removeListeners(count: number): void;

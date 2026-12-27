@@ -12,11 +12,21 @@ internal object GpsSpeedPolicy {
     speedMps: Float,
     horizontalErrorM: Float?,
     speedErrorMps: Float?,
-    requiresSpeedAccuracy: Boolean,
-  ): Boolean = ageMs.isFinite() && ageMs >= 0 && ageMs < FRESH_MS &&
-    hasSpeed && speedMps.isFinite() && speedMps >= 0 &&
-    horizontalErrorM != null && horizontalErrorM.isFinite() &&
-    horizontalErrorM >= 0 && horizontalErrorM <= MAX_HORIZONTAL_ERROR_M &&
-    (!requiresSpeedAccuracy || (speedErrorMps != null && speedErrorMps.isFinite() &&
-      speedErrorMps >= 0 && speedErrorMps <= MAX_SPEED_ERROR_MPS))
+  ): Boolean = rejection(ageMs, hasSpeed, speedMps, horizontalErrorM, speedErrorMps) == null
+
+  fun rejection(
+    ageMs: Double,
+    hasSpeed: Boolean,
+    speedMps: Float,
+    horizontalErrorM: Float?,
+    speedErrorMps: Float?,
+  ): String? = when {
+    !ageMs.isFinite() || ageMs < 0 || ageMs >= FRESH_MS -> "Stale or invalid fix time"
+    !hasSpeed -> "Speed not reported"
+    !speedMps.isFinite() || speedMps < 0 -> "Invalid speed"
+    horizontalErrorM == null -> "Horizontal accuracy unavailable"
+    !horizontalErrorM.isFinite() || horizontalErrorM < 0 || horizontalErrorM > MAX_HORIZONTAL_ERROR_M -> "Horizontal accuracy exceeds limit"
+    speedErrorMps != null && (!speedErrorMps.isFinite() || speedErrorMps < 0 || speedErrorMps > MAX_SPEED_ERROR_MPS) -> "Speed accuracy exceeds limit"
+    else -> null
+  }
 }

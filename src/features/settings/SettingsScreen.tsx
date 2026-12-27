@@ -40,6 +40,9 @@ import type { TripTab } from '../trip/TripComputerScreen';
 import { tripComputer } from '../trip/trips';
 import { DashboardSettings } from './DashboardSettings';
 import { SystemSettings } from './SystemSettings';
+import { GpsDiagnosticsScreen } from '../speed/GpsDiagnosticsScreen';
+import type { SceneState } from '../dashboard/state/sceneMachine';
+import type { MotionPolicy } from '../speed/motionPolicy';
 import { useApplicationVersion } from './useLauncherSystem';
 
 const MediaLibraryTest:
@@ -307,6 +310,8 @@ export function SettingsScreen({
   onOpenTrip,
   onOpenMusic,
   driving = false,
+  scene = { phase: 'showroom' },
+  motionEvidence = null,
 }: {
   onClose: () => void;
   onReplay: () => void;
@@ -314,6 +319,8 @@ export function SettingsScreen({
   onOpenTrip?: (tab: TripTab) => void;
   onOpenMusic?: () => void;
   driving?: boolean;
+  scene?: SceneState;
+  motionEvidence?: ReturnType<MotionPolicy['update']> | null;
 }) {
   const { colors } = useTheme();
   const { storageError, retrySave } = useLauncherPreferences();
@@ -323,9 +330,12 @@ export function SettingsScreen({
     categories[0],
   );
   const [systemTool, setSystemTool] = useState<
-    'library' | 'playback' | 'videoPlayback' | 'performance'
+    'library' | 'playback' | 'videoPlayback' | 'performance' | 'gps'
   >();
-  const tool = __DEV__ && Platform.OS === 'android' ? systemTool : undefined;
+  const tool =
+    Platform.OS === 'android' && (systemTool === 'gps' || __DEV__)
+      ? systemTool
+      : undefined;
   const opacity = useRef(new Animated.Value(1)).current;
   const contentAnimation = useRef<Animated.CompositeAnimation | null>(null);
   const [reducedMotion, setReducedMotion] = useState(true);
@@ -479,6 +489,8 @@ export function SettingsScreen({
                 ? 'Video Playback Test'
                 : tool === 'performance'
                 ? 'Performance Diagnostics'
+                : tool === 'gps'
+                ? 'GPS Diagnostics'
                 : category.name}
             </AppText>
             {tool ? (
@@ -512,6 +524,11 @@ export function SettingsScreen({
               <VideoPlaybackTest />
             ) : tool === 'performance' && PerformanceScreen ? (
               <PerformanceScreen />
+            ) : tool === 'gps' ? (
+              <GpsDiagnosticsScreen
+                scene={scene}
+                motionEvidence={motionEvidence}
+              />
             ) : (
               <ScrollView
                 key={category.id}
@@ -536,6 +553,7 @@ export function SettingsScreen({
                     onOpenPlayback={() => setSystemTool('playback')}
                     onOpenVideoPlayback={() => setSystemTool('videoPlayback')}
                     onOpenPerformance={() => setSystemTool('performance')}
+                    onOpenGpsDiagnostics={() => setSystemTool('gps')}
                   />
                 )}
                 {category.id === 'about' && <AboutSettings />}

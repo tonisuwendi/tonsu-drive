@@ -1,5 +1,5 @@
 import { monotonicNow } from '../../speed/monotonicTime';
-import { useEffect, useRef, type Dispatch } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import { AppState } from 'react-native';
 import { MotionPolicy, type MotionSample } from '../../speed/motionPolicy';
 import type { SceneAction, SceneState } from '../state/sceneMachine';
@@ -13,10 +13,14 @@ export function useAutomaticScene(
 ) {
   const policy = useRef(new MotionPolicy()).current;
   const evidence = useRef<ReturnType<MotionPolicy['update']> | null>(null);
+  const [diagnosticEvidence, setDiagnosticEvidence] = useState<ReturnType<
+    MotionPolicy['update']
+  > | null>(null);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', () => {
       policy.reset();
       evidence.current = null;
+      setDiagnosticEvidence(null);
     });
     return () => {
       subscription.remove();
@@ -26,6 +30,7 @@ export function useAutomaticScene(
   useEffect(() => {
     policy.reset();
     evidence.current = null;
+    setDiagnosticEvidence(null);
   }, [enabled, policy, stationaryTimeoutMs]);
   useEffect(() => {
     evidence.current = policy.update(
@@ -33,6 +38,7 @@ export function useAutomaticScene(
       monotonicNow(),
       stationaryTimeoutMs,
     );
+    setDiagnosticEvidence(evidence.current);
   }, [enabled, sample, policy, stationaryTimeoutMs]);
   useEffect(() => {
     const result = evidence.current;
@@ -50,4 +56,5 @@ export function useAutomaticScene(
       }
     }
   }, [enabled, sample, scene, dispatch, stationaryTimeoutMs]);
+  return diagnosticEvidence;
 }
