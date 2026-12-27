@@ -11,10 +11,11 @@ import com.tonsudrive.library.MediaLibrary
 import com.tonsudrive.library.resolveEffectiveArtist
 import com.tonsudrive.library.resolveEffectiveTitle
 import java.io.FileNotFoundException
+import java.io.IOException
 
 internal data class ResolvedItem(val ref: QueueRef, val media: MediaEntry?, val failure: PlaybackFailure?) {
   fun item(): MediaItem = MediaItem.Builder().setMediaId(ref.id)
-    .setUri(media?.uri ?: "tonsu-unavailable://queue/${ref.id}")
+    .setUri(media?.uri?.takeIf { failure == null } ?: "tonsu-unavailable://queue/${ref.id}")
     .setMediaMetadata(MediaMetadata.Builder()
       .setTitle(resolveEffectiveTitle(media?.metadata?.title, media?.filename))
       .setArtist(resolveEffectiveArtist(media?.metadata?.artist))
@@ -52,7 +53,7 @@ internal class PlaybackResolver(private val context: Context) : AutoCloseable {
         ref.id == verifyId -> verifyUri(Uri.parse(media.uri))
         else -> null
       }
-      ResolvedItem(ref, media?.takeIf { failure == null }, failure)
+      ResolvedItem(ref, media, failure)
     }
   }
 
@@ -63,6 +64,8 @@ internal class PlaybackResolver(private val context: Context) : AutoCloseable {
     permissionDenied
   } catch (_: FileNotFoundException) {
     missingMedia
+  } catch (_: IOException) {
+    temporaryIoFailure
   } catch (_: RuntimeException) {
     unknownFailure
   }

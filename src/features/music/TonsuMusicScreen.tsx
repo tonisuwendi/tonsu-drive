@@ -12,6 +12,7 @@ import { AppText } from '../../components/ui/AppText';
 import { useTheme } from '../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../design-system/tokens';
 import { useVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
+import { PlaybackSkipNotice } from '../playback/PlaybackSkipNotice';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { resolveAmbientPalette } from './ambientPalette';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
@@ -289,6 +290,12 @@ function TonsuMusicShell({
           onOpenNowPlaying={() => switchTab('nowPlaying', true)}
         />
       )}
+
+      <PlaybackSkipNotice
+        notice={session.skipNotice}
+        visible={visible && !feedback.toast}
+        bottom={toastBottom}
+      />
 
       {/* Lightweight non-blocking feedback toast */}
       {feedback.toast && (

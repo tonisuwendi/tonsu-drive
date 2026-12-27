@@ -71,6 +71,11 @@ export interface PlaybackError {
     | 'permissionDenied'
     | 'missingMedia'
     | 'unsupportedMedia'
+    | 'malformedMedia'
+    | 'unrecognizedMedia'
+    | 'decoderInitialization'
+    | 'recoverableDecoder'
+    | 'temporaryIo'
     | 'noPlayableAudioTrack'
     | 'noPlayableVideoTrack'
     | 'decoderError'
@@ -79,6 +84,14 @@ export interface PlaybackError {
     | 'backgroundStartDenied'
     | 'unknown';
   message: string;
+  exhausted?: boolean;
+}
+
+export interface PlaybackSkip {
+  id: string;
+  title?: string | null;
+  code: PlaybackError['code'];
+  count: number;
 }
 
 export interface PlaybackState {
@@ -122,6 +135,7 @@ export interface PlaybackState {
   /** Comparable monotonic SystemClock.elapsedRealtime() ms of last genuine playback activity. */
   lastActivityElapsedMs?: number;
   error?: PlaybackError;
+  skipNotice?: PlaybackSkip;
 }
 
 export const playbackRef = (entry: MediaEntry): PlaybackMediaRef => ({

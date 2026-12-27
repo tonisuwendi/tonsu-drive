@@ -94,9 +94,7 @@ export function VideoPlayerView({
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const errorFromPreviousSurface =
-    !session.surfaceReady &&
-    (session.error?.code === 'videoDecoderError' ||
-      session.error?.code === 'surfaceUnavailable');
+    !session.surfaceReady && session.error?.code === 'surfaceUnavailable';
   const waitingForSurface =
     !session.surfaceReady &&
     (errorFromPreviousSurface ||
@@ -310,10 +308,17 @@ export function VideoPlayerView({
       : Math.max(0, session.queueSize - 1),
   );
 
+  const terminalError =
+    current &&
+    (session.status === 'error' || session.status === 'sourceUnavailable') &&
+    !errorFromPreviousSurface
+      ? session.error
+      : undefined;
+  const errorDescription = terminalError
+    ? friendlyPlaybackError({ ...terminalError, exhausted: false })
+    : null;
   const errorMessage =
-    session.actionError ??
-    presentationError ??
-    (errorFromPreviousSurface ? null : friendlyPlaybackError(session.error));
+    errorDescription ?? session.actionError ?? presentationError;
 
   const repeatLabel =
     session.repeat === 1
@@ -433,7 +438,9 @@ export function VideoPlayerView({
             testID="fullscreen-video-surface"
             active
             aspect={preferences.videoAspect}
-            interactionEnabled={!popup && (!queueOpen || splitActive)}
+            interactionEnabled={
+              !terminalError && !popup && (!queueOpen || splitActive)
+            }
             gesturesEnabled={preferences.videoGestures}
             immersive={!queueOpen && !effectiveControlsVisible}
             subtitleInset={splitActive ? 0 : bottomOverlayHeight}
@@ -454,6 +461,86 @@ export function VideoPlayerView({
               <AppText style={styles.mixedAudioTitle}>{title}</AppText>
               <AppText variant="caption" style={styles.mixedAudioSub}>
                 Playing audio track in queue
+              </AppText>
+            </View>
+          )}
+
+          {terminalError && (
+            <View
+              testID="video-error-placeholder"
+              pointerEvents="box-none"
+              style={[StyleSheet.absoluteFill, styles.errorViewport]}
+            >
+              <View style={styles.errorContent} pointerEvents="box-none">
+                <View style={styles.errorIcon} accessible={false}>
+                  <MusicIcon name="videoAudio" size={34} color="#C6D5ED" />
+                  <View style={styles.errorIconBadge}>
+                    <MusicIcon name="close" size={12} color="#F5F7FA" />
+                  </View>
+                </View>
+                <AppText accessibilityRole="header" style={styles.errorTitle}>
+                  {isAudioTrackInMixedQueue
+                    ? 'Unable to play audio'
+                    : 'Unable to play video'}
+                </AppText>
+                <AppText
+                  accessibilityLiveRegion="polite"
+                  style={styles.errorText}
+                >
+                  {terminalError.exhausted
+                    ? `${errorDescription} No playable media remaining.`
+                    : errorDescription}
+                </AppText>
+                <View style={styles.errorActions}>
+                  {!waitingForSurface && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        bumpInteraction();
+                        session.controls.play();
+                      }}
+                      style={[
+                        styles.errorAction,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    >
+                      <AppText
+                        variant="label"
+                        style={{ color: colors.accentContrast }}
+                      >
+                        Retry
+                      </AppText>
+                    </Pressable>
+                  )}
+                  {session.hasNext && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        bumpInteraction();
+                        session.controls.next();
+                      }}
+                      style={[styles.errorAction, styles.errorSecondaryAction]}
+                    >
+                      <AppText variant="label" style={styles.pillText}>
+                        Next video
+                      </AppText>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </View>
+          )}
+
+          {splitActive && !terminalError && errorMessage && (
+            <View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, styles.centerArea]}
+            >
+              <AppText
+                accessibilityLiveRegion="polite"
+                style={[styles.errorText, styles.inlineError]}
+              >
+                {errorMessage}
               </AppText>
             </View>
           )}
@@ -560,46 +647,20 @@ export function VideoPlayerView({
               </View>
 
               {/* Center Transport Controls */}
-              <View pointerEvents="box-none" style={styles.centerArea}>
-                {errorMessage ? (
-                  <View testID="video-player-error" style={styles.errorCard}>
-                    <AppText style={styles.errorText}>{errorMessage}</AppText>
-                    <View style={styles.errorActions}>
-                      {session.hasNext && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => {
-                            bumpInteraction();
-                            session.controls.next();
-                          }}
-                          style={[
-                            styles.errorActionBtn,
-                            { backgroundColor: colors.accent },
-                          ]}
-                        >
-                          <AppText
-                            variant="label"
-                            style={{ color: colors.accentContrast }}
-                          >
-                            Next video
-                          </AppText>
-                        </Pressable>
-                      )}
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={handleBack}
-                        style={styles.errorSecondaryBtn}
-                      >
-                        <AppText variant="label" style={styles.pillText}>
-                          Back to Library
-                        </AppText>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : (
-                  transportRow(false)
-                )}
-              </View>
+              {!terminalError && (
+                <View pointerEvents="box-none" style={styles.centerArea}>
+                  {errorMessage ? (
+                    <AppText
+                      accessibilityLiveRegion="polite"
+                      style={[styles.errorText, styles.inlineError]}
+                    >
+                      {errorMessage}
+                    </AppText>
+                  ) : (
+                    transportRow(false)
+                  )}
+                </View>
+              )}
 
               {/* Bottom Controls Area: Straight Seek Bar + Shuffle / Repeat / Queue */}
               <View
@@ -1119,40 +1180,64 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.94 }],
     backgroundColor: 'rgba(255, 255, 255, 0.20)',
   },
-  errorCard: {
-    backgroundColor: 'rgba(12, 16, 24, 0.88)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    borderRadius: radius.md,
-    padding: spacing.lg,
+  errorViewport: {
+    backgroundColor: '#0B1018',
     alignItems: 'center',
-    gap: spacing.md,
-    maxWidth: 440,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
   },
-  errorText: {
-    color: '#F5F7FA',
-    fontSize: 15,
-    lineHeight: 21,
-    textAlign: 'center',
-  },
-  errorActions: {
-    flexDirection: 'row',
+  errorContent: {
+    width: '100%',
+    maxWidth: 460,
     alignItems: 'center',
     gap: spacing.sm,
   },
-  errorActionBtn: {
-    minHeight: 44,
-    paddingHorizontal: spacing.md + 4,
-    borderRadius: radius.pill,
+  errorIcon: {
+    width: 48,
+    height: 44,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  errorSecondaryBtn: {
-    minHeight: 44,
+  errorIconBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 2,
+    borderRadius: radius.pill,
+    padding: 3,
+    backgroundColor: '#323D50',
+  },
+  errorTitle: {
+    color: '#F5F7FA',
+    fontSize: 23,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  errorText: {
+    color: '#C6D5ED',
+    fontSize: 16,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  inlineError: {
+    backgroundColor: '#0B1018',
+    padding: spacing.sm,
+    borderRadius: radius.md,
+  },
+  errorActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  errorAction: {
+    minHeight: touchTarget.minimum,
+    minWidth: 96,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    alignItems: 'center',
     justifyContent: 'center',
   },
+  errorSecondaryAction: { backgroundColor: '#273244' },
   bottomBar: {
     gap: spacing.xs,
   },

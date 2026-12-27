@@ -7,6 +7,7 @@ import { radius, spacing, touchTarget } from '../../design-system/tokens';
 import { useVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import type { MediaEntry } from '../media-library/mediaLibrary';
+import { PlaybackSkipNotice } from '../playback/PlaybackSkipNotice';
 import type { VideoPlaybackRequest } from '../playback/playback';
 import { MusicIcon, type MusicIconName } from '../music/components/MusicIcon';
 import { VideoActionSheet } from './components/VideoActionSheet';
@@ -272,6 +273,13 @@ function TonsuVideoShell({
           />
         </View>
       )}
+      <PlaybackSkipNotice
+        notice={session.skipNotice}
+        visible={visualsVisible && (!feedback.toast || playerOpen)}
+        bottom={
+          playerOpen ? Math.max(insets.bottom, 14) + 110 : 14 + insets.bottom
+        }
+      />
     </View>
   );
 }

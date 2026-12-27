@@ -24,12 +24,14 @@ internal object VideoSurfaceRegistry {
   private var activeSurface: Surface? = null
   private var sizeObserver: ((width: Int, height: Int, pixelRatio: Float) -> Unit)? = null
   private var presentationObserver: ((String?, Long) -> Unit)? = null
+  private var frameObscuredObserver: ((Boolean) -> Unit)? = null
   private var cueObserver: ((List<Cue>) -> Unit)? = null
   private var ownerRevoked: (() -> Unit)? = null
   private var listener: Listener? = null
   private var interactiveEntry: String? = null
   private var generation = 0L
   private var cues = emptyList<Cue>()
+  private var frameObscured = false
   private var lastVideoWidth = 0
   private var lastVideoHeight = 0
   private var lastPixelRatio = 1f
@@ -63,6 +65,7 @@ internal object VideoSurfaceRegistry {
     onVideoSize: (width: Int, height: Int, pixelRatio: Float) -> Unit,
     onPresentation: (String?, Long) -> Unit,
     onCues: (List<Cue>) -> Unit,
+    onFrameObscured: (Boolean) -> Unit,
     onRevoked: () -> Unit,
   ): Boolean {
     if ((ownership.activeOwnerId ?: ownerId) > ownerId) return false
@@ -72,6 +75,7 @@ internal object VideoSurfaceRegistry {
     sizeObserver = onVideoSize
     presentationObserver = onPresentation
     cueObserver = onCues
+    frameObscuredObserver = onFrameObscured
     ownerRevoked = onRevoked
     if (changed && previousSurface != null) {
       activeSurface = null
@@ -80,6 +84,7 @@ internal object VideoSurfaceRegistry {
     onVideoSize(lastVideoWidth, lastVideoHeight, lastPixelRatio)
     onPresentation(interactiveEntry.takeIf { isSurfaceReady }, generation)
     onCues(if (isSurfaceReady) cues else emptyList())
+    onFrameObscured(frameObscured)
     return true
   }
 
@@ -116,6 +121,7 @@ internal object VideoSurfaceRegistry {
       sizeObserver = null
       presentationObserver = null
       cueObserver = null
+      frameObscuredObserver = null
       ownerRevoked = null
       if (wasReady || cleared != null) {
         listener?.onSurfaceUnavailable(cleared, hostPaused = false)
@@ -143,6 +149,12 @@ internal object VideoSurfaceRegistry {
     if (cues == next) return
     cues = next
     cueObserver?.invoke(next)
+  }
+
+  fun publishFrameObscured(obscured: Boolean) {
+    if (frameObscured == obscured) return
+    frameObscured = obscured
+    frameObscuredObserver?.invoke(obscured)
   }
 
   fun publishVideoSize(width: Int, height: Int, pixelRatio: Float) {

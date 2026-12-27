@@ -488,7 +488,52 @@ describe('unified presentation builders', () => {
     expect(offline?.playing).toBe(false);
     expect(offline?.canSeek).toBe(false);
     expect(offline?.canPlayPause).toBe(false);
-    expect(offline?.statusMessage).toContain('Storage disconnected');
+    expect(offline?.statusMessage).toContain('Media source unavailable');
+  });
+
+  test('shows queue exhaustion as non-playing with the failed occurrence and a safe message', () => {
+    const exhausted = buildInternalUnifiedSession({
+      ...pausedVideoState,
+      status: 'error',
+      playing: false,
+      playIntent: false,
+      buffering: false,
+      canSeek: false,
+      error: {
+        code: 'malformedMedia',
+        message: 'ParserException: /storage/private',
+        exhausted: true,
+      },
+    });
+    expect(exhausted).toMatchObject({
+      status: 'paused',
+      playing: false,
+      buffering: false,
+      canSeek: false,
+      canPlayPause: true,
+      builtInAppId: 'tonsu-video',
+      currentEntryId: pausedVideoState.current?.entryId,
+      statusMessage: 'No playable media remaining.',
+    });
+    expect(
+      buildInternalUnifiedSession({
+        ...internalPlayingState,
+        skipNotice: {
+          id: 'recovery-1',
+          title: 'Failed item',
+          code: 'malformedMedia',
+          count: 2,
+        },
+      }),
+    ).toMatchObject({
+      status: 'playing',
+      skipNotice: {
+        id: 'recovery-1',
+        title: 'Failed item',
+        code: 'malformedMedia',
+        count: 2,
+      },
+    });
   });
 
   test('preserves external metadata verbatim and represents STOPPED YouTube accurately without fake progress', () => {

@@ -4,6 +4,8 @@ import {
   playback,
   type PlaybackState,
 } from '../src/features/playback/playback';
+import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { PlaybackSkipNotice } from '../src/features/playback/PlaybackSkipNotice';
 import { usePlaybackState } from '../src/features/playback/usePlaybackState';
 
 jest.mock('../src/features/playback/playback', () => ({
@@ -124,4 +126,70 @@ test('native events supersede older snapshots and reconnect reports the current 
   }
   expect(remove).toHaveBeenCalledTimes(1);
   expect(appRemove).toHaveBeenCalledTimes(1);
+});
+
+test('a skip notice is dismissible and is announced only once across screens', async () => {
+  jest.useFakeTimers();
+  let tree!: ReactTestRenderer;
+  const notice = (id: string, visible = true, count = 1) => (
+    <ThemeProvider>
+      <PlaybackSkipNotice
+        notice={{
+          id,
+          count,
+          title: id === 'skip-1' ? 'Failed file.mp4' : null,
+          code: 'malformedMedia',
+        }}
+        visible={visible}
+        bottom={12}
+      />
+    </ThemeProvider>
+  );
+  const dismissButtons = () =>
+    tree.root.findAll(
+      button =>
+        button.props.accessibilityLabel === 'Dismiss playback notice' &&
+        typeof button.props.onPress === 'function',
+    );
+  try {
+    await act(async () => {
+      tree = create(notice('skip-1', false));
+    });
+    expect(dismissButtons()).toHaveLength(0);
+
+    await act(async () => tree.update(notice('skip-1')));
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(dismissButtons().length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ children: 'Skipped “Failed file.mp4”' })
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ children: 'This file could not be read.' })
+        .length,
+    ).toBeGreaterThan(0);
+    await act(async () => tree.update(notice('skip-1', true, 2)));
+    expect(
+      tree.root.findAllByProps({ children: '+1 more' }).length,
+    ).toBeGreaterThan(0);
+    await act(async () => dismissButtons()[0].props.onPress());
+    expect(dismissButtons()).toHaveLength(0);
+
+    await act(async () => tree.update(notice('skip-1', false)));
+    await act(async () => tree.update(notice('skip-1')));
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(dismissButtons()).toHaveLength(0);
+
+    await act(async () => tree.update(notice('skip-2')));
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(dismissButtons().length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ children: 'Skipped a media item' }).length,
+    ).toBeGreaterThan(0);
+    await act(async () => jest.advanceTimersByTime(4500));
+    expect(dismissButtons()).toHaveLength(0);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+    jest.useRealTimers();
+  }
 });

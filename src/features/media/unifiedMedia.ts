@@ -55,6 +55,7 @@ export type UnifiedMediaSession = {
   effectiveIndex?: number;
   canOpenApp: boolean;
   statusMessage?: string;
+  skipNotice?: PlaybackState['skipNotice'];
   preview?: boolean;
 };
 
@@ -320,6 +321,7 @@ export function buildInternalUnifiedSession(
     effectiveIndex: state.effectiveIndex ?? state.index,
     canOpenApp: true,
     statusMessage,
+    skipNotice: state.skipNotice,
   };
 }
 

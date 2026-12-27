@@ -114,9 +114,10 @@ export function friendlySourceName(source?: MediaSource | null): string | null {
 /** Calm, driver-friendly playback error message (no raw codes or technical jargon). */
 export function friendlyPlaybackError(error?: PlaybackError): string | null {
   if (!error) return null;
+  if (error.exhausted) return 'No playable media remaining.';
   switch (error.code) {
     case 'sourceUnavailable':
-      return 'Storage disconnected. Reconnect your drive to resume.';
+      return 'Media source unavailable. Reconnect your drive to resume.';
     case 'permissionDenied':
       return 'Storage access expired. Authorize this folder again in Folders.';
     case 'missingMedia':
@@ -126,12 +127,21 @@ export function friendlyPlaybackError(error?: PlaybackError): string | null {
     case 'noPlayableVideoTrack':
       return 'This file does not contain a playable video track.';
     case 'videoDecoderError':
-      return 'A video decoder error interrupted playback.';
+    case 'decoderError':
+    case 'recoverableDecoder':
+      return 'Unable to resume playback.';
+    case 'decoderInitialization':
+      return 'Unable to start playback on this device.';
+    case 'temporaryIo':
+      return 'Unable to read this file right now.';
+    case 'malformedMedia':
+      return 'This file could not be read.';
+    case 'unrecognizedMedia':
+      return 'This file is damaged or uses an unsupported format.';
     case 'surfaceUnavailable':
       return 'Open the video player to display video playback.';
     case 'unsupportedMedia':
-    case 'decoderError':
-      return 'This media format cannot be played on this device.';
+      return 'Unsupported media format.';
     case 'backgroundStartDenied':
       return 'Tap Play to resume audio playback.';
     default:

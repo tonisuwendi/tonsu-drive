@@ -65,6 +65,7 @@ export interface VideoSessionSnapshot {
   canWatchVideo: boolean;
   canListenAsAudio: boolean;
   error?: PlaybackError;
+  skipNotice?: PlaybackState['skipNotice'];
   connectionError?: string;
   actionError?: string;
 }
@@ -166,6 +167,9 @@ function sessionEqual(
     a.canListenAsAudio === b.canListenAsAudio &&
     a.connectionError === b.connectionError &&
     a.actionError === b.actionError &&
+    a.skipNotice?.id === b.skipNotice?.id &&
+    a.skipNotice?.count === b.skipNotice?.count &&
+    a.error?.exhausted === b.error?.exhausted &&
     a.error?.code === b.error?.code &&
     a.error?.message === b.error?.message &&
     a.current?.entryId === b.current?.entryId &&
@@ -218,6 +222,7 @@ function toSessionSnapshot(
     canWatchVideo: Boolean(state?.canWatchVideo),
     canListenAsAudio: state?.canListenAsAudio !== false,
     error: state?.error,
+    skipNotice: state?.skipNotice,
     connectionError,
     actionError,
   };

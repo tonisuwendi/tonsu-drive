@@ -14,6 +14,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ContentDataSource
@@ -22,6 +23,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.session.MediaSession
@@ -47,7 +50,11 @@ class TonsuPlaybackService : MediaSessionService() {
   private lateinit var player: ExoPlayer
   private val observers = mutableSetOf<MediaSession.ControllerInfo>()
   private val progress = Runnable { broadcastProgress() }
-  private val update = Runnable { broadcast() }
+  private var refreshSessionRecovery: (() -> Unit)? = null
+  private val update = Runnable {
+    refreshSessionRecovery?.invoke()
+    broadcast()
+  }
   private val storage = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = engine.verifyActive()
   }
@@ -61,7 +68,7 @@ class TonsuPlaybackService : MediaSessionService() {
         FragmentedMp4Extractor.FLAG_READ_MFRA_FOR_SEEK_MAP or
           FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX,
       )
-    val renderers = DefaultRenderersFactory(this)
+    val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
     if (Build.HARDWARE in listOf("ranchu", "goldfish")) {
       // The emulator's Goldfish AVC decoder can fail while flushing after seeks.
       // Prefer Android's software decoder for ordinary AVC on the emulator.
@@ -70,7 +77,7 @@ class TonsuPlaybackService : MediaSessionService() {
         if (mimeType == MimeTypes.VIDEO_H264 && !secure && !tunneling) {
           decoders.sortedBy { !it.softwareOnly }
         } else decoders
-      }.setEnableDecoderFallback(true)
+      }
     }
     player = ExoPlayer.Builder(this, renderers)
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
@@ -79,7 +86,11 @@ class TonsuPlaybackService : MediaSessionService() {
       .setMaxSeekToPreviousPositionMs(PREVIOUS_RESTART_MS)
       .setWakeMode(C.WAKE_MODE_LOCAL)
       // This engine serves only catalog content URIs. Even an internal bug cannot open an HTTP URL.
-      .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) }, extractors))
+      .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ContentDataSource(this) }, extractors)
+        .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(0) {
+          // Catalog content is local. Route failed reads to the occurrence-level retry budget.
+          override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
+        }))
       .build()
     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
       .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
@@ -92,6 +103,34 @@ class TonsuPlaybackService : MediaSessionService() {
     val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
       .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val transport = object : ForwardingSimpleBasePlayer(player) {
+      private var publishedFailure: PlaybackException? = null
+      private var publishedRecovery = false
+
+      override fun getState(): State {
+        val state = super.getState()
+        val failure = engine.sessionFailureMessage()
+        if (publishedFailure?.message != failure) {
+          publishedFailure = failure?.let { PlaybackException(it, null, PlaybackException.ERROR_CODE_UNSPECIFIED) }
+        }
+        publishedRecovery = engine.isRecoveringWithPlayIntent
+        if (publishedRecovery) {
+          return state.buildUpon().setPlayerError(null)
+            .setPlaybackState(Player.STATE_BUFFERING)
+            .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .build()
+        }
+        if (state.playbackState != Player.STATE_IDLE || (state.playerError == null && publishedFailure == null)) {
+          return state
+        }
+        // Keep transport commands available and publish only the engine's settled, safe message.
+        return state.buildUpon().setPlayerError(publishedFailure).build()
+      }
+
+      fun refreshRecovery() {
+        if (publishedFailure?.message != engine.sessionFailureMessage() ||
+          publishedRecovery != engine.isRecoveringWithPlayIntent) invalidateState()
+      }
+
       override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         engine.systemPlayIntent(playWhenReady)
         return Futures.immediateVoidFuture()
@@ -111,6 +150,7 @@ class TonsuPlaybackService : MediaSessionService() {
         return Futures.immediateVoidFuture()
       }
     }
+    refreshSessionRecovery = transport::refreshRecovery
     session = MediaSession.Builder(this, transport).setId("tonsudrive-local-playback")
       .setSessionActivity(activity).setCallback(callback).build()
     if (BuildConfig.DEBUG) PerformanceDiagnostics.playback = {
@@ -243,6 +283,7 @@ class TonsuPlaybackService : MediaSessionService() {
     unregisterReceiver(storage)
     main.removeCallbacksAndMessages(null)
     observers.clear()
+    refreshSessionRecovery = null
     engine.close()
     session?.release()
     session = null

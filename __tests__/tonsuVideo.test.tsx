@@ -2,6 +2,7 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  Dimensions,
   FlatList,
   Image,
   Modal,
@@ -755,6 +756,90 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
     expect(playback.suspendVideo).not.toHaveBeenCalled();
   });
 
+  test('shows one terminal placeholder in either layout and preserves the surface for explicit retry', async () => {
+    const previousDimensions = {
+      window: Dimensions.get('window'),
+      screen: Dimensions.get('screen'),
+    };
+    const landscape = { width: 1280, height: 720, scale: 1, fontScale: 1 };
+    Dimensions.set({ window: landscape, screen: landscape });
+    const failed: PlaybackState = {
+      ...playingVideoState,
+      status: 'error',
+      playing: false,
+      playIntent: false,
+      togglePauses: false,
+      buffering: false,
+      hasNext: false,
+      error: { code: 'unsupportedMedia', message: 'raw exception' },
+    };
+    const stateSpy = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: failed,
+        error: undefined,
+      });
+    function player() {
+      return (
+        <TestProviders>
+          <VideoProvider>
+            <VideoPlayerView onExit={jest.fn()} onListenAsAudio={jest.fn()} />
+          </VideoProvider>
+        </TestProviders>
+      );
+    }
+
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(player());
+      });
+      const surface = tree.root.findByType(VideoSurfaceView);
+      const placeholder = () =>
+        tree.root.findByProps({ testID: 'video-error-placeholder' });
+      expect(
+        placeholder().findAllByProps({ children: 'Unsupported media format.' })
+          .length,
+      ).toBeGreaterThan(0);
+      expect(
+        placeholder().findAllByProps({ children: 'Next video' }),
+      ).toHaveLength(0);
+      const retry = placeholder()
+        .findAllByProps({ accessibilityRole: 'button' })
+        .find(button => typeof button.props.onPress === 'function');
+      expect(retry).toBeDefined();
+      await act(async () => retry?.props.onPress());
+      expect(playback.play).toHaveBeenCalled();
+
+      await act(async () =>
+        tree.root.findByProps({ testID: 'video-queue-toggle' }).props.onPress(),
+      );
+      expect(
+        tree.root.findByProps({ testID: 'video-split-controls' }),
+      ).toBeDefined();
+      expect(placeholder()).toBeDefined();
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surface);
+
+      stateSpy.mockReturnValue({
+        state: {
+          ...failed,
+          error: undefined,
+          status: 'buffering',
+          buffering: true,
+        },
+        error: undefined,
+      });
+      await act(async () => tree.update(player()));
+      expect(
+        tree.root.findAllByProps({ testID: 'video-error-placeholder' }),
+      ).toHaveLength(0);
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surface);
+    } finally {
+      await act(async () => tree?.unmount());
+      Dimensions.set(previousDimensions);
+    }
+  });
+
   test('displays elapsed position even when duration is unknown and disables seeking cleanly', async () => {
     jest.spyOn(playbackHook, 'usePlaybackState').mockReturnValue({
       state: {
@@ -880,7 +965,7 @@ test('reopens dashboard video without a stale decoder error and only starts on e
     });
     expect(playback.playVisibleVideo).not.toHaveBeenCalled();
     expect(
-      tree.root.findAllByProps({ testID: 'video-player-error' }),
+      tree.root.findAllByProps({ testID: 'video-error-placeholder' }),
     ).toHaveLength(0);
     snapshot.mockReturnValue({
       state: { ...state, surfaceReady: true, status: 'loading' },
@@ -913,7 +998,7 @@ test('reopens dashboard video without a stale decoder error and only starts on e
       tree = create(render());
     });
     expect(
-      tree.root.findAllByProps({ testID: 'video-player-error' }),
+      tree.root.findAllByProps({ testID: 'video-error-placeholder' }),
     ).toHaveLength(0);
     snapshot.mockReturnValue({
       state: { ...state, surfaceReady: true },
@@ -928,12 +1013,17 @@ test('reopens dashboard video without a stale decoder error and only starts on e
     expect(playback.play).not.toHaveBeenCalled();
 
     snapshot.mockReturnValue({
-      state: { ...state, surfaceReady: true, error: staleError },
+      state: {
+        ...state,
+        status: 'error',
+        surfaceReady: true,
+        error: staleError,
+      },
       error: undefined,
     });
     await act(async () => tree.update(render()));
     expect(
-      tree.root.findByProps({ testID: 'video-player-error' }),
+      tree.root.findByProps({ testID: 'video-error-placeholder' }),
     ).toBeDefined();
   } finally {
     await act(async () => tree.unmount());

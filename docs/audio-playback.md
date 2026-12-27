@@ -16,13 +16,30 @@ The manifest declares a media playback foreground service and the corresponding 
 
 ExoPlayer uses media audio attributes and manages focus and noisy output changes. Android and Media3 handle interruptions and ducking. The engine tracks explicit pause and stop and cancels pending play preparation on those actions. Foreground service startup refusal pauses the player and asks the user to start playback from the app.
 
-## Audio-only mode and errors
+## Audio-only mode and playback recovery
 
-The player disables video and subtitle track selection across all entries and uses the original content URI. There is no surface in the service or UI. The player checks actual tracks at readiness and considers playback active only with selected audio. A video without audio produces a structured error. An unsupported decoder or malformed container gets its own failure category.
+Audio-only presentation disables video and subtitle selection and requires selected audio. Visible video requires a selected video track. A silent video can play in Tonsu Video. Catalog metadata and artwork are optional and never trigger playback recovery.
 
-For a failed item, the engine can advance to another queued occurrence in the current order. It keeps failed occurrence IDs until playback succeeds or the user explicitly changes transport. Repeat One does not trap failure recovery on the same item. If eligible occurrences are exhausted, the final failure is visible. Offline storage and denied access pause the session without advancing to another source. Reconnecting revalidates the expected source and keeps playback paused. An explicit Play retries the original occurrence and its retained position.
+| Failure                                               | Policy                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Malformed container or manifest                       | Skip if playback was requested.                                                                                                                                                                                            |
+| Unsupported container, codec, or decoder capabilities | Skip if playback was requested. When no extractor recognizes the bytes, report that the file may be damaged or unsupported.                                                                                                |
+| Decoder initialization or query failure               | Media3 can try other available decoders during initialization. After Media3 reports failure, advance the queue.                                                                                                            |
+| Recoverable decoder failure                           | Retry once for a reclaimed decoder, a codec exception that reports itself recoverable or transient, or a decoder failure associated with a recent video seek or surface change. Other decoding failures advance the queue. |
+| Missing file on an available source                   | Advance when playback was requested.                                                                                                                                                                                       |
+| Offline source or denied access                       | Pause on the same occurrence and keep its position and queue. Press Play after the original source is available.                                                                                                           |
+| Temporary read failure or I/O timeout                 | Retry once after checking the original source.                                                                                                                                                                             |
+| Unknown error                                         | Advance if playback was requested. If source verification times out, stop on the affected occurrence.                                                                                                                      |
 
-The file is opened on demand for playback and metadata comes from the catalog. The queue and session carry title, artist, and album where available. Metadata includes a slot for a future bounded artwork reference. No artwork blobs cross the bridge.
+An automatic retry waits at least 300 ms from failure. It uses the same player, source and occurrence at the retained position, with the same mode, shuffle, repeat, playback speed and applicable track overrides. A five-second deadline caps the recovery decision while the storage provider is unresponsive. Media3 reports local load failures to the engine without its default load retry sequence. Explicit playback attempts reset the retry budget. Successful playback resets it at the next existing five-second checkpoint once media position has advanced at least one second. Pause, Stop, manual selection, video ownership changes and audio focus loss cancel pending decisions.
+
+Failure traversal follows the effective shuffle or sequential order by occurrence ID. Repeat One uses forward-only traversal on failure. Repeat All can wrap to as-yet-unfailed occurrences in the current episode. The engine stops with an exhaustion message when a multi-item traversal has no eligible successor. Terminal errors keep the affected occurrence selected and retain the entire queue and library. A paused session never advances on failure.
+
+The dashboard card, Music and Video share a dismissible skip notice. It names the first failed occurrence, gives the reason and counts additional skips in the same episode. Terminal messages replace the skip notice. Background playback uses the existing MediaSession and exposes the terminal message through system media controls. Android decides whether to render the text. The latest skip can be shown when returning to Tonsu Drive. Eligible background video audio keeps Tonsu Video presentation. Hidden video without playable audio pauses until it can be viewed. A terminal video error covers the last frame in both player layouts until the renderer produces a frame for the active presentation. Retry and queue controls remain available. Normal pause, seeking and automatic recovery keep the current frame visible.
+
+The launcher reapplies its hidden status bar when the Activity regains window focus. Its dialogs inherit that setting. Android can still reveal the status bar temporarily with an edge swipe, and Video controls still govern the navigation bar in fullscreen.
+
+Codec availability and recovery depend on the Android device. On the emulator, the existing software-first AVC ordering applies. The deadline bounds the playback decision while Android is still waiting on a provider. USB reconnect policy and storage identity changes belong to M7.2.2. [Media3 player errors](https://developer.android.com/media/media3/exoplayer/listening-to-player-events#playback-errors) [Media3 decoder fallback](<https://developer.android.com/reference/androidx/media3/exoplayer/DefaultRenderersFactory#setEnableDecoderFallback(boolean)>)
 
 ## TypeScript controller
 
@@ -58,6 +75,32 @@ adb push /tmp/tonsu-playback-fixtures/. /sdcard/Movies/TonsuPhaseTwo/
 4. Seek, change shuffle and repeat, wait for a checkpoint, then force-stop and relaunch. Reopen the debug screen and confirm the queue is paused at a checkpoint. Repeat with the authorized folder temporarily renamed. Restore the original name and verify that Play becomes usable again without an audible auto-resume.
 5. Compare the dashboard, GPS display, Trip Computer, Settings, and dock with the existing launcher. Install the release build and verify that **Audio Playback Test** is absent from System settings.
 
+### M7.2.1 failure fixtures
+
+```sh
+mkdir -p /tmp/tonsu-m721-fixtures
+cd /tmp/tonsu-m721-fixtures
+ffmpeg -y -f lavfi -i anullsrc=r=48000:cl=mono -t 30 -c:a pcm_s16le m721-01-good.wav
+ffmpeg -y -f lavfi -i testsrc2=size=320x180:rate=15 -f lavfi -i anullsrc=r=48000:cl=mono -t 30 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest m721-01-good.mp4
+ffmpeg -y -f lavfi -i testsrc2=size=320x180:rate=15 -t 30 -c:v libx264 -pix_fmt yuv420p -an m721-02-silent.mp4
+printf 'synthetic invalid audio\n' > m721-03-bad.mp3
+printf 'synthetic invalid video\n' > m721-04-bad.mp4
+printf 'another synthetic invalid audio\n' > m721-05-bad.mp3
+ffmpeg -y -f lavfi -i testsrc2=size=320x180:rate=15 -t 3 -c:v ffv1 -an m721-06-ffv1.mkv
+adb shell mkdir -p /sdcard/Movies/TonsuM721
+adb push . /sdcard/Movies/TonsuM721/
+for file in m721-*; do
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Movies/TonsuM721/$file"
+done
+adb logcat -s TonsuPlayback:D
+```
+
+1. Rescan **Internal shared storage** in **Settings → System → Media Library Test**. In Music, search for `m721-` or use **Audio Playback Test** to mark an explicit queue. Start with both invalid MP3s followed by the WAV. Verify the WAV plays and all occurrences remain in the queue.
+2. Play the invalid MP3s only with Repeat Off and Repeat All. Verify the playhead stops and exhaustion is visible. Press Play explicitly. Test Repeat One with a valid successor and Shuffle using the effective Up Next order.
+3. In Video, use the fixture folder or search. Try an invalid MP4 followed by a playable MP4, including the silent video. FFV1 was rejected on the emulator with the malformed-container code. Kotlin tests exercise the explicit unsupported-codec and recoverable-decoder branches.
+4. Enable Background Playback and queue the H.264/AAC MP4, invalid MP4 and another occurrence of the H.264/AAC MP4. Seek near the end of the first video and run `adb shell am start -a android.settings.SETTINGS`. Use `adb shell dumpsys media_session` to check that Tonsu Drive is playing the third occurrence while Settings stays foregrounded. Return to verify its Tonsu Video identity.
+5. Check the dashboard card, Music Now Playing, and Video fullscreen and split queue for failure feedback and consistent transport state. In Video, pause a fixture with a recognizable frame, then select an invalid occurrence. Check the dedicated placeholder in both layouts. Retry, then select a valid video and verify the frame returns. With Repeat All enabled in the fixture folder, start one of the invalid videos and verify one notice names the first skipped file and counts subsequent skips. The Kotlin policy tests use simulated transient and decoder failures to check the retry budget and cancellation.
+
 ## Physical ORCA G3 checklist
 
 - Test a MediaStore source and a persisted USB folder grant with supported audio, an MP4 with audio, a video without audio, and representative MKV or WEBM files.
@@ -73,7 +116,7 @@ M6.1 extends the same service-owned Media3 engine to render local videos without
 
 - `requestedMode` (`"audioOnly"` | `"video"`) records the session presentation intent, while `mode` reports the effective presentation mode for the active queue entry.
 - **`audioOnly`**: Disables video and subtitle track selection, keeps the video surface detached, requires a selected audio track at `STATE_READY`, and continues supporting background playback (Tonsu Music behavior unchanged).
-- **`video`**: Enables hardware-accelerated video track selection when an active surface is ready, renders through the native `SurfaceView`, supports silent videos without requiring an audio track, and reports structured errors (`noPlayableVideoTrack`, `videoDecoderError`, `surfaceUnavailable`, `unsupportedMedia`) if a video track cannot be rendered. Visible playback uses a ready surface and selected video track. With Background Playback enabled, selected audio can continue in video mode after the surface is detached.
+- **`video`**: Enables hardware-accelerated video track selection when an active surface is ready, renders through the native `SurfaceView`, supports silent videos without requiring an audio track, and reports a structured error if a video track cannot be selected or rendered. Visible playback uses a ready surface and selected video track. With Background Playback enabled, selected audio can continue in video mode after the surface is detached.
 
 ### Native video surface ownership
 

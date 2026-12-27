@@ -4,6 +4,7 @@ import {
   MediaPanel,
   type MediaSession,
 } from '../dashboard/components/MediaPanel';
+import { PlaybackSkipNotice } from '../playback/PlaybackSkipNotice';
 import type { VideoPlaybackRequest } from '../playback/playback';
 import { activeMedia } from './activeMedia';
 import { DashboardQueuePopup } from './DashboardQueuePopup';
@@ -98,6 +99,11 @@ export function ConnectedMediaPanel({
         statusMessage={statusMessage}
         accessRequired={accessRequired}
         onEnableMediaAccess={unified.enableExternalAccess}
+      />
+      <PlaybackSkipNotice
+        notice={active?.skipNotice}
+        visible={enabled && !queueOpen}
+        bottom={12}
       />
       <DashboardQueuePopup
         visible={queueOpen}

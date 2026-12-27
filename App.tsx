@@ -1,3 +1,4 @@
+import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ThemeProvider } from './src/design-system/ThemeProvider';
@@ -10,6 +11,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
+        <StatusBar hidden />
         <LauncherRoot developmentMode={developmentMode} />
       </ThemeProvider>
     </SafeAreaProvider>

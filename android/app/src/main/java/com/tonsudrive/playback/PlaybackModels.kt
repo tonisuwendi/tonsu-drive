@@ -28,19 +28,13 @@ internal data class PlaybackFailure(val code: String, val message: String) {
 internal val sourceUnavailable = PlaybackFailure("sourceUnavailable", "Reconnect the original storage source, then press Play.")
 internal val permissionDenied = PlaybackFailure("permissionDenied", "Restore access to the original source, then press Play.")
 internal val missingMedia = PlaybackFailure("missingMedia", "This file is missing. Refresh the library or remove it from the queue.")
-internal val unsupportedMedia = PlaybackFailure("unsupportedMedia", "Android could not read this media format or the file is damaged.")
+internal val unsupportedMedia = PlaybackFailure("unsupportedMedia", "Unsupported media format.")
 internal val noAudio = PlaybackFailure("noPlayableAudioTrack", "This file has no playable audio track.")
 internal val noVideo = PlaybackFailure("noPlayableVideoTrack", "This file has no playable video track.")
 internal val decoderFailure = PlaybackFailure("decoderError", "Android could not decode the audio in this file.")
 internal val videoDecoderFailure = PlaybackFailure("videoDecoderError", "Android could not decode the video in this file.")
 internal val surfaceUnavailable = PlaybackFailure("surfaceUnavailable", "Open the video player to display video playback.")
 internal val unknownFailure = PlaybackFailure("unknown", "Playback failed. Try again or select another item.")
-
-internal fun shouldAdvanceAfterFailure(
-  failure: PlaybackFailure,
-  play: Boolean,
-  seekingVideo: Boolean,
-): Boolean = play && !failure.blocksSource && !seekingVideo && failure != videoDecoderFailure
 
 internal data class PlaybackCheckpoint(
   val queue: List<QueueRef>,

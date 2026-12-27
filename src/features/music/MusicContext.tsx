@@ -51,6 +51,7 @@ export interface MusicSessionSnapshot {
   videoDisabled: boolean;
   restoredAt?: number;
   error?: PlaybackError;
+  skipNotice?: PlaybackState['skipNotice'];
   connectionError?: string;
   actionError?: string;
 }
@@ -160,6 +161,9 @@ function sessionEqual(
     a.restoredAt === b.restoredAt &&
     a.connectionError === b.connectionError &&
     a.actionError === b.actionError &&
+    a.skipNotice?.id === b.skipNotice?.id &&
+    a.skipNotice?.count === b.skipNotice?.count &&
+    a.error?.exhausted === b.error?.exhausted &&
     a.error?.code === b.error?.code &&
     a.error?.message === b.error?.message &&
     a.current?.entryId === b.current?.entryId &&
@@ -229,6 +233,7 @@ function toSessionSnapshot(
     videoDisabled: state.videoDisabled,
     restoredAt: state.restoredAt,
     error: state.error,
+    skipNotice: state.skipNotice,
     connectionError,
     actionError,
   };

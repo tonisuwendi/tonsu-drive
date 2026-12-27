@@ -42,15 +42,6 @@ class PlaybackModelsTest {
     assertNull(nextUnfailed(occurrences, "other", occurrences.toSet(), true))
   }
 
-  @Test fun videoSeekAndDecoderFailuresKeepTheCurrentQueueEntry() {
-    assertFalse(shouldAdvanceAfterFailure(videoDecoderFailure, play = true, seekingVideo = true))
-    assertFalse(shouldAdvanceAfterFailure(videoDecoderFailure, play = true, seekingVideo = false))
-    assertFalse(shouldAdvanceAfterFailure(unsupportedMedia, play = true, seekingVideo = true))
-    assertFalse(shouldAdvanceAfterFailure(sourceUnavailable, play = true, seekingVideo = false))
-    assertFalse(shouldAdvanceAfterFailure(decoderFailure, play = false, seekingVideo = false))
-    assertTrue(shouldAdvanceAfterFailure(decoderFailure, play = true, seekingVideo = false))
-  }
-
   @Test fun temporaryStorageAndAccessFailuresPreserveQueueAndPosition() {
     assertTrue(sourceUnavailable.blocksSource)
     assertTrue(permissionDenied.blocksSource)

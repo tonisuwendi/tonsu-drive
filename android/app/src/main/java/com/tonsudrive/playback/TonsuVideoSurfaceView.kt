@@ -33,6 +33,10 @@ class TonsuVideoSurfaceView(
 
   private val ownerId = VideoSurfaceRegistry.allocateOwnerId()
   private val surfaceView = SurfaceView(reactContext)
+  private val frameCover = android.view.View(reactContext).apply {
+    setBackgroundColor(Color.BLACK)
+    visibility = INVISIBLE
+  }
   private val dimOverlay = android.view.View(reactContext)
   private val subtitles = SubtitleView(reactContext)
   private var active = true
@@ -70,6 +74,7 @@ class TonsuVideoSurfaceView(
     clipChildren = true
     surfaceView.holder.addCallback(this)
     addView(surfaceView)
+    addView(frameCover)
     addView(dimOverlay)
     addView(subtitles)
     subtitles.setUserDefaultStyle()
@@ -237,10 +242,16 @@ class TonsuVideoSurfaceView(
 
   private fun claimAndAttachIfReady() {
     if (!canRender) return
-    if (!VideoSurfaceRegistry.claimOwner(ownerId, ::onVideoSize, ::onPresentation, ::setCues, ::closePresentation)) return
+    if (!VideoSurfaceRegistry.claimOwner(
+        ownerId, ::onVideoSize, ::onPresentation, ::setCues, ::setFrameObscured, ::closePresentation,
+      )) return
     val surface = surfaceView.holder.surface
     if (surface.isValid) VideoSurfaceRegistry.onSurfaceCreated(ownerId, surface)
     updateNavigationBars()
+  }
+
+  private fun setFrameObscured(obscured: Boolean) {
+    frameCover.visibility = if (obscured) VISIBLE else INVISIBLE
   }
 
   private fun setCues(cues: List<Cue>) = subtitles.setCues(cues)
@@ -251,6 +262,7 @@ class TonsuVideoSurfaceView(
     val left = (width - videoW) / 2
     val top = (height - videoH) / 2
     layoutChild(surfaceView, left, top, videoW, videoH)
+    layoutChild(frameCover, 0, 0, width, height)
     layoutChild(dimOverlay, 0, 0, width, height)
     layoutCaptions()
   }

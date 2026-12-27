@@ -348,7 +348,7 @@ describe('M6.1 Shared Video Playback Foundation', () => {
         code: 'videoDecoderError',
         message: 'decoder',
       }),
-    ).toBe('A video decoder error interrupted playback.');
+    ).toBe('Unable to resume playback.');
     expect(
       friendlyPlaybackError({
         code: 'surfaceUnavailable',
