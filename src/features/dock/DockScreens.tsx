@@ -1,8 +1,8 @@
+import { SystemBarsModal } from '../../components/ui/SystemBarsModal';
 import { useEffect, useState } from 'react';
 import {
   FlatList,
   Keyboard,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -122,7 +122,7 @@ export function DockScreens({
   };
   const contextual = !!(selected || notice || reset);
   return (
-    <Modal
+    <SystemBarsModal
       visible={screen !== null || !!notice}
       transparent
       animationType="fade"
@@ -387,7 +387,7 @@ export function DockScreens({
           </View>
         )}
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 const styles = StyleSheet.create({

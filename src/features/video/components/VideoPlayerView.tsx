@@ -1,3 +1,4 @@
+import { DialogSystemBars } from '../../../components/ui/SystemBarsModal';
 import {
   useCallback,
   useEffect,
@@ -12,6 +13,7 @@ import {
   AppState,
   Pressable,
   StatusBar,
+  Platform,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -425,7 +427,12 @@ export function VideoPlayerView({
 
   return (
     <View testID="tonsu-video-player" style={styles.root}>
-      <StatusBar hidden />
+      <DialogSystemBars
+        mode={
+          !queueOpen && !effectiveControlsVisible ? 'immersive' : 'fullscreen'
+        }
+      />
+      {Platform.OS !== 'android' && <StatusBar hidden />}
 
       {/* Left / Fullscreen Video Stage — single stable VideoSurfaceView instance */}
       <View
@@ -442,7 +449,6 @@ export function VideoPlayerView({
               !terminalError && !popup && (!queueOpen || splitActive)
             }
             gesturesEnabled={preferences.videoGestures}
-            immersive={!queueOpen && !effectiveControlsVisible}
             subtitleInset={splitActive ? 0 : bottomOverlayHeight}
             controlsLabel={
               effectiveControlsVisible ? 'Hide controls' : 'Show controls'

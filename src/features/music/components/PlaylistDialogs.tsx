@@ -1,7 +1,7 @@
+import { SystemBarsModal } from '../../../components/ui/SystemBarsModal';
 import { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -60,7 +60,7 @@ export function PlaylistNameDialog({
   };
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -149,7 +149,7 @@ export function PlaylistNameDialog({
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 
@@ -193,7 +193,7 @@ export function ConfirmActionDialog({
   const confirmText = destructive ? '#FFFFFF' : colors.accentContrast;
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -254,7 +254,7 @@ export function ConfirmActionDialog({
           </View>
         </View>
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 
@@ -303,7 +303,7 @@ export function AddToPlaylistModal() {
   }
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -437,7 +437,7 @@ export function AddToPlaylistModal() {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

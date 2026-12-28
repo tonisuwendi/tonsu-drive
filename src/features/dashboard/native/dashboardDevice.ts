@@ -18,8 +18,12 @@ export type LauncherStatus = {
 };
 
 type DashboardDevice = {
-  setStartupImmersive?(enabled: boolean): void;
-  getVisualVisibility?(): Promise<boolean>;
+  setWindowBarMode?(
+    windowId: number,
+    mode: 'normal' | 'boot' | 'startup',
+  ): void;
+  setWindowBarAppearance?(windowId: number, darkIcons: boolean): void;
+  getVisualVisibility?(windowId: number): Promise<boolean>;
   openMediaTask?(
     kind: 'music' | 'video',
     initialTab: string | null,

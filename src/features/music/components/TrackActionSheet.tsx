@@ -1,5 +1,6 @@
+import { SystemBarsModal } from '../../../components/ui/SystemBarsModal';
 import { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -162,7 +163,7 @@ export function TrackActionSheet() {
   const dangerColor = dark ? '#FF9A9F' : '#B3263B';
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -272,7 +273,7 @@ export function TrackActionSheet() {
           </View>
         </View>
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

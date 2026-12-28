@@ -1,12 +1,20 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { AppState, DeviceEventEmitter } from 'react-native';
 import { dashboardDevice } from '../native/dashboardDevice';
 
 const foreground = (state: string | null | undefined) =>
   state !== 'background' && state !== 'inactive';
 
-export function observeVisualVisibility(update: (visible: boolean) => void) {
-  if (!dashboardDevice?.getVisualVisibility) {
+export const ActivityWindowContext = createContext<number | undefined>(
+  undefined,
+);
+export const useActivityWindowId = () => useContext(ActivityWindowContext);
+
+export function observeVisualVisibility(
+  windowId: number | undefined,
+  update: (visible: boolean) => void,
+) {
+  if (windowId === undefined || !dashboardDevice?.getVisualVisibility) {
     const subscription = AppState.addEventListener('change', next =>
       update(foreground(next)),
     );
@@ -17,12 +25,13 @@ export function observeVisualVisibility(update: (visible: boolean) => void) {
   let pending = true;
   const subscription = DeviceEventEmitter.addListener(
     'TonsuVisualVisibility',
-    (next: boolean) => {
+    ({ windowId: source, visible }: { windowId: number; visible: boolean }) => {
+      if (source !== windowId) return;
       pending = false;
-      update(next);
+      update(visible);
     },
   );
-  dashboardDevice.getVisualVisibility().then(
+  dashboardDevice.getVisualVisibility(windowId).then(
     next => {
       if (pending) update(next);
     },
@@ -37,9 +46,10 @@ export function observeVisualVisibility(update: (visible: boolean) => void) {
 }
 
 export function useVisualVisibility() {
+  const windowId = useActivityWindowId();
   const [visible, setVisible] = useState(() =>
     foreground(AppState.currentState),
   );
-  useEffect(() => observeVisualVisibility(setVisible), []);
+  useEffect(() => observeVisualVisibility(windowId, setVisible), [windowId]);
   return visible;
 }

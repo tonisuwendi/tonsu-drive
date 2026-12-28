@@ -1,9 +1,9 @@
+import { SystemBarsModal } from '../../components/ui/SystemBarsModal';
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Image,
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -432,7 +432,7 @@ export function DashboardQueuePopup({
   if (!visible || !supported || !session || !onSelectEntry) return null;
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -446,7 +446,7 @@ export function DashboardQueuePopup({
         onSelectEntry={onSelectEntry}
         onClose={onClose}
       />
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

@@ -17,6 +17,7 @@ import {
   DeviceEventEmitter,
   Pressable,
   StatusBar,
+  Platform,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -36,6 +37,7 @@ import { usePreviewDrivingInformation } from '../../driving/usePreviewDrivingInf
 import { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
+import { useWindowBarMode } from '../hooks/useWindowBars';
 import { useVisualVisibility } from '../hooks/useVisualVisibility';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
@@ -207,10 +209,7 @@ export function DashboardScreen({
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
   );
-  useEffect(() => {
-    dashboardDevice?.setStartupImmersive?.(isPlaying);
-    return () => dashboardDevice?.setStartupImmersive?.(false);
-  }, [isPlaying]);
+  useWindowBarMode(isPlaying ? 'startup' : 'normal');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tripTab, setTripTab] = useState<TripTab>();
   const [musicOpen, setMusicOpen] = useState(false);
@@ -531,7 +530,7 @@ export function DashboardScreen({
       collapsable={false}
       style={[styles.root, { backgroundColor: colors.canvasBase }]}
     >
-      <StatusBar hidden={isPlaying} />
+      {Platform.OS !== 'android' && <StatusBar hidden={isPlaying} />}
       <DashboardVehicleStage
         scene={scene}
         introProgress={progress}

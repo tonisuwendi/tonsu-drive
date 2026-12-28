@@ -1,8 +1,8 @@
+import { SystemBarsModal } from '../../../components/ui/SystemBarsModal';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   TextInput,
@@ -378,7 +378,7 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
     : `Select all (${selectableVisible.length})`;
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -685,7 +685,7 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
           </View>
         </View>
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

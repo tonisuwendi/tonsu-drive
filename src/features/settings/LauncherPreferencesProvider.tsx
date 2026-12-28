@@ -8,7 +8,8 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { StatusBar, StyleSheet, View } from 'react-native';
+import { useWindowBarMode } from '../dashboard/hooks/useWindowBars';
+import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import type { SetupProgress } from '../onboarding/progress';
 import {
@@ -162,10 +163,12 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
     ],
   );
 
+  useWindowBarMode(value ? 'normal' : 'boot');
+
   if (!value)
     return (
       <View style={styles.boot}>
-        <StatusBar hidden />
+        {Platform.OS !== 'android' && <StatusBar hidden />}
       </View>
     );
 
@@ -178,6 +181,8 @@ export function LauncherPreferencesProvider({ children }: PropsWithChildren) {
 
 export function useLauncherPreferences() {
   const value = useContext(PreferencesContext);
+  useWindowBarMode(value ? 'normal' : 'boot');
+
   if (!value)
     throw new Error(
       'useLauncherPreferences must be used within LauncherPreferencesProvider',

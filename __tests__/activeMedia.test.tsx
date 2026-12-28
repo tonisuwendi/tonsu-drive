@@ -5,6 +5,7 @@ import * as mediaHook from '../src/features/media/useActiveMediaSession';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
   AppState,
+  DeviceEventEmitter,
   NativeEventEmitter,
   type AppStateStatus,
 } from 'react-native';
@@ -106,6 +107,44 @@ test('hook receives permission, grant, playback, track disappearance and revocat
     stateSpy.mockRestore();
     jest.useRealTimers();
   }
+});
+test('unmounting one UI subscriber leaves external observation running for the other', async () => {
+  jest.clearAllMocks();
+  function First() {
+    useActiveMediaSession(true);
+    return null;
+  }
+  let current!: ReturnType<typeof useActiveMediaSession>;
+  function Second() {
+    current = useActiveMediaSession(true);
+    return null;
+  }
+  let first: ReactTestRenderer | undefined;
+  let second: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      first = create(<First />);
+      second = create(<Second />);
+    });
+    expect(activeMedia!.start).toHaveBeenCalledTimes(1);
+    expect(activeMedia!.refreshSessions).toHaveBeenCalledTimes(1);
+    await act(async () => first?.unmount());
+    first = undefined;
+    expect(activeMedia!.stop).not.toHaveBeenCalled();
+    await act(async () =>
+      DeviceEventEmitter.emit('ActiveMediaChanged', {
+        status: 'ready',
+        session,
+      }),
+    );
+    expect(current.snapshot.session).toEqual(session);
+  } finally {
+    await act(async () => {
+      first?.unmount();
+      second?.unmount();
+    });
+  }
+  expect(activeMedia!.stop).toHaveBeenCalledTimes(1);
 });
 test('connected card gates transport capabilities and sends commands to the selected identity', async () => {
   const hook = jest.spyOn(mediaHook, 'useActiveMediaSession');

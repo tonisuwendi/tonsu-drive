@@ -8,10 +8,6 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.Window
 import android.widget.FrameLayout
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
@@ -55,9 +51,6 @@ class TonsuVideoSurfaceView(
   private var subtitleInset = 0
   private var interactionEnabled = false
   private var gesturesEnabled = true
-  private var immersive = false
-  private data class NavigationBars(val window: Window, val behavior: Int, val visible: Boolean)
-  private var previousNavigationBars: NavigationBars? = null
   private var entryId: String? = null
   private var itemGeneration = 0L
   private var brightness: VideoBrightness? = null
@@ -125,37 +118,6 @@ class TonsuVideoSurfaceView(
     if (!enabled) restoreBrightness()
   }
 
-  fun setImmersive(enabled: Boolean) {
-    immersive = enabled
-    updateNavigationBars()
-  }
-
-  private fun updateNavigationBars() {
-    if (!immersive || !active || hostPaused || disposed || !attached) {
-      restoreNavigationBars()
-      return
-    }
-    if (!hasWindowFocus() || !VideoSurfaceRegistry.ownsSurface(ownerId)) return
-    val window = videoWindow() ?: return
-    if (previousNavigationBars?.window === window) return
-    restoreNavigationBars()
-    val nav = WindowInsetsCompat.Type.navigationBars()
-    val insets = ViewCompat.getRootWindowInsets(this) ?: return
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    previousNavigationBars = NavigationBars(window, controller.systemBarsBehavior, insets.isVisible(nav))
-    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(nav)
-  }
-
-  private fun restoreNavigationBars() {
-    val previous = previousNavigationBars ?: return
-    previousNavigationBars = null
-    val controller = WindowCompat.getInsetsController(previous.window, previous.window.decorView)
-    controller.systemBarsBehavior = previous.behavior
-    val nav = WindowInsetsCompat.Type.navigationBars()
-    if (previous.visible) controller.show(nav) else controller.hide(nav)
-  }
-
   override fun onTouchEvent(event: MotionEvent): Boolean =
     interactionEnabled && !disposed && !hostPaused &&
       gestures.onTouch(event, gesturesEnabled && entryId != null)
@@ -219,7 +181,6 @@ class TonsuVideoSurfaceView(
 
   private fun closePresentation() {
     entryId = null
-    restoreNavigationBars()
     gestures.cancel()
     restoreBrightness()
     subtitles.setCues(emptyList())
@@ -248,7 +209,6 @@ class TonsuVideoSurfaceView(
       )) return
     val surface = surfaceView.holder.surface
     if (surface.isValid) VideoSurfaceRegistry.onSurfaceCreated(ownerId, surface)
-    updateNavigationBars()
   }
 
   private fun setFrameObscured(obscured: Boolean) {
@@ -306,7 +266,7 @@ class TonsuVideoSurfaceView(
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) updateNavigationBars() else gestures.cancel()
+    if (!hasFocus) gestures.cancel()
     updateRenderingVisibility()
   }
 
@@ -345,7 +305,6 @@ class TonsuVideoSurfaceView(
     hostPaused = true
     gestures.cancel()
     restoreBrightness()
-    restoreNavigationBars()
     updateRenderingVisibility()
   }
 

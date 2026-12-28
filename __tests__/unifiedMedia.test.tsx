@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  DeviceEventEmitter,
   Animated,
   FlatList,
   Image,
@@ -30,6 +31,10 @@ import {
 } from '../src/features/playback/playback';
 import * as playbackHook from '../src/features/playback/usePlaybackState';
 import { VideoThumbnail } from '../src/features/video/components/VideoThumbnail';
+import {
+  ActivityWindowContext,
+  useVisualVisibility,
+} from '../src/features/dashboard/hooks/useVisualVisibility';
 import * as artworkHook from '../src/features/music/useTrackArtwork';
 
 jest.mock('../src/features/media/activeMedia', () => ({
@@ -84,6 +89,10 @@ jest.mock('../src/features/playback/playback', () => ({
     select: jest.fn().mockResolvedValue(true),
     subscribe: jest.fn(() => ({ remove: jest.fn() })),
   },
+}));
+
+jest.mock('../src/features/dashboard/native/dashboardDevice', () => ({
+  dashboardDevice: { getVisualVisibility: jest.fn().mockResolvedValue(true) },
 }));
 
 const internalPlayingState: PlaybackState = {
@@ -572,6 +581,110 @@ describe('unified presentation builders', () => {
 });
 
 describe('ConnectedMediaPanel unified routing and lifecycle', () => {
+  test('Home hydrates playing media and ignores a late stop from the outgoing task', async () => {
+    const listeners = new Set<Parameters<typeof playback.subscribe>[0]>();
+    jest.mocked(playback.subscribe).mockImplementation(listener => {
+      listeners.add(listener);
+      return {
+        remove: () => {
+          listeners.delete(listener);
+        },
+      };
+    });
+    jest.mocked(playback.getState).mockResolvedValue(internalPlayingState);
+
+    function Dashboard() {
+      return (
+        <ConnectedMediaPanel enabled={useVisualVisibility()} compact={false} />
+      );
+    }
+    function Music() {
+      playbackHook.usePlaybackState();
+      return null;
+    }
+    const dashboardVisibility = (visible: boolean) =>
+      DeviceEventEmitter.emit('TonsuVisualVisibility', {
+        windowId: 1,
+        visible,
+      });
+    const emit = (state: PlaybackState) =>
+      listeners.forEach(listener => listener(state));
+    let dashboard!: ReactTestRenderer;
+    let music: ReactTestRenderer | undefined;
+    try {
+      await act(async () => {
+        dashboard = create(
+          <ThemeProvider>
+            <ActivityWindowContext.Provider value={1}>
+              <Dashboard />
+            </ActivityWindowContext.Provider>
+          </ThemeProvider>,
+        );
+        music = create(
+          <ActivityWindowContext.Provider value={2}>
+            <Music />
+          </ActivityWindowContext.Provider>,
+        );
+      });
+      expect(listeners.size).toBe(2);
+      await act(async () => dashboardVisibility(false));
+      expect(listeners.size).toBe(1);
+      jest
+        .mocked(playback.getState)
+        .mockResolvedValue({ ...internalPlayingState, position: 51000 });
+      await act(async () => {
+        dashboardVisibility(true);
+        DeviceEventEmitter.emit('TonsuVisualVisibility', {
+          windowId: 2,
+          visible: false,
+        });
+      });
+      const session = () => dashboard.root.findByType(MediaPanel).props.session;
+      expect(session()).toMatchObject({
+        builtInAppId: 'tonsu-music',
+        playing: true,
+        positionMs: 51000,
+      });
+
+      await act(async () => music?.unmount());
+      music = undefined;
+      expect(listeners.size).toBe(1);
+
+      await act(async () =>
+        DeviceEventEmitter.emit('ActiveMediaChanged', { status: 'empty' }),
+      );
+      expect(session().playing).toBe(true);
+      await act(async () =>
+        DeviceEventEmitter.emit('ActiveMediaChanged', {
+          status: 'ready',
+          session: externalPlayingSession,
+        }),
+      );
+      expect(session().origin).toBe('external');
+      await act(async () => {
+        emit(pausedVideoState);
+        DeviceEventEmitter.emit('ActiveMediaChanged', { status: 'empty' });
+      });
+      expect(session()).toMatchObject({
+        builtInAppId: 'tonsu-video',
+        playing: false,
+      });
+      await act(async () => emit({ ...pausedVideoState, status: 'idle' }));
+      expect(session()).toBeUndefined();
+      expect(playback.play).not.toHaveBeenCalled();
+      expect(playback.toggle).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        dashboard?.unmount();
+        music?.unmount();
+      });
+      expect(listeners.size).toBe(0);
+      jest
+        .mocked(playback.subscribe)
+        .mockImplementation(() => ({ remove: jest.fn() }));
+    }
+  });
+
   test('opens Video paused, routes explicit Play, and rejects stale callbacks across mode and provider changes', async () => {
     const internal = jest
       .spyOn(playbackHook, 'usePlaybackState')

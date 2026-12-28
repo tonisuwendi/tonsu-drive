@@ -27,5 +27,6 @@ class DashboardPackage : ReactPackage {
       WaveProgressManager(),
       VinylArtworkManager(),
       TonsuVideoSurfaceManager(),
+      DialogSystemBarsManager(),
     )
 }

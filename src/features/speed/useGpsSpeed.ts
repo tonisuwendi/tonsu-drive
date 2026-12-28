@@ -7,7 +7,10 @@ import {
   type DrivingInformation,
 } from '../driving/drivingInformation';
 import type { SpeedReading } from '../dashboard/components/Speedometer';
-import { observeVisualVisibility } from '../dashboard/hooks/useVisualVisibility';
+import {
+  observeVisualVisibility,
+  useActivityWindowId,
+} from '../dashboard/hooks/useVisualVisibility';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { gpsSpeed, type GpsEvent, type GpsStatus } from './gpsSpeed';
 import type { MotionSample } from './motionPolicy';
@@ -31,6 +34,8 @@ export function useGpsSpeed(enabled: boolean) {
   const [blocked, setBlocked] = useState(false);
   const requesting = useRef(false);
   const active = useRef(false);
+
+  const windowId = useActivityWindowId();
 
   useEffect(() => {
     const bridge = gpsSpeed;
@@ -101,7 +106,7 @@ export function useGpsSpeed(enabled: boolean) {
           expiry = setTimeout(clear, remaining);
       },
     );
-    const stopObserving = observeVisualVisibility(visible => {
+    const stopObserving = observeVisualVisibility(windowId, visible => {
       if (active.current === visible) return;
       active.current = visible;
       clear();
@@ -115,7 +120,7 @@ export function useGpsSpeed(enabled: boolean) {
       subscription.remove();
       bridge.stop();
     };
-  }, [enabled]);
+  }, [enabled, windowId]);
 
   const resolveStatus = useCallback(async () => {
     if (!gpsSpeed || requesting.current) return;

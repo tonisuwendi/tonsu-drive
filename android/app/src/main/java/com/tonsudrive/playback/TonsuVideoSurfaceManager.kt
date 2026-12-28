@@ -24,9 +24,6 @@ class TonsuVideoSurfaceManager : SimpleViewManager<TonsuVideoSurfaceView>() {
   @ReactProp(name = "gesturesEnabled", defaultBoolean = true)
   fun setGesturesEnabled(view: TonsuVideoSurfaceView, enabled: Boolean) = view.setGesturesEnabled(enabled)
 
-  @ReactProp(name = "immersive", defaultBoolean = false)
-  fun setImmersive(view: TonsuVideoSurfaceView, enabled: Boolean) = view.setImmersive(enabled)
-
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
     mapOf(VideoGestureEvent.NAME to mapOf("registrationName" to "onVideoGesture"))
 

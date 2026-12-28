@@ -22,7 +22,6 @@ type NativeVideoSurfaceProps = ViewProps & {
   aspect?: VideoAspect;
   interactionEnabled?: boolean;
   gesturesEnabled?: boolean;
-  immersive?: boolean;
   subtitleInset?: number;
   onVideoGesture?: (event: NativeSyntheticEvent<VideoGestureEvent>) => void;
 };
@@ -39,7 +38,6 @@ export type VideoSurfaceViewProps = {
   aspect?: VideoAspect;
   interactionEnabled?: boolean;
   gesturesEnabled?: boolean;
-  immersive?: boolean;
   subtitleInset?: number;
   controlsLabel?: string;
   onStageTap?: () => void;
@@ -54,7 +52,6 @@ export function VideoSurfaceView({
   aspect = 'fit',
   interactionEnabled = false,
   gesturesEnabled = true,
-  immersive = false,
   subtitleInset = 0,
   controlsLabel,
   onStageTap,
@@ -87,7 +84,6 @@ export function VideoSurfaceView({
       aspect={aspect}
       interactionEnabled={interactionEnabled}
       gesturesEnabled={gesturesEnabled}
-      immersive={immersive}
       subtitleInset={subtitleInset}
       accessible={interactionEnabled}
       accessibilityRole={interactionEnabled ? 'button' : undefined}

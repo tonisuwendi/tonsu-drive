@@ -1,5 +1,6 @@
+import { SystemBarsModal } from '../../../components/ui/SystemBarsModal';
 import { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -103,7 +104,7 @@ export function VideoActionSheet({ onPlayVideo, onListenAsAudio }: Props) {
     : 'rgba(16, 24, 36, 0.05)';
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       transparent
       animationType="fade"
@@ -201,7 +202,7 @@ export function VideoActionSheet({ onPlayVideo, onListenAsAudio }: Props) {
           </View>
         </View>
       </View>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

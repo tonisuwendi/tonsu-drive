@@ -232,9 +232,12 @@ class TonsuPlaybackService : MediaSessionService() {
         val firstObserver = observers.isEmpty()
         observers.add(controller)
         engine.verifyActive()
-        val state = engine.snapshot()
-        if (firstObserver && state.getBoolean("playing")) scheduleProgress()
-        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, state))
+        if (firstObserver && player.isPlaying) scheduleProgress()
+        val response = SettableFuture.create<SessionResult>()
+        engine.replyWhenReady("state") {
+          response.set(SessionResult(SessionResult.RESULT_SUCCESS, engine.snapshot()))
+        }
+        return response
       }
       val response = SettableFuture.create<SessionResult>()
       if (action == "state" || action == "queue") {

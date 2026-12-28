@@ -19,7 +19,8 @@ abstract class MediaActivity : MainActivity() {
   override fun createReactActivityDelegate(): ReactActivityDelegate =
     object : DefaultReactActivityDelegate(this@MediaActivity, mainComponentName) {
       override fun getLaunchOptions(): Bundle =
-        initialOptions ?: routeOptions(this@MediaActivity.intent).also { initialOptions = it }
+        initialOptions ?: windowLaunchOptions().apply { putAll(routeOptions(this@MediaActivity.intent)) }
+          .also { initialOptions = it }
     }
 
   override fun onCreate(savedInstanceState: Bundle?) {

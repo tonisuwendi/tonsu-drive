@@ -1,3 +1,4 @@
+import { SystemBarsModal } from '../../components/ui/SystemBarsModal';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -6,7 +7,6 @@ import {
   Linking,
   PermissionsAndroid,
   Platform,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -399,7 +399,7 @@ export function SettingsScreen({
   }
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       animationType={reducedMotion ? 'none' : 'fade'}
       presentationStyle="fullScreen"
@@ -583,7 +583,7 @@ export function SettingsScreen({
           </Animated.View>
         </View>
       </SafeAreaView>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

@@ -1,11 +1,15 @@
 import {
+  SystemBarsModal,
+  DialogSystemBars,
+} from '../../components/ui/SystemBarsModal';
+import {
   useCallback,
   useEffect,
   useRef,
   useState,
   type RefObject,
 } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -146,6 +150,7 @@ function TonsuVideoShell({
 
   return (
     <View style={styles.shellContainer}>
+      {!playerOpen && <DialogSystemBars />}
       {/* Keep library mounted (hidden while player is open) so returning from playback preserves scroll position and filters */}
       <View
         testID="tonsu-video-screen"
@@ -324,7 +329,8 @@ export function TonsuVideoScreen({
   const onRequestClose = () => (backAction.current ?? onClose)();
 
   return (
-    <Modal
+    <SystemBarsModal
+      manageSystemBars={false}
       visible
       animationType="fade"
       presentationStyle="fullScreen"
@@ -345,7 +351,7 @@ export function TonsuVideoScreen({
           />
         </VideoProvider>
       </SafeAreaProvider>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

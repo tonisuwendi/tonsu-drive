@@ -20,7 +20,7 @@ Brightness uses the actual player window, including the React Native dialog wind
 
 Fit shows the full frame. Fill proportionally covers the viewport and crops centered overflow. Original centers one display pixel per adjusted video pixel, using Media3's reported display dimensions and pixel ratio. Both crop to the video viewport, including above the split queue dock. Orientation follows the decoder's reported output size. Encoded black bars are part of the frame. Aspect and gesture preferences persist in the existing launcher settings snapshot.
 
-Fullscreen requests transient-by-swipe navigation bars only while the playback controls are hidden. The native surface restores the previous navigation-bar visibility and behavior when the request ends, when playback leaves the window, or when the Activity pauses. [Android immersive mode](https://developer.android.com/develop/ui/views/layout/immersive)
+The fullscreen dialog hides the status bar and hides the navigation bar while playback controls and the queue are closed. Hidden bars can be revealed transiently by swiping. The dialog restores both bars on focus loss or player exit and reapplies the player policy when it regains focus. The Video library shows both bars. [Android immersive mode](https://developer.android.com/develop/ui/views/layout/immersive)
 
 ## Video playback options
 

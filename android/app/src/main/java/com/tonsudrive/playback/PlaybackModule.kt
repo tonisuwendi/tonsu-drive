@@ -40,17 +40,21 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
   private val callback = object : MediaController.Listener {
     override fun onCustomCommand(controller: MediaController, command: SessionCommand, args: Bundle):
       ListenableFuture<SessionResult> {
-      if (command == playbackSnapshot && listeners > 0) emit(args)
+      if (command == playbackSnapshot && listeners > 0 && isCurrent(controller)) emit(args)
       return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     override fun onDisconnected(controller: MediaController) {
-      val current = connection
-      if (current?.isDone == true && runCatching { current.get() }.getOrNull() === controller) {
+      if (isCurrent(controller)) {
         connection = null
         emit(Bundle().apply { putBoolean("disconnected", true) })
       }
     }
+  }
+
+  private fun isCurrent(controller: MediaController): Boolean {
+    val current = connection ?: return false
+    return current.isDone && runCatching { current.get() }.getOrNull() === controller
   }
 
   private fun connect(): ListenableFuture<MediaController> =
@@ -107,8 +111,8 @@ class PlaybackModule(private val context: ReactApplicationContext) : ReactContex
             if (response.resultCode != SessionResult.RESULT_SUCCESS) {
               promise?.reject("playback_command", "Playback command was refused.")
             } else {
-              if (promise != null) promise.resolve(Arguments.fromBundle(response.extras))
-              else if (listeners > 0) emit(response.extras)
+              // State requests hydrate their caller. Only the service's broadcasts reach all roots.
+              promise?.resolve(Arguments.fromBundle(response.extras))
             }
           } catch (error: Exception) {
             promise?.reject("playback_disconnected", "Unable to contact playback service.", error)

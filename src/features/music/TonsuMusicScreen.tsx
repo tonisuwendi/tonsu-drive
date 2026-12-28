@@ -1,3 +1,4 @@
+import { SystemBarsModal } from '../../components/ui/SystemBarsModal';
 import {
   useCallback,
   useEffect,
@@ -6,7 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -355,7 +356,7 @@ export function TonsuMusicScreen({
 }) {
   const backAction = useRef<(() => void) | null>(null);
   return (
-    <Modal
+    <SystemBarsModal
       visible
       animationType="fade"
       presentationStyle="fullScreen"
@@ -374,7 +375,7 @@ export function TonsuMusicScreen({
           />
         </MusicProvider>
       </SafeAreaProvider>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

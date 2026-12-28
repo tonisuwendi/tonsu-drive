@@ -1,8 +1,8 @@
+import { SystemBarsModal } from '../../components/ui/SystemBarsModal';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   FlatList,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -380,7 +380,7 @@ export function TripComputerScreen({
   }
 
   return (
-    <Modal
+    <SystemBarsModal
       visible
       animationType="fade"
       onRequestClose={back}
@@ -626,7 +626,7 @@ export function TripComputerScreen({
           </View>
         )}
       </SafeAreaView>
-    </Modal>
+    </SystemBarsModal>
   );
 }
 

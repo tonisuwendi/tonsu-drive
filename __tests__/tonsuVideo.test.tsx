@@ -1,3 +1,4 @@
+import { DialogSystemBars } from '../src/components/ui/SystemBarsModal';
 import {
   ActivityIndicator,
   Animated,
@@ -683,7 +684,9 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
           .pointerEvents,
       ).toBe('none');
       expect(surfaceBefore.props.subtitleInset).toBe(118);
-      expect(surfaceBefore.props.immersive).toBe(true);
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe(
+        'immersive',
+      );
 
       // Single tap toggles controls back on
       await act(async () => {
@@ -706,7 +709,9 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
       ).toBeDefined();
       expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
       expect(playback.getQueue).toHaveBeenCalledWith(0, true);
-      expect(surfaceBefore.props.immersive).toBe(false);
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe(
+        'fullscreen',
+      );
 
       // Close Split-View Queue -> VideoSurfaceView STILL preserved
       await act(async () => {

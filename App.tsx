@@ -1,4 +1,10 @@
-import { StatusBar } from 'react-native';
+import { useEffect } from 'react';
+import { Platform, StatusBar } from 'react-native';
+import {
+  ActivityWindowContext,
+  useActivityWindowId,
+} from './src/features/dashboard/hooks/useVisualVisibility';
+import { dashboardDevice } from './src/features/dashboard/native/dashboardDevice';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ThemeProvider, useTheme } from './src/design-system/ThemeProvider';
@@ -10,6 +16,13 @@ const developmentMode = true;
 
 function SystemBars() {
   const { mode } = useTheme();
+  const windowId = useActivityWindowId();
+  useEffect(() => {
+    if (windowId !== undefined) {
+      dashboardDevice?.setWindowBarAppearance?.(windowId, mode !== 'dark');
+    }
+  }, [mode, windowId]);
+  if (Platform.OS === 'android') return null;
   return (
     <StatusBar
       hidden={false}
@@ -18,18 +31,21 @@ function SystemBars() {
   );
 }
 
-export default function App() {
+export default function App({ windowId }: { windowId?: number } = {}) {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <SystemBars />
-        <LauncherRoot developmentMode={developmentMode} />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <ActivityWindowContext.Provider value={windowId}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <SystemBars />
+          <LauncherRoot developmentMode={developmentMode} />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </ActivityWindowContext.Provider>
   );
 }
 
 export function MediaApp({
+  windowId,
   kind,
   initialTab,
   player,
@@ -37,6 +53,7 @@ export function MediaApp({
   currentEntryId,
   selectedEntryId,
 }: {
+  windowId?: number;
   kind: 'music' | 'video';
   initialTab?: string;
   player?: boolean;
@@ -45,20 +62,22 @@ export function MediaApp({
   selectedEntryId?: string;
 }) {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <SystemBars />
-        <MediaTaskRoot
-          route={{
-            kind,
-            initialTab,
-            player,
-            autoSwitch,
-            currentEntryId,
-            selectedEntryId,
-          }}
-        />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <ActivityWindowContext.Provider value={windowId}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <SystemBars />
+          <MediaTaskRoot
+            route={{
+              kind,
+              initialTab,
+              player,
+              autoSwitch,
+              currentEntryId,
+              selectedEntryId,
+            }}
+          />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </ActivityWindowContext.Provider>
   );
 }

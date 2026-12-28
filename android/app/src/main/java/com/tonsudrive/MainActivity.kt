@@ -9,13 +9,22 @@ import android.os.Bundle
 import android.os.PowerManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.facebook.react.bridge.Arguments
+import java.util.concurrent.atomic.AtomicInteger
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 open class MainActivity : ReactActivity() {
   private var started = false
-  private var startupImmersive = false
+  private val windowId = nextWindowId.incrementAndGet()
+  private var resumed = false
+  private var barMode = "normal"
+  private var darkBarIcons = false
+
+  protected fun windowLaunchOptions() = Bundle().apply { putInt("windowId", windowId) }
+
   private val visualObservers = mutableSetOf<(Boolean) -> Unit>()
 
   internal fun observeVisualVisibility(observer: (Boolean) -> Unit): () -> Unit {
@@ -29,6 +38,7 @@ open class MainActivity : ReactActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    windows[windowId] = this
     super.onCreate(savedInstanceState)
     val filter = IntentFilter().apply {
       addAction(Intent.ACTION_SCREEN_ON)
@@ -46,23 +56,45 @@ open class MainActivity : ReactActivity() {
 
   override fun onResume() {
     super.onResume()
+    resumed = true
+    applyBars()
     publishVisualVisibility()
   }
 
-  internal fun setStartupImmersive(enabled: Boolean) {
-    if (startupImmersive == enabled) return
-    startupImmersive = enabled
+  internal fun setBarMode(mode: String) {
+    barMode = mode
+    if (resumed) applyBars()
+  }
+
+  internal fun setDarkBarIcons(enabled: Boolean) {
+    darkBarIcons = enabled
+    if (resumed) applyBarAppearance()
+  }
+
+  private fun applyBarAppearance() {
+    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = darkBarIcons
+  }
+
+  private fun applyBars() {
+    applyBarAppearance()
     val controller = WindowCompat.getInsetsController(window, window.decorView)
-    if (enabled) controller.hide(WindowInsetsCompat.Type.navigationBars())
-    else controller.show(WindowInsetsCompat.Type.navigationBars())
+    val status = WindowInsetsCompat.Type.statusBars()
+    val navigation = WindowInsetsCompat.Type.navigationBars()
+    controller.systemBarsBehavior = if (barMode == "startup")
+      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    else WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+    if (barMode == "normal") controller.show(status) else controller.hide(status)
+    if (barMode == "startup") controller.hide(navigation) else controller.show(navigation)
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus && startupImmersive) {
-      WindowCompat.getInsetsController(window, window.decorView)
-        .hide(WindowInsetsCompat.Type.navigationBars())
-    }
+    if (hasFocus && resumed) applyBars()
+  }
+
+  override fun onPause() {
+    resumed = false
+    super.onPause()
   }
 
   override fun onStop() {
@@ -72,6 +104,7 @@ open class MainActivity : ReactActivity() {
   }
 
   override fun onDestroy() {
+    windows.remove(windowId)
     unregisterReceiver(screenEvents)
     super.onDestroy()
   }
@@ -79,12 +112,16 @@ open class MainActivity : ReactActivity() {
   private fun publishVisualVisibility() {
     val visible = visualsVisible
     visualObservers.toList().forEach { it(visible) }
-    reactHost?.currentReactContext?.emitDeviceEvent("TonsuVisualVisibility", visible)
+    reactHost?.currentReactContext?.emitDeviceEvent("TonsuVisualVisibility", Arguments.createMap().apply {
+      putInt("windowId", windowId)
+      putBoolean("visible", visible)
+    })
   }
 
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    if (resumed) applyBars()
     if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
       reactHost?.currentReactContext?.emitDeviceEvent("TonsuLauncherHome", null)
     }
@@ -100,5 +137,15 @@ open class MainActivity : ReactActivity() {
    * Returns the instance of the [ReactActivityDelegate].
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-      DefaultReactActivityDelegate(this, mainComponentName)
+    object : DefaultReactActivityDelegate(this, mainComponentName) {
+      override fun getLaunchOptions(): Bundle = windowLaunchOptions()
+    }
+
+  companion object {
+    private val nextWindowId = AtomicInteger()
+    private val windows = mutableMapOf<Int, MainActivity>()
+
+    // Accessed on the UI thread, where the Activity also registers and unregisters.
+    internal fun findWindow(id: Int): MainActivity? = windows[id]
+  }
 }
