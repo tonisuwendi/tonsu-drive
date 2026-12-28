@@ -27,10 +27,13 @@ let lastStatus: StartupStatus = {
 export function useStartupAnimation(
   playOnStartup = true,
   replayOnMount = false,
+  forceStartupAnimation = false,
 ) {
   const autoPlay = useRef(
-    playOnStartup && (replayOnMount || !startupPlayedInSession),
+    replayOnMount || (playOnStartup && !startupPlayedInSession),
   ).current;
+  const initialForce = useRef(forceStartupAnimation).current;
+  const forceThisRun = useRef(false);
   const initialTrigger = useRef<'startup' | 'replay'>(
     replayOnMount ? 'replay' : 'startup',
   ).current;
@@ -89,6 +92,8 @@ export function useStartupAnimation(
     pending.current = null;
     clearTimeout(timeout.current);
     timeout.current = undefined;
+    // Android's native Animated frames follow Choreographer timestamps, independently of
+    // the global animator duration scale. Reduce Motion eligibility is decided in begin().
     const animation = Animated.timing(progress, {
       toValue: startupDuration,
       duration: startupDuration,
@@ -117,10 +122,11 @@ export function useStartupAnimation(
   }, [finish]);
 
   const begin = useCallback(
-    (trigger: 'startup' | 'replay') => {
+    (trigger: 'startup' | 'replay', force: boolean) => {
       const wasPlaying = playing.current;
       cancel();
       const id = ++run.current;
+      forceThisRun.current = force;
       pending.current = null;
       if (!wasPlaying) {
         ready.delete('turn');
@@ -137,7 +143,7 @@ export function useStartupAnimation(
         .then(reduced => {
           if (!mounted.current || run.current !== id) return;
           setStatus(current => ({ ...current, reducedMotion: reduced }));
-          if (reduced) {
+          if (reduced && !force) {
             finish('Skipped: Android Reduce motion is enabled');
             return;
           }
@@ -160,7 +166,10 @@ export function useStartupAnimation(
     },
     [cancel, finish, progress, ready, startIfReady],
   );
-  const replay = useCallback(() => begin('replay'), [begin]);
+  const replay = useCallback(
+    () => begin('replay', forceStartupAnimation),
+    [begin, forceStartupAnimation],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -169,7 +178,7 @@ export function useStartupAnimation(
       'reduceMotionChanged',
       enabled => {
         setStatus(current => ({ ...current, reducedMotion: enabled }));
-        if (enabled && playing.current)
+        if (enabled && playing.current && !forceThisRun.current)
           finish('Skipped: Android Reduce motion is enabled');
       },
     );
@@ -178,7 +187,7 @@ export function useStartupAnimation(
         finish('Skipped: app left foreground');
     });
     startupPlayedInSession = true;
-    if (autoPlay) begin(initialTrigger);
+    if (autoPlay) begin(initialTrigger, initialForce);
     else
       AccessibilityInfo.isReduceMotionEnabled()
         .then(enabled => {
@@ -193,7 +202,7 @@ export function useStartupAnimation(
       lifecycle.remove();
       cancel();
     };
-  }, [autoPlay, begin, cancel, finish, initialTrigger]);
+  }, [autoPlay, begin, cancel, finish, initialForce, initialTrigger]);
 
   return { progress, isPlaying, skip, replay, status, assetReady, assetFailed };
 }

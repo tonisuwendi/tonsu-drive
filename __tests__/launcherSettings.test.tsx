@@ -185,6 +185,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
   await press('Dark');
   await press('12-hour');
   await press('Startup & Driving');
+  await toggle('Force startup animation', true);
   await toggle('Automatic driving mode', false);
   await press('30 seconds');
   expect(button('30 seconds').props.accessibilityState.checked).toBe(true);
@@ -194,6 +195,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
     startupAnimation: false,
     theme: 'dark',
     clockFormat: '12-hour',
+    forceStartupAnimation: true,
     automaticDriving: false,
     showroomDelaySeconds: 30,
   });
@@ -401,6 +403,12 @@ test('system and about actions use Android status, settings intents and project 
 });
 
 test('partial, malformed and unsupported preferences fall back to valid defaults', () => {
+  expect(decodePreferences(null).forceStartupAnimation).toBe(false);
+  expect(decodePreferences('{"version":1}').forceStartupAnimation).toBe(false);
+  expect(
+    decodePreferences('{"version":1,"forceStartupAnimation":"true"}')
+      .forceStartupAnimation,
+  ).toBe(false);
   expect(decodePreferences('broken')).toEqual(defaultPreferences);
   expect(decodePreferences('{"version":2,"theme":"light"}')).toEqual(
     defaultPreferences,

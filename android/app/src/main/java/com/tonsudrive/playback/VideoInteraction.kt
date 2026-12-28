@@ -35,6 +35,10 @@ internal class VideoTouch(val x: Float, val y: Float, width: Int, private val sl
   }
 }
 
+// A full viewport-height swipe covers 75% of the control range.
+internal fun verticalGestureDelta(startY: Float, y: Float, viewportHeight: Int): Float =
+  if (viewportHeight > 0) (startY - y) / viewportHeight * 0.75f else 0f
+
 internal data class VideoTap(val side: VideoSide, val x: Float, val y: Float, val time: Long) {
   fun follows(previous: VideoTap, timeout: Long, distance: Float): Boolean {
     val dx = x - previous.x
@@ -94,7 +98,7 @@ internal data class VideoBrightness(val control: Float) {
 internal data class MediaVolume(val step: Int, val min: Int, val max: Int, val muted: Boolean) {
   val percent get() = if (muted || max <= 0) 0 else (100f * step / max).roundToInt().coerceIn(0, 100)
   fun target(delta: Float): Int =
-    ((if (muted) 0 else step) + delta * max).roundToInt().coerceIn(min, max)
+    ((if (muted) min else step) + delta * (max - min)).roundToInt().coerceIn(min, max)
 }
 
 /** A lease holds the precise window attribute, including Android's negative system sentinel. */

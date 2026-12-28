@@ -40,6 +40,35 @@ class VideoInteractionTest {
     assertNull(touch.move(100f, 10f))
   }
 
+  @Test fun verticalGestureUsesTotalDisplacementAndActualViewportHeight() {
+    val full = verticalGestureDelta(450f, 270f, 720)
+    val split = verticalGestureDelta(340f, 220f, 480)
+    assertEquals(0.1875f, full, 0.0001f)
+    assertEquals(full, split, 0.0001f)
+    assertEquals(-0.75f, verticalGestureDelta(0f, 720f, 720), 0.0001f)
+    assertEquals(0f, verticalGestureDelta(100f, 20f, 0), 0.0001f)
+    val brightness = VideoBrightness(0.5f)
+    assertEquals(0.6875f, brightness.move(full).windowLevel, 0.0001f)
+    assertEquals(1f, brightness.move(0.75f).windowLevel, 0.0001f)
+    assertEquals(MIN_VIDEO_BRIGHTNESS, brightness.move(-0.75f).windowLevel, 0.0001f)
+    assertTrue(brightness.move(-0.75f).extraDim > 0f)
+  }
+
+  @Test fun smallVerticalMovementDoesNotAccumulateVolumeStepsAndCancelEndsTheDrag() {
+    val touch = VideoTouch(150f, 120f, 200, 12f)
+    val start = MediaVolume(5, 0, 15, false)
+    assertNull(touch.move(150f, 109f))
+    for (y in 108 downTo 100) {
+      assertEquals(VideoAxis.VERTICAL, touch.move(150f, y.toFloat()))
+      assertEquals(5, start.target(verticalGestureDelta(touch.y, y.toFloat(), 720)))
+    }
+    assertEquals(6, start.target(verticalGestureDelta(touch.y, 80f, 720)))
+    assertEquals(5, start.target(verticalGestureDelta(touch.y, 120f, 720)))
+    touch.cancel()
+    assertNull(touch.move(150f, 20f))
+    assertFalse(touch.isTap)
+  }
+
   @Test fun seekGesturesUseCatalogDurationWhenMedia3TimelineDurationIsUnset() {
     val anchor = requireNotNull(VideoSeekAnchor.fromPlayback("entry", 1, 120_330, C.TIME_UNSET, 372_365))
     assertEquals(191_603L, anchor.preview(700f / 1280))

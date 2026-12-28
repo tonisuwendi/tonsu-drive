@@ -88,7 +88,9 @@ function Compass({
   const courseLabel = !course
     ? 'No course'
     : course.live
-    ? 'Course'
+    ? course.accuracyUnknown
+      ? 'Course est.'
+      : 'Course'
     : 'Last course';
   const needleColor = course?.live ? colors.accent : colors.textSecondary;
 
@@ -96,7 +98,11 @@ function Compass({
     <View
       accessible
       accessibilityLabel={
-        course ? `${courseLabel}, ${direction}, ${angle}` : 'Course unavailable'
+        course
+          ? `${courseLabel}, ${direction}, ${angle}${
+              course.accuracyUnknown ? ', bearing accuracy unknown' : ''
+            }`
+          : 'Course unavailable'
       }
       style={[styles.compass, narrow && styles.narrowCompass]}
     >
@@ -216,7 +222,13 @@ export const DrivingInformationPanel = memo(function DrivingInstrument({
   const readoutShadow =
     mode === 'dark' ? styles.readoutDark : styles.readoutLight;
   const [showAccuracy, setShowAccuracy] = useState(false);
-  const { status, course, elevationM, horizontalAccuracyM } = information;
+  const {
+    status,
+    course,
+    elevationM,
+    elevationAccuracyUnknown,
+    horizontalAccuracyM,
+  } = information;
   const accuracyAvailable =
     status === 'available' && horizontalAccuracyM !== undefined;
   useEffect(() => {
@@ -279,7 +291,9 @@ export const DrivingInformationPanel = memo(function DrivingInstrument({
   const elevationLabel =
     elevationM === undefined
       ? 'GPS elevation unavailable'
-      : `GPS elevation approximately ${elevationM} meters, WGS84 ellipsoid`;
+      : `GPS elevation approximately ${elevationM} meters, WGS84 ellipsoid${
+          elevationAccuracyUnknown ? ', vertical accuracy unknown' : ''
+        }`;
 
   return (
     <Animated.View
@@ -351,7 +365,11 @@ export const DrivingInformationPanel = memo(function DrivingInstrument({
                 variant="caption"
                 style={[styles.caption, readoutShadow]}
               >
-                {elevationM === undefined ? 'No elevation' : 'GPS elevation'}
+                {elevationM === undefined
+                  ? 'No elevation'
+                  : elevationAccuracyUnknown
+                  ? 'GPS elevation est.'
+                  : 'GPS elevation'}
               </AppText>
             </View>
           )}

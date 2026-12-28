@@ -208,6 +208,7 @@ export function DashboardScreen({
   } = useStartupAnimation(
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
+    preferences.forceStartupAnimation,
   );
   useWindowBarMode(isPlaying ? 'startup' : 'normal');
   const [settingsOpen, setSettingsOpen] = useState(false);

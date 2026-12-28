@@ -203,6 +203,12 @@ function StartupSettings({
         value={preferences.startupAnimation}
         onChange={value => setPreference('startupAnimation', value)}
       />
+      <SwitchRow
+        label="Force startup animation"
+        detail="Play Tonsu startup animations even when Android Reduce Motion is enabled."
+        value={preferences.forceStartupAnimation}
+        onChange={value => setPreference('forceStartupAnimation', value)}
+      />
       <SettingsRow title="Startup preview">
         <SettingsAction label="Replay animation" onPress={onReplay} />
       </SettingsRow>
@@ -212,7 +218,9 @@ function StartupSettings({
           status?.reducedMotion === null || status?.reducedMotion === undefined
             ? 'Checking'
             : status.reducedMotion
-            ? 'On — replay skips the animation'
+            ? preferences.forceStartupAnimation
+              ? 'On — startup override enabled'
+              : 'On — replay skips the animation'
             : 'Off'
         } · Last: ${status?.trigger ?? 'none'} — ${
           status?.result ?? 'Not started'

@@ -14,23 +14,41 @@ class DrivingFixTest {
     bearingError: Float? = 4f,
     altitude: Double? = 102.5,
     vertical: Float? = 7f,
-  ) = DrivingFix.from(horizontal, speed, speedError, bearing, bearingError, altitude, vertical)
+  ) = DrivingFix.assess(horizontal, speed, speedError, bearing, bearingError, altitude, vertical).fix
 
   @Test fun validatesEachFieldIndependently() {
     assertEquals(DrivingFix(8f, 359f, 102.5, 7f), fix())
     assertEquals(DrivingFix(65f, null, 102.5, 7f), fix(horizontal = 65f, speed = null))
-    assertEquals(DrivingFix(8f, 0f, null, null), fix(bearing = 0f, vertical = null))
+    assertEquals(DrivingFix(8f, 0f, 102.5, null), fix(bearing = 0f, vertical = null))
     assertEquals(DrivingFix(8f, 359f, -15.0, 7f), fix(altitude = -15.0))
   }
 
   @Test fun suppressesCourseWithoutConfidentMovementAndBearing() {
     assertNull(fix(speed = 0f)?.courseDegrees)
     assertNull(fix(speed = 2.8f)?.courseDegrees)
-    assertNull(fix(speedError = null)?.courseDegrees)
+    assertEquals(359f, fix(speedError = null)?.courseDegrees)
+    assertNull(fix(speed = 3.49f, speedError = null)?.courseDegrees)
     assertNull(fix(bearing = null)?.courseDegrees)
     assertNull(fix(bearing = 360f)?.courseDegrees)
-    assertNull(fix(bearingError = null)?.courseDegrees)
+    assertEquals(0f, fix(bearing = 0f, bearingError = null)?.courseDegrees)
+    assertTrue(fix(bearingError = null)?.courseAccuracyUnknown == true)
+    assertNull(fix(bearing = Float.NaN)?.courseDegrees)
+    assertNull(fix(bearingError = Float.NaN)?.courseDegrees)
+    assertNull(fix(bearingError = -1f)?.courseDegrees)
     assertNull(fix(bearingError = 20f)?.courseDegrees)
+  }
+
+  @Test fun diagnosticsDistinguishMissingAccuracyFromPoorAccuracy() {
+    val unknown = DrivingFix.assess(0.5f, 9.6f, null, 194.6f, null, 8.4, null)
+    assertEquals(194.6f, unknown.fix?.courseDegrees)
+    assertEquals(8.4, unknown.fix?.altitudeM)
+    assertEquals("Accepted: bearing accuracy unknown", unknown.courseReason)
+    assertEquals("Accepted: vertical accuracy unknown", unknown.elevationReason)
+    val poor = DrivingFix.assess(0.5f, 9.6f, null, 194.6f, 16f, 8.4, 21f)
+    assertNull(poor.fix?.courseDegrees)
+    assertNull(poor.fix?.altitudeM)
+    assertEquals("Invalid or poor bearing accuracy", poor.courseReason)
+    assertEquals("Invalid or poor vertical accuracy", poor.elevationReason)
   }
 
   @Test fun previewCourseSweepsThroughNorthAndPausesInTraffic() {
@@ -54,9 +72,14 @@ class DrivingFixTest {
     for (horizontal in listOf(null, 0f, 101f, Float.NaN, Float.POSITIVE_INFINITY)) {
       assertNull(fix(horizontal = horizontal))
     }
-    for (vertical in listOf(null, 0f, 21f, Float.NaN, Float.POSITIVE_INFINITY)) {
+    for (vertical in listOf(0f, 21f, Float.NaN, Float.POSITIVE_INFINITY)) {
       assertNull(fix(vertical = vertical)?.altitudeM)
     }
     assertNull(fix(altitude = Double.NaN)?.altitudeM)
+    assertNull(fix(altitude = Double.POSITIVE_INFINITY, vertical = null)?.altitudeM)
+    assertNull(fix(horizontal = 26f, vertical = null)?.altitudeM)
+    assertEquals(0.0, fix(altitude = 0.0, vertical = null)?.altitudeM)
+    assertEquals(-15.0, fix(altitude = -15.0, vertical = null)?.altitudeM)
+    assertNull(fix(altitude = null, vertical = null)?.altitudeM)
   }
 }

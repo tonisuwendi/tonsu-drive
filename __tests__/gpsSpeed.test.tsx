@@ -211,7 +211,11 @@ test('position remains available without trusted speed, expires, and recovers in
 });
 
 test('a stop or signal loss holds course, simulated fixes cannot replace it, and permission loss clears it', async () => {
-  const courseFix = { positionStatus: 'available', courseDegrees: 1 } as const;
+  const courseFix = {
+    positionStatus: 'available',
+    courseDegrees: 0,
+    courseAccuracyUnknown: true,
+  } as const;
   await act(async () => emit(event('available', 50, courseFix)));
   await act(async () =>
     emit(
@@ -224,8 +228,9 @@ test('a stop or signal loss holds course, simulated fixes cannot replace it, and
   );
   expect(current.drivingInformation).toMatchObject({
     status: 'available',
-    course: { degrees: 1, live: false },
-    elevationM: undefined,
+    course: { degrees: 0, live: false, accuracyUnknown: true },
+    elevationM: 60,
+    elevationAccuracyUnknown: true,
   });
   await act(async () =>
     emit(
@@ -238,21 +243,24 @@ test('a stop or signal loss holds course, simulated fixes cannot replace it, and
   );
   expect(current.drivingInformation).toEqual({
     status: 'unavailable',
-    course: { degrees: 1, live: false },
+    course: { degrees: 0, live: false, accuracyUnknown: true },
   });
   await act(async () =>
     emit(
       event('available', 45, {
         ...courseFix,
         courseDegrees: 180,
+        altitudeM: -20,
         emittedAt: Date.now() - 4000,
       }),
     ),
   );
   expect(current.drivingInformation.course).toEqual({
-    degrees: 1,
+    degrees: 0,
     live: false,
+    accuracyUnknown: true,
   });
+  expect(current.drivingInformation.elevationM).toBeUndefined();
   await act(async () => emit(event('permissionRequired')));
   expect(current.drivingInformation).toEqual({
     status: 'permissionRequired',

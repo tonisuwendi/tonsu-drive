@@ -1,6 +1,8 @@
 import {
   cardinalDirection,
   shortestTurn,
+  noDrivingInformation,
+  updateDrivingInformation,
 } from '../src/features/driving/drivingInformation';
 import {
   decodePreferences,
@@ -41,4 +43,31 @@ test('existing snapshots enable driving information and explicit choices round-t
     showGpsStatus: false,
   };
   expect(decodePreferences(encodePreferences(customized))).toEqual(customized);
+});
+
+test.each([0, -10, 10])(
+  'keeps signed GPS elevation %s with unknown vertical accuracy',
+  altitudeM => {
+    const result = updateDrivingInformation(noDrivingInformation, 'available', {
+      altitudeM,
+      horizontalAccuracyM: 7,
+    });
+    expect(result).toMatchObject({
+      elevationM: altitudeM,
+      elevationAccuracyUnknown: true,
+    });
+  },
+);
+
+test('a poor reported vertical accuracy or nonfinite altitude cannot use the fallback', () => {
+  for (const fix of [
+    { altitudeM: 5, verticalAccuracyM: 21 },
+    { altitudeM: 5, verticalAccuracyM: NaN },
+    { altitudeM: Infinity },
+  ]) {
+    expect(
+      updateDrivingInformation(noDrivingInformation, 'available', fix)
+        .elevationM,
+    ).toBeUndefined();
+  }
 });

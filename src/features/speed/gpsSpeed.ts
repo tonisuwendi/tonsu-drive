@@ -29,6 +29,12 @@ export type GpsDiagnostics = {
   validatedKmh: number | null;
   validationStatus: GpsStatus;
   rejectionReason: string | null;
+  hasBearing: boolean;
+  hasAltitude: boolean;
+  bearingAccuracy: string;
+  verticalAccuracy: string;
+  courseValidation: string;
+  elevationValidation: string;
 };
 type GpsBridge = {
   start(): void;

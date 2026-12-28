@@ -14,15 +14,22 @@ let tree: ReactTestRenderer;
 function Probe({
   enabled = true,
   replayOnMount = false,
+  force = false,
 }: {
   enabled?: boolean;
   replayOnMount?: boolean;
+  force?: boolean;
 }) {
-  intro = useStartupAnimation(enabled, replayOnMount);
+  intro = useStartupAnimation(enabled, replayOnMount, force);
   return null;
 }
 async function mount(
-  props: { enabled?: boolean; replayOnMount?: boolean; ready?: boolean } = {},
+  props: {
+    enabled?: boolean;
+    replayOnMount?: boolean;
+    ready?: boolean;
+    force?: boolean;
+  } = {},
 ) {
   await act(async () => {
     tree = create(<Probe {...props} />);
@@ -54,8 +61,10 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-test('a fresh session plays once and settles after the dock arrives', async () => {
-  await mount();
+test('a forced fresh startup with reduced motion plays once and settles after the dock arrives', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  await mount({ force: true });
+  expect(intro.status.reducedMotion).toBe(true);
   expect(intro.isPlaying).toBe(true);
   await act(() => {
     jest.advanceTimersByTime(startupDuration - 300);
@@ -158,4 +167,39 @@ test('unmount cancels a run waiting for images', async () => {
   const timer = scheduled.mock.results[index].value;
   await act(async () => tree.unmount());
   expect(cleared).toHaveBeenCalledWith(timer);
+});
+
+test('force does not enable automatic startup and can be changed without replaying', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  const motion = jest.spyOn(AccessibilityInfo, 'addEventListener');
+  await mount({ enabled: false, force: true });
+  expect(intro.isPlaying).toBe(false);
+  await act(async () => intro.replay());
+  await act(async () => {
+    intro.assetReady('mask');
+    intro.assetReady('turn');
+    const onReduced = motion.mock.calls.find(
+      ([event]) => event === 'reduceMotionChanged',
+    )![1];
+    onReduced(true);
+  });
+  expect(intro.isPlaying).toBe(true);
+  await act(() => {
+    jest.advanceTimersByTime(startupDuration + 100);
+  });
+  expect(intro.status.result).toBe('Completed');
+  await act(async () => tree.update(<Probe enabled={false} force={false} />));
+  expect(intro.isPlaying).toBe(false);
+  await act(async () => intro.replay());
+  expect(intro.status.result).toContain('Reduce motion');
+});
+
+test('forced replay on mount remains eligible when automatic startup is disabled', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  await mount({ enabled: false, replayOnMount: true, force: true });
+  expect(intro.status).toMatchObject({
+    reducedMotion: true,
+    trigger: 'replay',
+    result: 'Playing',
+  });
 });

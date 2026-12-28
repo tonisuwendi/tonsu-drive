@@ -142,7 +142,7 @@ internal class VideoGestureController(
         lastVerticalUpdate = now
         when (active.side) {
           VideoSide.LEFT -> {
-            val next = brightness?.move((active.y - y) / view.height * 1.45f)
+            val next = brightness?.move(verticalGestureDelta(active.y, y, view.height))
             if (next == null || !writeBrightness(next)) {
               show(VideoGestureFeedback("brightnessUnavailable"), force)
             } else {
@@ -165,12 +165,14 @@ internal class VideoGestureController(
 
   private fun moveVolume(y: Float) {
     val current = mediaVolume() ?: return
+    // Re-anchor only for an external volume change. Our own quantized readbacks
+    // must not accumulate as new starting steps.
     if (current != volumeReadback && current.step != lastVolumeRequest) {
       volume = current
       volumeStartY = y
       lastVolumeRequest = null
     }
-    val target = volume?.target((volumeStartY - y) / view.height * 1.45f) ?: return
+    val target = volume?.target(verticalGestureDelta(volumeStartY, y, view.height)) ?: return
     if (target != lastVolumeRequest && (target != current.step || (current.muted && target > 0))) {
       lastVolumeRequest = target
       runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }

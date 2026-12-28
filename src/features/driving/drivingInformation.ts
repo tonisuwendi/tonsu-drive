@@ -10,6 +10,7 @@ export const positionLabels: Record<GpsStatus, string> = {
 
 export type DrivingFix = {
   courseDegrees?: number;
+  courseAccuracyUnknown?: boolean;
   altitudeM?: number;
   verticalAccuracyM?: number;
   horizontalAccuracyM?: number;
@@ -17,8 +18,9 @@ export type DrivingFix = {
 
 export type DrivingInformation = {
   status: GpsStatus;
-  course: { degrees: number; live: boolean } | null;
+  course: { degrees: number; live: boolean; accuracyUnknown?: true } | null;
   elevationM?: number;
+  elevationAccuracyUnknown?: true;
   horizontalAccuracyM?: number;
 };
 
@@ -35,11 +37,15 @@ export function updateDrivingInformation(
   const degrees = status === 'available' ? fix?.courseDegrees : undefined;
   const course =
     typeof degrees === 'number' && degrees >= 0 && degrees < 360
-      ? { degrees, live: true }
+      ? {
+          degrees,
+          live: true,
+          ...(fix?.courseAccuracyUnknown && { accuracyUnknown: true as const }),
+        }
       : previous.course &&
         status !== 'permissionRequired' &&
         status !== 'disabled'
-      ? { degrees: previous.course.degrees, live: false }
+      ? { ...previous.course, live: false }
       : null;
   if (status !== 'available') return { status, course };
 
@@ -49,19 +55,31 @@ export function updateDrivingInformation(
   if (
     typeof altitude === 'number' &&
     Number.isFinite(altitude) &&
-    typeof verticalAccuracy === 'number' &&
-    verticalAccuracy > 0 &&
-    verticalAccuracy <= 20
+    (verticalAccuracy === undefined ||
+      (typeof verticalAccuracy === 'number' &&
+        verticalAccuracy > 0 &&
+        verticalAccuracy <= 20))
   ) {
     const increment =
-      verticalAccuracy <= 5 ? 5 : verticalAccuracy <= 10 ? 10 : 20;
-    elevationM = Math.round(altitude / increment) * increment;
+      verticalAccuracy === undefined
+        ? 10
+        : verticalAccuracy <= 5
+        ? 5
+        : verticalAccuracy <= 10
+        ? 10
+        : 20;
+    const rounded = Math.round(altitude / increment) * increment;
+    if (Number.isFinite(rounded)) elevationM = rounded === 0 ? 0 : rounded;
   }
   const accuracy = fix?.horizontalAccuracyM;
   return {
     status,
     course,
     elevationM,
+    ...(elevationM !== undefined &&
+      verticalAccuracy === undefined && {
+        elevationAccuracyUnknown: true as const,
+      }),
     horizontalAccuracyM:
       typeof accuracy === 'number' && accuracy > 0 && accuracy <= 100
         ? Math.ceil(accuracy)

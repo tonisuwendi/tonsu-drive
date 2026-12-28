@@ -54,6 +54,11 @@ internal class GpsPipeline private constructor(private val context: Context) : L
   private var lastRawSpeed: Float? = null
   private var lastSpeedAccuracy: Float? = null
   private var lastRejection: String? = null
+  private var lastHasBearing = false
+  private var lastHasAltitude = false
+  private var lastBearingAccuracy: Float? = null
+  private var lastVerticalAccuracy: Float? = null
+  private var lastPosition = DrivingFix.Assessment.unavailable("No fix received")
   private var service: TripTrackingService? = null
   private var servicePending = false
   private var retryServiceAt = 0L
@@ -148,14 +153,31 @@ internal class GpsPipeline private constructor(private val context: Context) : L
         (SystemClock.elapsedRealtimeNanos() - lastUpdateAtNanos) / 1e6 < GpsSpeedPolicy.FRESH_MS)
       put("updateCount", updateCount)
       put("lastFixAgeMs", ageMs ?: JSONObject.NULL)
-      put("horizontalAccuracyM", lastHorizontalAccuracy ?: JSONObject.NULL)
+      put("horizontalAccuracyM", lastHorizontalAccuracy?.takeIf { it.isFinite() } ?: JSONObject.NULL)
       put("hasSpeed", lastHasSpeed)
-      put("rawSpeedMps", lastRawSpeed ?: JSONObject.NULL)
-      put("speedAccuracyMps", lastSpeedAccuracy ?: JSONObject.NULL)
+      put("rawSpeedMps", lastRawSpeed?.takeIf { it.isFinite() } ?: JSONObject.NULL)
+      put("speedAccuracyMps", lastSpeedAccuracy?.takeIf { it.isFinite() } ?: JSONObject.NULL)
       put("validatedKmh", reading.kmh?.takeIf { reading.remainingMs() > 0 } ?: JSONObject.NULL)
       put("validationStatus", reading.status)
       put("rejectionReason", lastRejection ?: JSONObject.NULL)
+      put("hasBearing", lastHasBearing)
+      put("hasAltitude", lastHasAltitude)
+      put("bearingAccuracy", accuracyAvailability(lastBearingAccuracy))
+      put("verticalAccuracy", accuracyAvailability(lastVerticalAccuracy))
+      val assessment = if (!listening && updateCount > 0) {
+        DrivingFix.Assessment.unavailable("GPS stream unavailable")
+      } else if (lastPosition.fix != null && (ageMs == null || ageMs >= GpsSpeedPolicy.FRESH_MS)) {
+        DrivingFix.Assessment.unavailable("Fix expired")
+      } else lastPosition
+      put("courseValidation", assessment.courseReason)
+      put("elevationValidation", assessment.elevationReason)
     }.toString()
+  }
+
+  private fun accuracyAvailability(value: Float?) = when {
+    value == null -> "Not reported"
+    !value.isFinite() -> "Invalid"
+    else -> "Reported"
   }
 
   fun history() = JSONArray(store.history().map { it.toJson() }).toString()
@@ -293,7 +315,14 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     lastRawSpeed = location.speed.takeIf { lastHasSpeed }
     lastSpeedAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy())
       location.speedAccuracyMetersPerSecond else null
+    lastHasBearing = location.hasBearing()
+    lastHasAltitude = location.hasAltitude()
+    lastBearingAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy())
+      location.bearingAccuracyDegrees else null
+    lastVerticalAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy())
+      location.verticalAccuracyMeters else null
     if (stamp <= newestSeenNanos) {
+      lastPosition = DrivingFix.Assessment.unavailable("Out-of-order fix")
       lastRejection = "Out-of-order fix"
       // A cached fix cannot replace newer speed data or confirm continued motion.
       if (ageMs >= GpsSpeedPolicy.FRESH_MS && trip.hasFix) {
@@ -313,19 +342,25 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     @Suppress("DEPRECATION")
     val mock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else location.isFromMockProvider
     val simulated = mock || Build.HARDWARE in listOf("ranchu", "goldfish")
-    if (simulated && !BuildConfig.DEBUG) { lastRejection = "Simulated fix"; unavailable("unavailable"); return }
-    val position = if (!simulated && location.provider == LocationManager.GPS_PROVIDER &&
-      ageMs >= 0 && ageMs < GpsSpeedPolicy.FRESH_MS &&
-      location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0
-    ) DrivingFix.from(
-      if (location.hasAccuracy()) location.accuracy else null,
+    val positionRejection = when {
+      simulated -> "Simulated fix"
+      location.provider != LocationManager.GPS_PROVIDER -> "Unexpected provider"
+      ageMs !in 0.0..<GpsSpeedPolicy.FRESH_MS.toDouble() || !ageMs.isFinite() -> "Stale or invalid fix time"
+      location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0 -> "Invalid position"
+      else -> null
+    }
+    lastPosition = if (positionRejection != null) DrivingFix.Assessment.unavailable(positionRejection)
+    else DrivingFix.assess(
+      lastHorizontalAccuracy,
       location.speed.takeIf { valid },
       speedError,
-      if (location.hasBearing()) location.bearing else null,
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy()) location.bearingAccuracyDegrees else null,
-      if (location.hasAltitude()) location.altitude else null,
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy()) location.verticalAccuracyMeters else null,
-    ) else null
+      location.bearing.takeIf { lastHasBearing },
+      lastBearingAccuracy,
+      location.altitude.takeIf { lastHasAltitude },
+      lastVerticalAccuracy,
+    )
+    if (simulated && !BuildConfig.DEBUG) { lastRejection = "Simulated fix"; unavailable("unavailable"); return }
+    val position = lastPosition.fix
     if (!valid) {
       unavailable("unavailable", position, stamp)
       return

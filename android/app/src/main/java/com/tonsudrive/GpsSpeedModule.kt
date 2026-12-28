@@ -85,6 +85,7 @@ class GpsSpeedModule(private val context: ReactApplicationContext) :
 private fun WritableMap.putDrivingFix(fix: DrivingFix) {
   putDouble("horizontalAccuracyM", fix.horizontalAccuracyM.toDouble())
   fix.courseDegrees?.let { putDouble("courseDegrees", it.toDouble()) }
+  if (fix.courseAccuracyUnknown) putBoolean("courseAccuracyUnknown", true)
   fix.altitudeM?.let { putDouble("altitudeM", it) }
   fix.verticalAccuracyM?.let { putDouble("verticalAccuracyM", it.toDouble()) }
 }
