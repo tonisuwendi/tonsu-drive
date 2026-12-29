@@ -27,6 +27,9 @@ type LightingLayer = {
 };
 
 type LightingScene = {
+  // Optional unlit base artwork used by lighting playback so overlays can
+  // animate cleanly from 0% to 100% without doubling illumination.
+  base?: ImageSourcePropType;
   layers: readonly LightingLayer[];
   channels: Record<string, { periodMs: number; peakIntensity: number }>;
 };

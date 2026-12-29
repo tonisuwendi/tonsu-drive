@@ -174,6 +174,11 @@ test('resumes fresh setup with selections, accepts skipped permissions and start
   expect(tree!.root.findAllByType(DashboardScreen)).toHaveLength(0);
   await press('Get started');
   expect(button('Toyota Rush').props.accessibilityState.checked).toBe(true);
+  expect(button('BMW M4 F82').props.accessibilityState.checked).toBe(false);
+  await press('BMW M4 F82');
+  expect(button('BMW M4 F82').props.accessibilityState.checked).toBe(true);
+  await press('Toyota Rush');
+  expect(button('Toyota Rush').props.accessibilityState.checked).toBe(true);
   await press('Continue');
   await press('Light');
   await press('12-hour');

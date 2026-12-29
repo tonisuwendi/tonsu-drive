@@ -4,7 +4,7 @@ Open **Tonsu Drive Settings** from the dashboard dock. Use **Dashboard** or Andr
 
 | Category          | Controls                                                                                                                                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Vehicle           | Preview and select an installed vehicle. Toyota Rush is the default and the only bundled vehicle.                                                                                                      |
+| Vehicle           | Preview and select an installed vehicle. Toyota Rush is the default; BMW M4 F82 is also bundled.                                                                                                       |
 | Appearance        | Light, Dark, or Auto. Auto uses local time and selects Light from 06:00 until 18:00. Choose a 12-hour or 24-hour clock. The dashboard’s theme shortcut sets the opposite manual theme.                 |
 | Startup & Driving | Turn the startup animation on or off, override Reduce motion for it, replay it on demand, toggle GPS-based scene switching, and set the return delay to 30 seconds, 1 minute, 3 minutes, or 5 minutes. |
 | System            | Check precise or approximate location permission, notification listener authorization, and Android’s resolved default home app. Open Android Settings or choose **Run setup again**.                   |

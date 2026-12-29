@@ -61,22 +61,85 @@ const fixture = {
   },
 } satisfies VehicleProfile;
 
-test('the production registry preserves Toyota Rush identity and preference compatibility', () => {
+test('the production registry preserves Toyota Rush as default and registers BMW M4 F82', () => {
   expect(defaultVehicle).toBe('toyota-rush');
-  expect(vehicles.map(vehicle => vehicle.id)).toEqual(['toyota-rush']);
+  expect(vehicles.map(vehicle => vehicle.id)).toEqual([
+    'toyota-rush',
+    'bmw-m4-f82',
+  ]);
   const rush = getVehicle('toyota-rush');
   expect(rush).toBe(vehicles[0]);
   expect(rush.manufacturer).toBe('Toyota');
   expect(rush.branding).toEqual({ displayName: 'TOYOTA RUSH' });
 
-  const saved = decodePreferences(
-    JSON.stringify({ version: 1, vehicle: 'toyota-rush', theme: 'light' }),
-  );
-  expect(JSON.parse(encodePreferences(saved))).toMatchObject({
-    version: 1,
-    vehicle: 'toyota-rush',
-    theme: 'light',
+  const bmw = getVehicle('bmw-m4-f82');
+  expect(bmw).toBe(vehicles[1]);
+  expect(bmw.manufacturer).toBe('BMW');
+  expect(bmw.name).toBe('BMW M4 F82');
+  expect(bmw.branding).toEqual({ displayName: 'BMW M4' });
+  expect(bmw.scene).toEqual({
+    showroom: {
+      canvas: { width: 1440, height: 810 },
+      viewpoint: 'front-three-quarter-left',
+    },
+    driving: {
+      canvas: { width: 1440, height: 810 },
+      viewpoint: 'rear',
+    },
   });
+  expect(bmw.environment.roadMotion).toBeUndefined();
+  expect(bmw.startup).toMatchObject({ kind: 'fade' });
+  expect(bmw.startup!.revealAt).toBeGreaterThan(0);
+  expect(bmw.startup!.hudAt).toBeGreaterThan(bmw.startup!.revealAt);
+  expect(bmw.startup!.duration).toBeGreaterThan(bmw.startup!.hudAt);
+  expect(bmw.departure).toMatchObject({ kind: 'crossfade' });
+  expect(startupAssets(bmw.startup)).toEqual(['showroom']);
+  expect(departureAssets(bmw.departure)).toEqual(['road']);
+
+  const nightShowroom = bmw.lighting?.showroom?.dark;
+  expect(nightShowroom?.base).toBeDefined();
+  expect(nightShowroom?.layers.map(layer => layer.kind)).toEqual([
+    'ground-reflection',
+    'glow',
+    'headlight-emission',
+  ]);
+  expect(
+    nightShowroom?.layers.every(layer => layer.channel === 'angel-eyes'),
+  ).toBe(true);
+  expect(
+    bmw.lighting?.showroom?.light?.layers.map(layer => layer.kind),
+  ).toEqual(['headlight-emission']);
+  expect(bmw.lighting?.driving?.dark?.layers.map(layer => layer.kind)).toEqual([
+    'ground-reflection',
+    'taillight-emission',
+  ]);
+  expect(bmw.lighting?.driving?.light).toBeUndefined();
+  for (const scene of [
+    bmw.lighting?.showroom?.dark,
+    bmw.lighting?.showroom?.light,
+    bmw.lighting?.driving?.dark,
+  ]) {
+    for (const layer of scene!.layers) {
+      expect(scene!.channels[layer.channel]).toBeDefined();
+      expect(layer.bounds.x).toBeGreaterThanOrEqual(0);
+      expect(layer.bounds.y).toBeGreaterThanOrEqual(0);
+      expect(layer.bounds.width).toBeGreaterThan(0);
+      expect(layer.bounds.height).toBeGreaterThan(0);
+      expect(layer.bounds.x + layer.bounds.width).toBeLessThanOrEqual(1);
+      expect(layer.bounds.y + layer.bounds.height).toBeLessThanOrEqual(1);
+    }
+  }
+
+  for (const vehicleId of ['toyota-rush', 'bmw-m4-f82'] as const) {
+    const saved = decodePreferences(
+      JSON.stringify({ version: 1, vehicle: vehicleId, theme: 'light' }),
+    );
+    expect(JSON.parse(encodePreferences(saved))).toMatchObject({
+      version: 1,
+      vehicle: vehicleId,
+      theme: 'light',
+    });
+  }
   for (const id of ['fixture', 'bmw-m4', null, false]) {
     expect(getVehicle(id)).toBe(rush);
     expect(
@@ -156,6 +219,51 @@ test('a profile supplies independent scene artwork and startup branding with an 
       tree!.root.findByProps({ accessibilityLabel: 'EXAMPLE COUPE' }),
     ).toBeDefined();
     expect(hasEmblem()).toBe(false);
+  } finally {
+    await act(async () => tree?.unmount());
+  }
+});
+
+test('the BMW M4 F82 profile renders without Rush departure or road motion layers', async () => {
+  let tree: ReactTestRenderer | undefined;
+  const bmw = getVehicle('bmw-m4-f82');
+  const progress = new Animated.Value(0);
+  const complete = jest.fn();
+  try {
+    await act(async () => {
+      tree = create(
+        <ThemeProvider>
+          <VehicleStage
+            vehicle={bmw}
+            scene={{ phase: 'driving', motion: 'moving' }}
+            introProgress={progress}
+            revealing={false}
+            visible
+            speedKmh={64}
+            onTransitionComplete={complete}
+          />
+          <StartupOverlay
+            progress={progress}
+            isPlaying
+            transition={bmw.startup}
+            branding={bmw.branding}
+          />
+        </ThemeProvider>,
+      );
+    });
+    expect(
+      tree!.root.findByProps({ testID: 'vehicle-image' }).props.source,
+    ).toEqual(bmw.driving.dark);
+    expect(tree!.root.findAllByType(DepartureScene)).toHaveLength(0);
+    expect(tree!.root.findAllByType(RoadMotionLayer)).toHaveLength(0);
+    expect(
+      tree!.root.findByProps({ accessibilityLabel: 'BMW M4' }),
+    ).toBeDefined();
+    expect(
+      tree!.root
+        .findAllByType(Image)
+        .every(image => image.props.source !== undefined),
+    ).toBe(true);
   } finally {
     await act(async () => tree?.unmount());
   }

@@ -180,6 +180,9 @@ test('hydrates before showing the dashboard and persists settings from the dock 
 
   await press('Tonsu Drive Settings');
   expect(JSON.stringify(tree.toJSON())).toContain('Toyota Rush');
+  expect(JSON.stringify(tree.toJSON())).toContain('BMW M4 F82');
+  await press('BMW M4 F82');
+  expect(button('BMW M4 F82').props.accessibilityState.checked).toBe(true);
   await press('Appearance');
   expect(button('Light').props.accessibilityState.checked).toBe(true);
   await press('Dark');
@@ -193,6 +196,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
   const saved = write.mock.lastCall![0];
   expect(decodePreferences(saved)).toEqual({
     ...defaultPreferences,
+    vehicle: 'bmw-m4-f82',
     startupAnimation: false,
     theme: 'dark',
     clockFormat: '12-hour',
@@ -207,13 +211,18 @@ test('hydrates before showing the dashboard and persists settings from the dock 
     .find(node => node.props.visible)!;
   await act(async () => settingsModal.props.onRequestClose());
   expect(button('Appearance')).toBeUndefined();
+  expect(JSON.stringify(tree.toJSON())).toContain('BMW M4');
 
   read.mockResolvedValue(saved);
   await act(async () => tree.unmount());
   await act(async () => {
     tree = create(app());
   });
+  expect(JSON.stringify(tree.toJSON())).toContain('BMW M4');
   await press('Tonsu Drive Settings');
+  expect(button('BMW M4 F82').props.accessibilityState.checked).toBe(true);
+  await press('Toyota Rush');
+  expect(button('Toyota Rush').props.accessibilityState.checked).toBe(true);
   await press('Appearance');
   expect(button('12-hour').props.accessibilityState.checked).toBe(true);
   expect(button('Dark').props.accessibilityState.checked).toBe(true);

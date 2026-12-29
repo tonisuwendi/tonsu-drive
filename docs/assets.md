@@ -211,3 +211,39 @@ layers on entry to Driving. The three decoded images require about 31 MiB
 in RGBA. Android may keep the images in its cache. When changing the
 artwork, check the tyre contact points and lamp alignment against the
 1440 × 810 coordinates in `scene/DepartureScene.tsx`.
+
+## BMW M4 F82 Liberty Walk
+
+Runtime assets live in `src/features/dashboard/assets/vehicles/bmw-m4-f82/`
+and are derived from the five original-resolution source PNGs retained
+outside the shipped app bundle.
+
+- **Primary 1440 × 810 scenes**: `showroom-dark.webp`, `showroom-light.webp`,
+  `drive-dark.webp`, and `drive-light.webp` (encoded with `cwebp -q 90 -m 6 -sharp_yuv`).
+  Day scenes are registered against their night masters with sub-pixel
+  isotropic alignment (`showroom-light`: `dx=-0.64px, dy=-0.45px, scale=0.9989`;
+  `drive-light`: `dx=+0.35px, dy=-0.46px, scale=1.0000`) prior to 16:9 crop
+  and Lanczos resampling.
+- **Lighting overlays (prepared for M3 playback)**:
+  - Night Showroom: `showroom-dark-lights-off.webp` (localized composite unlit
+    base keeping all non-lighting pixels identical to `showroom-dark.webp`),
+    paired with `lighting-showroom-dark-angel-eyes.webp`,
+    `lighting-showroom-dark-glow.webp`, and `lighting-showroom-dark-ground.webp`
+    on shared channel `angel-eyes`.
+  - Day Showroom: `lighting-showroom-light-drl.webp` on channel `daytime-drl`.
+  - Night Driving: `lighting-drive-dark-taillights.webp` and
+    `lighting-drive-dark-ground.webp` on shared channel `rear-running`.
+- **Driving road preparation (deferred playback to M3)**:
+  - Calibrated 1440 × 810 road geometry: vanishing point `(718.4, 267.7)`
+    (`nx=0.49887, ny=0.33054`), symmetric lane divider slopes `dx/dy ≈ -1.151`
+    (left, `49.0°`) and `+1.179` (right, `49.7°`), center dash axis `x ≈ 718.4`
+    above roof `y=282..363`.
+  - Transparent dash-removal patches `drive-dark-road-clean-patch.webp` and
+    `drive-light-road-clean-patch.webp` (`990 × 414`, normalized bounds
+    `x=0.161806, y=0.322222, width=0.6875, height=0.511111`) mask out baked-in
+    lane markings without altering the vehicle silhouette so M3 can render
+    animated lane markings without duplication.
+- **Branding and distribution**: Dashboard UI uses text-only branding (`BMW M4`);
+  no standalone OEM emblem is bundled. Small physical badges present in the
+  approved concept artwork should be reviewed for trademark and distribution
+  terms before public release.
