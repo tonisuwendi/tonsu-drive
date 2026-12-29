@@ -51,7 +51,6 @@ export function MediaApp({
   player,
   autoSwitch,
   currentEntryId,
-  selectedEntryId,
 }: {
   windowId?: number;
   kind: 'music' | 'video';
@@ -59,7 +58,6 @@ export function MediaApp({
   player?: boolean;
   autoSwitch?: boolean;
   currentEntryId?: string;
-  selectedEntryId?: string;
 }) {
   return (
     <ActivityWindowContext.Provider value={windowId}>
@@ -73,7 +71,6 @@ export function MediaApp({
               player,
               autoSwitch,
               currentEntryId,
-              selectedEntryId,
             }}
           />
         </ThemeProvider>

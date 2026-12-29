@@ -765,6 +765,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
           ...playingVideoState,
           mode: 'audioOnly',
           requestedMode: 'audioOnly',
+          surfaceReady: false,
         },
         error: undefined,
       });
@@ -772,20 +773,32 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
     const onListenAsAudio = jest.fn();
     let tree!: ReactTestRenderer;
     try {
-      // Arriving via Watch Video triggers setMode('video') automatically
+      const renderPlayer = () => (
+        <TestProviders>
+          <VideoProvider>
+            <VideoPlayerView
+              autoSwitchToVideo
+              onExit={jest.fn()}
+              onListenAsAudio={onListenAsAudio}
+            />
+          </VideoProvider>
+        </TestProviders>
+      );
       await act(async () => {
-        tree = create(
-          <TestProviders>
-            <VideoProvider>
-              <VideoPlayerView
-                autoSwitchToVideo
-                onExit={jest.fn()}
-                onListenAsAudio={onListenAsAudio}
-              />
-            </VideoProvider>
-          </TestProviders>,
-        );
+        tree = create(renderPlayer());
       });
+      expect(playback.setMode).not.toHaveBeenCalled();
+      stateSpy.mockReturnValue({
+        state: {
+          ...playingVideoState,
+          mode: 'audioOnly',
+          requestedMode: 'audioOnly',
+          surfaceReady: true,
+        },
+        error: undefined,
+      });
+      await act(async () => tree.update(renderPlayer()));
+      expect(playback.setMode).toHaveBeenCalledTimes(1);
       expect(playback.setMode).toHaveBeenCalledWith('video');
 
       // Update to active video mode, then press Listen as Audio
@@ -1009,7 +1022,7 @@ test('reopens dashboard video without a stale decoder error and only starts on e
       state: { ...state, error: staleError },
       error: undefined,
     });
-  const playbackRequest = { currentEntryId: 've-1', selectedEntryId: 've-2' };
+  const playbackRequest = { currentEntryId: 've-1' };
   const render = (request?: typeof playbackRequest) => (
     <TestProviders>
       <TonsuVideoScreen

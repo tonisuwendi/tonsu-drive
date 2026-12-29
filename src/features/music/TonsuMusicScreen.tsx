@@ -82,15 +82,14 @@ function TonsuMusicShell({
   const currentTrack = session.current;
   const { hydrated } = session;
 
-  // Smart landing once playback session hydrates: restore Now Playing if a
-  // session exists, otherwise land directly in Songs library.
+  // A normal launch lands in Now Playing only when Music owns the session.
   useEffect(() => {
     if (initialRouted.current || !hydrated) return;
     initialRouted.current = true;
-    if (!currentTrack) {
+    if (!currentTrack || session.requestedMode === 'video') {
       setTab('songs');
     }
-  }, [currentTrack, hydrated]);
+  }, [currentTrack, hydrated, session.requestedMode]);
 
   const fade = useRef(new Animated.Value(1)).current;
   const switchTab = useCallback(

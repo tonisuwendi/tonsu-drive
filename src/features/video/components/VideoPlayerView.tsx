@@ -100,6 +100,7 @@ export function VideoPlayerView({
   const waitingForSurface =
     !session.surfaceReady &&
     (errorFromPreviousSurface ||
+      (autoSwitchToVideo && !autoSwitchedRef.current) ||
       Boolean(playbackRequest && !playbackRequestHandled.current));
   const isLoading =
     waitingForSurface || session.buffering || session.status === 'loading';
@@ -109,10 +110,15 @@ export function VideoPlayerView({
     500,
   );
 
-  // If entering from Tonsu Music ("Watch Video"), switch the shared session into
-  // video mode once the surface view mounts, preserving queue & play/pause state.
+  // Wait for the native surface before enabling video on the shared player.
   useEffect(() => {
-    if (!autoSwitchToVideo || autoSwitchedRef.current || !session.hydrated) {
+    if (
+      !autoSwitchToVideo ||
+      autoSwitchedRef.current ||
+      !session.hydrated ||
+      !session.surfaceReady ||
+      session.status === 'loading'
+    ) {
       return;
     }
     autoSwitchedRef.current = true;
@@ -124,6 +130,8 @@ export function VideoPlayerView({
     session.controls,
     session.hydrated,
     session.requestedMode,
+    session.status,
+    session.surfaceReady,
   ]);
 
   useEffect(() => {

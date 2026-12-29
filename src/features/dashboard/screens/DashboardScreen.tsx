@@ -240,7 +240,6 @@ export function DashboardScreen({
         false,
         false,
         null,
-        null,
       );
       return;
     }
@@ -267,7 +266,6 @@ export function DashboardScreen({
           player,
           autoSwitch,
           playbackRequest?.currentEntryId ?? null,
-          playbackRequest?.selectedEntryId ?? null,
         );
         return;
       }

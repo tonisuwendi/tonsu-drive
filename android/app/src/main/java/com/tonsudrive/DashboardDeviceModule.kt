@@ -57,7 +57,6 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
     player: Boolean,
     autoSwitch: Boolean,
     currentEntryId: String?,
-    selectedEntryId: String?,
     promise: Promise,
   ) {
     val target = when (kind) {
@@ -70,7 +69,6 @@ class DashboardDeviceModule(private val context: ReactApplicationContext) :
       putBoolean("player", player)
       putBoolean("autoSwitch", autoSwitch)
       putString("currentEntryId", currentEntryId)
-      putString("selectedEntryId", selectedEntryId)
     }
     val intent = MediaActivity.requestIntent(
       Intent(context, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)

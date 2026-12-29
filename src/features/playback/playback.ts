@@ -30,7 +30,6 @@ export type PlaybackMode = 'audioOnly' | 'video';
 /** An explicit Play action carried to the visible video player. */
 export type VideoPlaybackRequest = {
   currentEntryId: string;
-  selectedEntryId?: string;
 };
 export const videoSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 export type VideoSpeed = (typeof videoSpeeds)[number];
@@ -247,6 +246,8 @@ export const playback = {
   move: (entryId: string, toIndex: number) =>
     send('move', { entryId, toIndex }),
   select: (entryId: string) => send('select', { entryId }),
+  selectFromDashboard: (entryId: string, mode: PlaybackMode) =>
+    send('selectFromDashboard', { entryId, mode }),
   clear: () => send('clear'),
   clearUpcoming: () => send('clearUpcoming'),
   subscribe(listener: (event: PlaybackEvent) => void) {

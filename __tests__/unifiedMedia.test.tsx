@@ -86,7 +86,7 @@ jest.mock('../src/features/playback/playback', () => ({
     next: jest.fn().mockResolvedValue(true),
     seek: jest.fn().mockResolvedValue(true),
     setShuffle: jest.fn().mockResolvedValue(true),
-    select: jest.fn().mockResolvedValue(true),
+    selectFromDashboard: jest.fn().mockResolvedValue(true),
     subscribe: jest.fn(() => ({ remove: jest.fn() })),
   },
 }));
@@ -776,7 +776,7 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
     }
   });
 
-  test('shows cached video thumbnails and effective mixed queue order, then routes a video row to the visible player', async () => {
+  test('shows cached video thumbnails and effective mixed queue order, then selects video without opening the player', async () => {
     const current = pausedVideoState.current!;
     const video = {
       ...current,
@@ -839,18 +839,15 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
           children: '2 upcoming items · Shuffled order',
         }).length,
       ).toBeGreaterThan(0);
-      expect(playback.select).not.toHaveBeenCalled();
+      expect(playback.selectFromDashboard).not.toHaveBeenCalled();
       expect(playback.play).not.toHaveBeenCalled();
       await act(async () => {
         queue
           .findByProps({ testID: 'dashboard-queue-item-e-v' })
           .props.onPress();
       });
-      expect(openVideo).toHaveBeenCalledWith({
-        currentEntryId: 'e-1',
-        selectedEntryId: 'e-v',
-      });
-      expect(playback.select).not.toHaveBeenCalled();
+      expect(openVideo).not.toHaveBeenCalled();
+      expect(playback.selectFromDashboard).toHaveBeenCalledWith('e-v', 'video');
       expect(
         tree.root.findAllByProps({ testID: 'dashboard-queue-popup' }),
       ).toHaveLength(0);
@@ -1120,7 +1117,11 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
           .findByProps({ testID: 'dashboard-queue-item-e-2' })
           .props.onPress();
       });
-      expect(playback.select).toHaveBeenCalledWith('e-2');
+      expect(playback.selectFromDashboard).toHaveBeenCalledWith(
+        'e-2',
+        'audioOnly',
+      );
+      expect(onOpenMusic).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => tree.unmount());
     }

@@ -328,6 +328,29 @@ test('playCollectionScope supports selected track index, shuffle all, and recurs
   );
 });
 
+test('opens the Songs library when Video owns the shared session', async () => {
+  jest.mocked(playback.getState).mockResolvedValue({
+    ...playingState,
+    mode: 'video',
+    requestedMode: 'video',
+  });
+  let tree!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = create(wrap());
+    });
+    expect(
+      tree.root.findByProps({ testID: 'music-tab-songs' }).props
+        .accessibilityState.selected,
+    ).toBe(true);
+    expect(playback.play).not.toHaveBeenCalled();
+    expect(playback.playQueue).not.toHaveBeenCalled();
+    expect(playback.seek).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});
+
 test('opens on Now Playing when an active session exists and wires transport controls', async () => {
   jest.mocked(playback.getState).mockResolvedValue(playingState);
   let tree!: ReactTestRenderer;

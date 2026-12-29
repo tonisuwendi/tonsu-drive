@@ -30,7 +30,7 @@ export type UnifiedMediaController = {
   next?: () => void;
   seek?: (positionMs: number) => void;
   toggleShuffle?: () => void;
-  selectQueueEntry?: (entryId: string, showVideo: boolean) => void;
+  selectQueueEntry?: (entryId: string) => void;
   openActiveApp?: () => void;
   enableExternalAccess?: () => void;
 };
@@ -342,28 +342,22 @@ export function useUnifiedMedia({
 
   const queueMode = session?.canViewQueue ? session.requestedMode : undefined;
   const selectQueueEntry = useCallback(
-    async (entryId: string, showVideo: boolean) => {
+    async (entryId: string) => {
       const active = activeSessionRef.current;
       if (
+        !queueMode ||
         !active ||
         active.id !== activeSessionId ||
         active.requestedMode !== queueMode
       )
         return;
-      if (showVideo) {
-        if (queueMode === 'video' && active.currentEntryId) {
-          onOpenTonsuVideo?.({
-            currentEntryId: active.currentEntryId,
-            selectedEntryId: entryId,
-          });
-        }
-        return;
-      }
       metaRef.current.explicitAction = {
         origin: 'internal',
         seq: ++metaRef.current.explicitSeq,
       };
-      const ok = await playback.select(entryId).catch(() => false);
+      const ok = await playback
+        .selectFromDashboard(entryId, queueMode)
+        .catch(() => false);
       if (
         !ok &&
         mounted.current &&
@@ -373,7 +367,7 @@ export function useUnifiedMedia({
         setCommandError('Unable to play selected track.');
       }
     },
-    [activeSessionId, onOpenTonsuVideo, queueMode],
+    [activeSessionId, queueMode],
   );
 
   const openActiveApp = useMemo(() => {

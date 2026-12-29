@@ -16,6 +16,7 @@ import {
   playback,
   type PlaybackError,
   type PlaybackMediaRef,
+  type PlaybackMode,
   type PlaybackState,
   type PlaybackStatus,
   type QueueEntry,
@@ -32,6 +33,7 @@ export interface MusicSessionSnapshot {
   connected: boolean;
   status: PlaybackStatus;
   current: QueueEntry | null;
+  requestedMode?: PlaybackMode;
   playing: boolean;
   playIntent: boolean;
   togglePauses: boolean;
@@ -139,6 +141,7 @@ function sessionEqual(
 ): boolean {
   return (
     a.hydrated === b.hydrated &&
+    a.requestedMode === b.requestedMode &&
     a.connected === b.connected &&
     a.status === b.status &&
     a.playing === b.playing &&
@@ -213,6 +216,7 @@ function toSessionSnapshot(
     connected: true,
     status: state.status,
     current: state.current,
+    requestedMode: state.requestedMode ?? state.mode,
     playing: state.playing,
     playIntent: state.playIntent,
     togglePauses: state.togglePauses,

@@ -30,7 +30,6 @@ type DashboardDevice = {
     player: boolean,
     autoSwitch: boolean,
     currentEntryId: string | null,
-    selectedEntryId: string | null,
   ): Promise<boolean>;
   closeMediaTask?(): void;
   readLauncherPreferences(): Promise<string | null>;

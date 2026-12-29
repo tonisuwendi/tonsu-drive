@@ -397,6 +397,7 @@ internal class PlaybackEngine(
           "remove" -> remove(args.getString("entryId"))
           "move" -> move(args.getString("entryId"), args.getInt("toIndex", -1))
           "select" -> select(args.getString("entryId"))
+          "selectFromDashboard" -> selectFromDashboard(args)
           else -> false
         }
         Bundle().apply { putBoolean("accepted", accepted) }
@@ -699,12 +700,15 @@ internal class PlaybackEngine(
     if (!VideoSurfaceRegistry.isSurfaceReady) return false
     val active = current ?: return false
     if (active.ref.id != args.getString("currentEntryId") || requestedMode != PlaybackMode.VIDEO) return false
-    val selectedId = args.getString("selectedEntryId")
-    if (selectedId == null || selectedId == active.ref.id) {
-      return effectiveMode() == PlaybackMode.VIDEO && play()
-    }
-    if (queue.none { it.ref.id == selectedId && it.media?.kind?.value == "video" }) return false
-    return select(selectedId, play = true)
+    return effectiveMode() == PlaybackMode.VIDEO && play()
+  }
+
+  private fun selectFromDashboard(args: Bundle): Boolean {
+    if (requestedMode != PlaybackMode.fromWire(args.getString("mode"))) return false
+    val item = queue.firstOrNull { it.ref.id == args.getString("entryId") } ?: return false
+    val video = effectivePresentationMode(requestedMode, item.media?.kind?.value, null) == PlaybackMode.VIDEO
+    if (video && (!backgroundPlayback || item.media?.metadata?.hasAudio == false)) return false
+    return select(item.ref.id, play = true)
   }
 
   private fun play(): Boolean {
@@ -720,10 +724,21 @@ internal class PlaybackEngine(
     }
     if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && error == null &&
       player.playerError == null && recovery.pending == null) return true
+    val currentPosition = player.currentPosition
     val duration = player.duration.takeIf { it > 0 } ?: item.media?.metadata?.duration ?: C.TIME_UNSET
-    val generation = surfaceGeneration
-    val position = resumePosition(player.currentPosition, duration,
+    val position = resumePosition(currentPosition, duration,
       replayOnResume || player.playbackState == Player.STATE_ENDED)
+    // Resume a healthy prepared item directly. Cold starts and failed items
+    // still re-resolve their URI; prepared items retain listener-based verification.
+    if (!stopped && !replayOnResume && position == currentPosition && item.failure == null && error == null &&
+      player.playerError == null && !recovery.hasFailures && recovery.pending == null &&
+      (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)) {
+      lastActivityElapsedMs = SystemClock.elapsedRealtime()
+      player.play()
+      publish()
+      return true
+    }
+    val generation = surfaceGeneration
     resetRecovery()
     stopped = false
     lastActivityElapsedMs = SystemClock.elapsedRealtime()

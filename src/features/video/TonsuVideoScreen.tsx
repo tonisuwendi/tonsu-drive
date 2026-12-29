@@ -139,6 +139,11 @@ function TonsuVideoShell({
     setPlayerOpen(false);
   }, []);
 
+  const handlePlayerListenAsAudio = useCallback(() => {
+    handleExitPlayer();
+    onOpenMusicNowPlaying();
+  }, [handleExitPlayer, onOpenMusicNowPlaying]);
+
   const hairline = dark
     ? 'rgba(255, 255, 255, 0.09)'
     : 'rgba(16, 24, 36, 0.08)';
@@ -297,7 +302,7 @@ function TonsuVideoShell({
             playbackRequest={initialRequest}
             onExit={handleExitPlayer}
             backAction={backAction}
-            onListenAsAudio={onOpenMusicNowPlaying}
+            onListenAsAudio={handlePlayerListenAsAudio}
           />
         </View>
       )}

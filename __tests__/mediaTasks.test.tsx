@@ -6,6 +6,10 @@ import { DockBar } from '../src/features/dashboard/components/DockBar';
 import { DashboardScreen } from '../src/features/dashboard/screens/DashboardScreen';
 import { dashboardDevice } from '../src/features/dashboard/native/dashboardDevice';
 import { MediaTaskRoot } from '../src/features/media/MediaTaskRoot';
+import {
+  playback,
+  type PlaybackState,
+} from '../src/features/playback/playback';
 import { TonsuMusicScreen } from '../src/features/music/TonsuMusicScreen';
 import { TonsuVideoScreen } from '../src/features/video/TonsuVideoScreen';
 
@@ -59,7 +63,6 @@ test('dashboard routes Music and Video into distinct native tasks', async () => 
       false,
       false,
       null,
-      null,
     );
     expect(device.openMediaTask).toHaveBeenNthCalledWith(
       2,
@@ -67,7 +70,6 @@ test('dashboard routes Music and Video into distinct native tasks', async () => 
       null,
       false,
       false,
-      null,
       null,
     );
     expect(tree!.root.findAllByType(TonsuMusicScreen)).toHaveLength(0);
@@ -77,7 +79,7 @@ test('dashboard routes Music and Video into distinct native tasks', async () => 
   }
 });
 
-test('media task keeps its feature and ignores plain Recents restoration requests', async () => {
+test('video task preserves same-mode navigation and resets stale player routes on a normal cross-mode launch', async () => {
   let tree: ReactTestRenderer | undefined;
   try {
     await act(async () => {
@@ -92,10 +94,8 @@ test('media task keeps its feature and ignores plain Recents restoration request
         initialTab: 'nowPlaying',
       }),
     );
-    await act(async () =>
-      DeviceEventEmitter.emit('TonsuMediaRoute', { kind: 'video' }),
-    );
     expect(tree!.root.findByType(TonsuVideoScreen)).toBe(first);
+    const getState = jest.spyOn(playback, 'getState');
     await act(async () =>
       DeviceEventEmitter.emit('TonsuMediaRoute', {
         kind: 'video',
@@ -116,6 +116,30 @@ test('media task keeps its feature and ignores plain Recents restoration request
     expect(
       tree!.root.findByType(TonsuVideoScreen).props.playbackRequest,
     ).toEqual({ currentEntryId: 'entry-2' });
+    getState.mockResolvedValue({
+      requestedMode: 'video',
+      current: { entryId: 'entry-2' },
+    } as PlaybackState);
+    const sameMode = tree!.root.findByType(TonsuVideoScreen);
+    await act(async () =>
+      DeviceEventEmitter.emit('TonsuMediaRoute', { kind: 'video' }),
+    );
+    expect(tree!.root.findByType(TonsuVideoScreen)).toBe(sameMode);
+
+    getState.mockResolvedValue({
+      requestedMode: 'audioOnly',
+      current: { entryId: 'entry-2' },
+    } as PlaybackState);
+    await act(async () =>
+      DeviceEventEmitter.emit('TonsuMediaRoute', { kind: 'video' }),
+    );
+    expect(
+      tree!.root.findByType(TonsuVideoScreen).props.initialPlayerOpen,
+    ).toBeUndefined();
+    expect(
+      tree!.root.findByType(TonsuVideoScreen).props.playbackRequest,
+    ).toBeUndefined();
+    getState.mockRestore();
     await act(async () =>
       tree!.root.findByType(TonsuVideoScreen).props.onOpenMusicNowPlaying(),
     );
@@ -124,7 +148,6 @@ test('media task keeps its feature and ignores plain Recents restoration request
       'nowPlaying',
       false,
       false,
-      null,
       null,
     );
   } finally {

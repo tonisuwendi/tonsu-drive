@@ -36,7 +36,7 @@ export function ConnectedMediaPanel({
   const selectEntry = useCallback(
     (entryId: string, showVideo: boolean) => {
       if (showVideo) closeQueue();
-      selectQueueEntry?.(entryId, showVideo);
+      selectQueueEntry?.(entryId);
     },
     [closeQueue, selectQueueEntry],
   );
