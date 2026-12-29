@@ -25,6 +25,13 @@ const name = 'TonsuPreviewRoad';
 export const NativePreviewRoad =
   Platform.OS === 'android' && UIManager.hasViewManagerConfig(name)
     ? requireNativeComponent<
-        ViewProps & { previewStart: number; visualsVisible: boolean }
+        ViewProps & {
+          previewStart: number;
+          visualsVisible: boolean;
+          active: boolean;
+          speedKmh: number;
+          reducedMotion: boolean;
+          forceAnimations: boolean;
+        }
       >(name)
     : null;

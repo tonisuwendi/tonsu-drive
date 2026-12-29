@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
@@ -16,11 +17,23 @@ class PreviewRoadManager : SimpleViewManager<PreviewRoadView>() {
 
   override fun createViewInstance(context: ThemedReactContext) = PreviewRoadView(context)
 
-  @ReactProp(name = "previewStart")
+  @ReactProp(name = "previewStart", defaultDouble = 0.0)
   fun setPreviewStart(view: PreviewRoadView, start: Double) = view.setPreviewStart(start)
 
   @ReactProp(name = "visualsVisible", defaultBoolean = true)
   fun setVisualsVisible(view: PreviewRoadView, visible: Boolean) = view.setVisualsVisible(visible)
+
+  @ReactProp(name = "active", defaultBoolean = false)
+  fun setActive(view: PreviewRoadView, active: Boolean) = view.setActive(active)
+
+  @ReactProp(name = "speedKmh", defaultDouble = -1.0)
+  fun setSpeedKmh(view: PreviewRoadView, kmh: Double) = view.setSpeedKmh(kmh)
+
+  @ReactProp(name = "reducedMotion", defaultBoolean = false)
+  fun setReducedMotion(view: PreviewRoadView, reduced: Boolean) = view.setReducedMotion(reduced)
+
+  @ReactProp(name = "forceAnimations", defaultBoolean = false)
+  fun setForceAnimations(view: PreviewRoadView, force: Boolean) = view.setForceAnimations(force)
 }
 
 class PreviewRoadView(context: Context) : View(context) {
@@ -28,20 +41,91 @@ class PreviewRoadView(context: Context) : View(context) {
     color = 0xFFE6F6FF.toInt()
   }
   private val sample = PreviewDrive.Sample()
+  private val motion = DrivingRoadMotion()
+  private var previewStartMs = 0L
   private var preview: PreviewDrive? = null
+  private var active = false
+  private var lastSpeedKmh: Double? = null
+  private var reducedMotion = false
+  private var forceAnimations = false
   private var visualsVisible = true
   private var aggregatedVisible = false
   private val drawingVisible get() = visualsVisible && aggregatedVisible
+  private val animatorsAllowed get() = DrivingRoadMotion.isAnimationAllowed(
+    forceAnimations = forceAnimations,
+    reducedMotion = reducedMotion,
+    systemAnimatorsEnabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled(),
+  )
   private val density = resources.displayMetrics.density
 
   fun setPreviewStart(start: Double) {
-    preview = if (start > 0) PreviewDrive.forStart(start.toLong()) else null
+    val nextStart = if (start.isFinite() && start > 0.0) start.toLong() else 0L
+    if (nextStart == previewStartMs) return
+    preview?.setVisible(false)
+    previewStartMs = nextStart
+    preview = if (nextStart > 0L) PreviewDrive.forStart(nextStart) else null
+    motion.resetMotion()
+    if (preview == null && active) {
+      motion.setTargetSpeedKmh(lastSpeedKmh)
+    }
     updateVisibility()
   }
 
+  fun setActive(next: Boolean) {
+    if (active == next) return
+    active = next
+    if (active) {
+      motion.setTargetSpeedKmh(lastSpeedKmh)
+    } else {
+      motion.resetMotion()
+    }
+    if (isAttachedToWindow && drawingVisible) invalidate()
+  }
+
+  fun setSpeedKmh(kmh: Double) {
+    val valid = kmh.takeIf { it.isFinite() && it >= 0.0 }
+    lastSpeedKmh = valid
+    if (!active) return
+    val wasRunning = motion.needsNextFrame()
+    motion.setTargetSpeedKmh(valid)
+    if (!drawingVisible) {
+      motion.pause()
+      return
+    }
+    if (preview == null && isAttachedToWindow && animatorsAllowed && !wasRunning && motion.needsNextFrame()) {
+      invalidate()
+    }
+  }
+
+  fun setReducedMotion(reduced: Boolean) {
+    if (reducedMotion == reduced) return
+    reducedMotion = reduced
+    if (!animatorsAllowed) motion.freeze()
+    if (isAttachedToWindow && drawingVisible) invalidate()
+  }
+
+  fun setForceAnimations(force: Boolean) {
+    if (forceAnimations == force) return
+    forceAnimations = force
+    if (!animatorsAllowed) motion.freeze()
+    if (isAttachedToWindow && drawingVisible) invalidate()
+  }
+
   fun setVisualsVisible(visible: Boolean) {
+    if (visualsVisible == visible) return
     visualsVisible = visible
     updateVisibility()
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    updateVisibility()
+  }
+
+  override fun onDetachedFromWindow() {
+    preview?.setVisible(false)
+    motion.pause()
+    super.onDetachedFromWindow()
   }
 
   override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -53,23 +137,52 @@ class PreviewRoadView(context: Context) : View(context) {
   private fun updateVisibility() {
     if (!isAttachedToWindow) return
     preview?.setVisible(drawingVisible)
-    if (drawingVisible) invalidate()
+    if (!drawingVisible) {
+      motion.pause()
+      return
+    }
+    if (preview != null || active) invalidate()
   }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
-    val drive = preview ?: return
-    val animate = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
-    if (animate) drive.sample(drawingTime, sample)
-    // One repeat every 2.3 seconds at 40 km/h.
-    val travel = if (animate) sample.distance / (40 * 2.3) else 0.0
+    if (width <= 0 || height <= 0) return
+    val animate = animatorsAllowed
+    val drive = preview
+    if (drive != null) {
+      if (animate) drive.sample(drawingTime, sample)
+      // One repeat every 2.3 seconds at 40 km/h.
+      val travel = if (animate) {
+        sample.distance / (DrivingRoadMotion.REFERENCE_SPEED_KMH * DrivingRoadMotion.BASE_CYCLE_SECONDS)
+      } else {
+        0.0
+      }
+      drawStripes(canvas, travel)
+      if (animate && drawingVisible) postInvalidateOnAnimation()
+      return
+    }
+    if (!active) return
+    if (animate && drawingVisible) {
+      val frameMs = drawingTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+      motion.advance(frameMs)
+    } else if (!animate) {
+      motion.freeze()
+    }
+    drawStripes(canvas, motion.phase)
+    if (animate && drawingVisible && motion.needsNextFrame()) {
+      postInvalidateOnAnimation()
+    }
+  }
+
+  private fun drawStripes(canvas: Canvas, travel: Double) {
     val imageHeight = maxOf(width * 9f / 16f, height.toFloat())
     val imageWidth = imageHeight * 16f / 9f
     val horizon = height / 2f - imageHeight * 0.065f
     val length = imageHeight * 0.14f
     val halfWidth = 3 * density
     for (index in 0..3) {
-      val phase = ((travel + index * 0.25) % 1).toFloat()
+      var phase = ((travel + index * 0.25) % 1.0).toFloat()
+      if (phase < 0f) phase += 1f
       val distance = 0.082f * 6.2f.pow(phase)
       val opacity = when {
         phase < 0.12f -> 0.48f * phase / 0.12f
@@ -87,6 +200,5 @@ class PreviewRoadView(context: Context) : View(context) {
         canvas.restore()
       }
     }
-    if (animate && drawingVisible) postInvalidateOnAnimation()
   }
 }

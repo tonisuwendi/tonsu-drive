@@ -186,6 +186,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
   await press('12-hour');
   await press('Startup & Driving');
   await toggle('Force startup animation', true);
+  await toggle('Force dashboard animations', true);
   await toggle('Automatic driving mode', false);
   await press('30 seconds');
   expect(button('30 seconds').props.accessibilityState.checked).toBe(true);
@@ -196,6 +197,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
     theme: 'dark',
     clockFormat: '12-hour',
     forceStartupAnimation: true,
+    forceDashboardAnimations: true,
     automaticDriving: false,
     showroomDelaySeconds: 30,
   });
@@ -409,6 +411,24 @@ test('partial, malformed and unsupported preferences fall back to valid defaults
     decodePreferences('{"version":1,"forceStartupAnimation":"true"}')
       .forceStartupAnimation,
   ).toBe(false);
+  expect(decodePreferences(null).forceDashboardAnimations).toBe(false);
+  expect(decodePreferences('{"version":1}').forceDashboardAnimations).toBe(
+    false,
+  );
+  expect(
+    decodePreferences('{"version":1,"forceDashboardAnimations":"true"}')
+      .forceDashboardAnimations,
+  ).toBe(false);
+  expect(
+    decodePreferences(
+      '{"version":1,"forceStartupAnimation":true,"theme":"light"}',
+    ),
+  ).toEqual({
+    ...defaultPreferences,
+    forceStartupAnimation: true,
+    forceDashboardAnimations: false,
+    theme: 'light',
+  });
   expect(decodePreferences('broken')).toEqual(defaultPreferences);
   expect(decodePreferences('{"version":2,"theme":"light"}')).toEqual(
     defaultPreferences,

@@ -15,19 +15,27 @@ let departure: Departure;
 let tree: ReactTestRenderer;
 const complete = jest.fn();
 
-function Probe({ light = false }: { light?: boolean }) {
+function Probe({
+  light = false,
+  force = false,
+}: {
+  light?: boolean;
+  force?: boolean;
+}) {
   departure = useDeparture(
     'transitioning',
     light ? 'light' : 'dark',
     false,
     complete,
+    undefined,
+    force,
   );
   return null;
 }
 
-async function mount() {
+async function mount(force = false) {
   await act(async () => {
-    tree = create(<Probe />);
+    tree = create(<Probe force={force} />);
   });
 }
 async function loadAssets() {
@@ -103,6 +111,19 @@ test('reduced motion skips the sequence without waiting for the atlas', async ()
   await mount();
   expect(complete).toHaveBeenCalledTimes(1);
   expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('force dashboard animations plays the full departure sequence when reduced motion is enabled', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  await mount(true);
+  expect(complete).not.toHaveBeenCalled();
+  expect(departure.reduced).toBe(false);
+  await loadAssets();
+  await advance(departureDuration - 100);
+  expect(complete).not.toHaveBeenCalled();
+  await advance(200);
+  expect(Animated.timing).toHaveBeenCalledTimes(1);
+  expect(complete).toHaveBeenCalledTimes(1);
 });
 
 test('a theme change mid-turn finishes instead of mixing image sets', async () => {

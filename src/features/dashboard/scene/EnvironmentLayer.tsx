@@ -1,16 +1,14 @@
 import { memo, useMemo, useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
+import { monotonicNow } from '../../speed/monotonicTime';
 import { useVehicle } from '../../settings/useVehicle';
-import { departureDuration, type Departure } from '../hooks/useDeparture';
+import type { Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
 import { NativePreviewRoad } from '../native/dashboardViews';
 import { DepartureScene } from './DepartureScene';
 import { roadCamera, roadEntersAt } from './departureCamera';
-
-const duration = 2300;
-const rampMs = 650;
-const handoffPhase = (departureDuration - roadEntersAt - rampMs / 2) / duration;
+import { DrivingRoadMotion, REFERENCE_SPEED_KMH } from './drivingMotion';
 
 // Positions follow the road's vanishing point in the 16:9 artwork.
 // Start outside the car silhouette and accelerate towards the camera.
@@ -21,7 +19,10 @@ const distances = samples.map(t => 0.082 * Math.pow(6.2, t));
 type Props = {
   driving: boolean;
   departure: Departure;
-  moving: boolean;
+  active: boolean;
+  speedKmh: number | null;
+  reducedMotion?: boolean;
+  forceAnimations?: boolean;
   visible: boolean;
   previewStart?: number;
   width: number;
@@ -29,7 +30,10 @@ type Props = {
 };
 
 export const EnvironmentLayer = memo(function RoadScene({
-  moving,
+  active,
+  speedKmh,
+  reducedMotion,
+  forceAnimations = false,
   visible,
   previewStart,
   driving,
@@ -39,40 +43,77 @@ export const EnvironmentLayer = memo(function RoadScene({
 }: Props) {
   const { mode } = useTheme();
   const vehicle = useVehicle();
-  const loopOn =
-    visible && moving && !(NativePreviewRoad && previewStart !== undefined);
+  const reduced =
+    !forceAnimations && Boolean(reducedMotion || departure.reduced);
+  const useNativeRoad = NativePreviewRoad !== null;
   const progress = useRef(new Animated.Value(0)).current;
-  const pausedAt = useRef(0);
+  const motion = useRef(new DrivingRoadMotion()).current;
+  const rafRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (!loopOn) return;
-    const timing = (ms: number) =>
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: ms,
-        easing: Easing.linear,
-        useNativeDriver: true,
-        isInteraction: false,
-      });
-    const loop = Animated.loop(timing(duration));
-    const remaining = timing(duration * (1 - pausedAt.current));
-    if (pausedAt.current > 0) {
-      remaining.start(({ finished }) => {
-        if (finished) {
-          progress.setValue(0);
-          loop.start();
-        }
-      });
-    } else {
-      loop.start();
-    }
-    return () => {
-      remaining.stop();
-      loop.stop();
-      progress.stopAnimation(value => {
-        pausedAt.current = value;
-      });
+    if (useNativeRoad) return;
+
+    const stopLoop = () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
-  }, [loopOn, progress]);
+
+    if (!active) {
+      motion.resetMotion();
+      stopLoop();
+      return;
+    }
+
+    const fallbackSpeed =
+      previewStart !== undefined ? REFERENCE_SPEED_KMH : speedKmh;
+    motion.setTargetSpeedKmh(fallbackSpeed);
+
+    if (reduced) {
+      motion.freeze();
+      stopLoop();
+      return;
+    }
+
+    if (!visible) {
+      motion.pause();
+      stopLoop();
+      return;
+    }
+
+    const tick = () => {
+      rafRef.current = null;
+      motion.advance(monotonicNow());
+      progress.setValue(motion.phase);
+      if (motion.needsNextFrame()) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    if (motion.needsNextFrame() && rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(tick);
+    }
+  }, [
+    useNativeRoad,
+    active,
+    speedKmh,
+    previewStart,
+    reduced,
+    visible,
+    motion,
+    progress,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    },
+    [],
+  );
 
   const imageHeight = Math.max((width * 9) / 16, height);
   const imageWidth = (imageHeight * 16) / 9;
@@ -83,17 +124,10 @@ export const EnvironmentLayer = memo(function RoadScene({
     [departure.progress, imageWidth],
   );
 
-  // Retain the same native nodes across the handoff, including when
-  // backgrounding forces the clock straight to the last frame.
-  const { roadOpacity, stripeOpacity, travel } = useMemo(() => {
+  // Retain the same native nodes across the departure-to-driving handoff,
+  // including when backgrounding forces the clock straight to the last frame.
+  const { roadOpacity, stripeOpacity } = useMemo(() => {
     const clock = departure.progress;
-    // Integrate a linear ramp up to the cruising speed (one loop per
-    // 2300 ms). Its final offset stays in place when the loop starts.
-    const ramp = keyframes(
-      clock,
-      [...samples.map(t => roadEntersAt + rampMs * t), departureDuration],
-      [...samples.map(t => (rampMs * t * t) / (2 * duration)), handoffPhase],
-    );
     return {
       roadOpacity: keyframes(clock, [400, 500], [0, 1]),
       stripeOpacity: keyframes(
@@ -101,9 +135,8 @@ export const EnvironmentLayer = memo(function RoadScene({
         [roadEntersAt, 900, 1330, 1700],
         [0, 0.18, 0.68, 1],
       ),
-      travel: Animated.add(progress, ramp),
     };
-  }, [departure.progress, progress]);
+  }, [departure.progress]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -119,7 +152,7 @@ export const EnvironmentLayer = memo(function RoadScene({
         resizeMode="cover"
         fadeDuration={0}
       />
-      {!driving && !departure.reduced && (
+      {!driving && !reduced && (
         <DepartureScene departure={departure} unit={imageWidth / 1440} />
       )}
       <Animated.View
@@ -128,16 +161,20 @@ export const EnvironmentLayer = memo(function RoadScene({
           { opacity: stripeOpacity, transform: cameraTransform },
         ]}
       >
-        {NativePreviewRoad && previewStart !== undefined ? (
+        {NativePreviewRoad ? (
           <NativePreviewRoad
             style={StyleSheet.absoluteFill}
-            previewStart={previewStart}
+            previewStart={previewStart ?? 0}
             visualsVisible={visible}
+            active={active}
+            speedKmh={speedKmh ?? -1}
+            reducedMotion={Boolean(reducedMotion || departure.reduced)}
+            forceAnimations={forceAnimations}
             importantForAccessibility="no"
           />
         ) : (
           phases.map(offset => {
-            const phase = Animated.modulo(Animated.add(travel, offset), 1);
+            const phase = Animated.modulo(Animated.add(progress, offset), 1);
             const distance = phase.interpolate({
               inputRange: samples,
               outputRange: distances,

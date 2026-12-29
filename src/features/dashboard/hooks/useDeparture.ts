@@ -18,6 +18,7 @@ export function useDeparture(
   revealing: boolean,
   onComplete: () => void,
   visible?: boolean,
+  forceDashboardAnimations = false,
 ) {
   const transitioning = phase === 'transitioning';
   const progress = useRef(
@@ -39,7 +40,8 @@ export function useDeparture(
     setStatus('loading');
   }, [loaded, mode, revealing]);
 
-  const [reduced, setReduced] = useState(false);
+  const [systemReduced, setSystemReduced] = useState(false);
+  const reduced = systemReduced && !forceDashboardAnimations;
   const initialMode = useRef<ThemeMode | null>(null);
   const completed = useRef(false);
   const onLoad = useCallback(
@@ -79,12 +81,12 @@ export function useDeparture(
       'reduceMotionChanged',
       enabled => {
         pending = false;
-        setReduced(enabled);
+        setSystemReduced(enabled);
       },
     );
     AccessibilityInfo.isReduceMotionEnabled()
       .then(enabled => {
-        if (pending) setReduced(enabled);
+        if (pending) setSystemReduced(enabled);
       })
       .catch(() => {
         /* The preference is optional on older hosts. */

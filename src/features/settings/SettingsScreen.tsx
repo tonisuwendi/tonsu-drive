@@ -218,8 +218,13 @@ function StartupSettings({
           status?.reducedMotion === null || status?.reducedMotion === undefined
             ? 'Checking'
             : status.reducedMotion
-            ? preferences.forceStartupAnimation
+            ? preferences.forceStartupAnimation &&
+              preferences.forceDashboardAnimations
+              ? 'On — startup and dashboard overrides enabled'
+              : preferences.forceStartupAnimation
               ? 'On — startup override enabled'
+              : preferences.forceDashboardAnimations
+              ? 'On — dashboard override enabled; replay skips startup'
               : 'On — replay skips the animation'
             : 'Off'
         } · Last: ${status?.trigger ?? 'none'} — ${
@@ -230,6 +235,12 @@ function StartupSettings({
         label="Automatic driving mode"
         value={preferences.automaticDriving}
         onChange={value => setPreference('automaticDriving', value)}
+      />
+      <SwitchRow
+        label="Force dashboard animations"
+        detail="Play scene transitions and driving animations even when Android Reduce Motion is enabled."
+        value={preferences.forceDashboardAnimations}
+        onChange={value => setPreference('forceDashboardAnimations', value)}
       />
       <Options
         label="Return to showroom delay"

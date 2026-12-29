@@ -45,6 +45,7 @@ import { SettingsScreen } from '../../settings/SettingsScreen';
 import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvider';
 import { useVehicle } from '../../settings/useVehicle';
 import { dashboardDevice } from '../native/dashboardDevice';
+import { resolveRoadSpeedKmh } from '../scene/drivingMotion';
 import { hudAt } from '../scene/startupTiming';
 
 import { dashboardComposition } from '../personalization';
@@ -418,19 +419,22 @@ export function DashboardScreen({
       subscription.remove();
     };
   }, []);
+  const dashboardReducedMotion =
+    reducedMotion && !preferences.forceDashboardAnimations;
   useEffect(() => {
     const animation = Animated.timing(sceneProgress, {
       toValue: showroom ? 0 : 1,
-      duration: reducedMotion || !dashboardVisible ? 0 : 600,
+      duration: dashboardReducedMotion || !dashboardVisible ? 0 : 600,
       easing: Easing.inOut(Easing.quad),
       useNativeDriver: true,
       isInteraction: false,
     });
     animation.start();
     return () => animation.stop();
-  }, [sceneProgress, showroom, reducedMotion, dashboardVisible]);
+  }, [sceneProgress, showroom, dashboardReducedMotion, dashboardVisible]);
   const previewStart =
     previewEnabled && scene.phase !== 'showroom' ? driveStartedAt : undefined;
+  const roadSpeedKmh = resolveRoadSpeedKmh(scene, gps.reading, previewStart);
   const showDrivingInformation =
     dashboardVisible &&
     !isPlaying &&
@@ -535,6 +539,9 @@ export function DashboardScreen({
         introProgress={progress}
         revealing={isPlaying}
         visible={dashboardVisible}
+        speedKmh={roadSpeedKmh}
+        reducedMotion={reducedMotion}
+        forceAnimations={preferences.forceDashboardAnimations}
         onTransitionComplete={onTransitionComplete}
         previewStart={previewStart}
         onStartupAssetReady={assetReady}

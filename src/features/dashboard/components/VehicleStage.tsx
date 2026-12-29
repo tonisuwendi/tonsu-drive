@@ -13,6 +13,9 @@ type VehicleStageProps = {
   introProgress: Animated.Value;
   revealing: boolean;
   visible: boolean;
+  speedKmh?: number | null;
+  reducedMotion?: boolean;
+  forceAnimations?: boolean;
   previewStart?: number;
   onTransitionComplete: () => void;
   onStartupAssetReady?: (asset: 'turn' | 'mask' | 'showroom') => void;
@@ -24,6 +27,9 @@ export function VehicleStage({
   introProgress,
   revealing,
   visible,
+  speedKmh = null,
+  reducedMotion,
+  forceAnimations = false,
   onTransitionComplete,
   previewStart,
   onStartupAssetReady,
@@ -37,6 +43,7 @@ export function VehicleStage({
     revealing,
     onTransitionComplete,
     visible,
+    forceAnimations,
   );
 
   const returnOpacity = useRef(new Animated.Value(0)).current;
@@ -85,12 +92,11 @@ export function VehicleStage({
           departure={departure}
           previewStart={previewStart}
           driving={scene.phase === 'driving' || scene.phase === 'returning'}
-          visible={visible}
-          moving={
-            departure.active &&
-            scene.phase === 'driving' &&
-            scene.motion === 'moving'
-          }
+          visible={visible && departure.active}
+          active={scene.phase !== 'showroom'}
+          speedKmh={speedKmh}
+          reducedMotion={Boolean(reducedMotion)}
+          forceAnimations={forceAnimations}
         />
       )}
       {scene.phase === 'returning' && (
