@@ -358,6 +358,7 @@ internal class GpsPipeline private constructor(private val context: Context) : L
       lastBearingAccuracy,
       location.altitude.takeIf { lastHasAltitude },
       lastVerticalAccuracy,
+      speedRejection = rejection,
     )
     if (simulated && !BuildConfig.DEBUG) { lastRejection = "Simulated fix"; unavailable("unavailable"); return }
     val position = lastPosition.fix

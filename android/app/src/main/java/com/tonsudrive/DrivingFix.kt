@@ -32,6 +32,7 @@ internal data class DrivingFix(
       bearingAccuracyDegrees: Float?,
       altitudeM: Double?,
       verticalAccuracyM: Float?,
+      speedRejection: String? = null,
     ): Assessment {
       val accuracy = horizontalAccuracyM?.takeIf { it > 0 && it <= MAX_POSITION_ERROR_M }
         ?: return Assessment.unavailable(if (horizontalAccuracyM == null)
@@ -43,12 +44,15 @@ internal data class DrivingFix(
       val courseIssue = when {
         bearingDegrees == null -> "Bearing not reported"
         bearingDegrees !in 0f..<360f || !bearingDegrees.isFinite() -> "Invalid bearing"
-        bearingAccuracyDegrees != null && bearingAccuracyDegrees !in 0f..MAX_COURSE_ERROR_DEGREES ->
-          "Invalid or poor bearing accuracy"
+        bearingAccuracyDegrees != null && (!bearingAccuracyDegrees.isFinite() || bearingAccuracyDegrees < 0f) ->
+          "Invalid bearing accuracy"
+        bearingAccuracyDegrees != null && bearingAccuracyDegrees > MAX_COURSE_ERROR_DEGREES ->
+          "Bearing accuracy exceeds 15°"
         accuracy > GpsSpeedPolicy.MAX_HORIZONTAL_ERROR_M -> "Horizontal accuracy exceeds course limit"
+        speedRejection != null -> "Movement unverified: $speedRejection"
         verifiedSpeedMps == null || !verifiedSpeedMps.isFinite() -> "Validated GPS speed required"
-        speedMargin !in 0f..GpsSpeedPolicy.MAX_SPEED_ERROR_MPS ||
-          verifiedSpeedMps - speedMargin < MIN_COURSE_SPEED_MPS -> "Insufficient movement"
+        speedMargin !in 0f..GpsSpeedPolicy.MAX_SPEED_ERROR_MPS -> "Invalid or poor speed accuracy"
+        verifiedSpeedMps - speedMargin < MIN_COURSE_SPEED_MPS -> "Insufficient movement"
         else -> null
       }
       val elevationIssue = when {
@@ -65,8 +69,13 @@ internal data class DrivingFix(
       return Assessment(
         DrivingFix(accuracy, course, altitude, verticalAccuracyM.takeIf { altitude != null },
           courseAccuracyUnknown = course != null && bearingAccuracyDegrees == null),
-        courseIssue ?: if (bearingAccuracyDegrees == null) "Accepted: bearing accuracy unknown"
-          else if (speedAccuracyMps == null) "Accepted: speed accuracy unknown" else "Accepted",
+        courseIssue ?: when {
+          bearingAccuracyDegrees == null && speedAccuracyMps == null ->
+            "Accepted: bearing and speed accuracy unknown"
+          bearingAccuracyDegrees == null -> "Accepted: bearing accuracy unknown"
+          speedAccuracyMps == null -> "Accepted: speed accuracy unknown"
+          else -> "Accepted"
+        },
         elevationIssue ?: if (verticalAccuracyM == null) "Accepted: vertical accuracy unknown" else "Accepted",
       )
     }

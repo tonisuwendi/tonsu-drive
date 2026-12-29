@@ -14,7 +14,9 @@ import type { VideoAspect } from '../settings/preferences';
 
 export type VideoGestureEvent =
   | { kind: 'tap' | 'hide' | 'forward' | 'backward' | 'brightnessUnavailable' }
-  | { kind: 'brightness' | 'dim' | 'volume'; percent: number }
+  | { kind: 'brightness' | 'dim'; percent: number }
+  | { kind: 'volume'; percent: number; volumeDetail?: string }
+  | { kind: 'volumeUnavailable'; volumeDetail?: string }
   | { kind: 'seek'; targetMs: number; deltaMs: number; durationMs: number };
 
 type NativeVideoSurfaceProps = ViewProps & {

@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 internal data class VideoGestureFeedback(
   val kind: String,
   val percent: Int? = null,
+  val volumeDetail: String? = null,
   val targetMs: Long? = null,
   val deltaMs: Long? = null,
   val durationMs: Long? = null,
@@ -38,9 +39,9 @@ internal class VideoGestureController(
   private var seekTarget: Long? = null
   private var brightness: VideoBrightness? = null
   private var volume: MediaVolume? = null
-  private var displayedVolume: MediaVolume? = null
   private var volumeReadback: MediaVolume? = null
   private var lastVolumeRequest: Int? = null
+  private var volumeWriteFailed = false
   private var volumeStartY = 0f
   private var trackAdvanced = false
   private var hud: VideoGestureFeedback? = null
@@ -56,8 +57,8 @@ internal class VideoGestureController(
     override fun run() {
       if (hud?.kind != "volume") return
       val actual = mediaVolume()
-      if (actual != null && actual != displayedVolume) showVolume(actual, keepDeadline = true)
-      view.postDelayed(this, 125)
+      showVolume(actual, keepDeadline = true)
+      if (hud?.kind == "volume") view.postDelayed(this, 125)
     }
   }
 
@@ -82,6 +83,7 @@ internal class VideoGestureController(
         volumeReadback = volume
         volumeStartY = event.y
         lastVolumeRequest = null
+        volumeWriteFailed = false
         lastVerticalUpdate = 0L
       }
       MotionEvent.ACTION_MOVE -> move(event.x, event.y, force = false)
@@ -160,32 +162,55 @@ internal class VideoGestureController(
   private fun mediaVolume(): MediaVolume? = runCatching {
     val stream = AudioManager.STREAM_MUSIC
     val min = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+    if (audio.isVolumeFixed) return null
     MediaVolume(audio.getStreamVolume(stream), min, audio.getStreamMaxVolume(stream), audio.isStreamMute(stream))
+      .takeIf { it.adjustable }
   }.getOrNull()
 
   private fun moveVolume(y: Float) {
-    val current = mediaVolume() ?: return
+    val current = mediaVolume()
+    if (current == null || volumeWriteFailed) {
+      showVolume(null)
+      return
+    }
     // Re-anchor only for an external volume change. Our own quantized readbacks
     // must not accumulate as new starting steps.
-    if (current != volumeReadback && current.step != lastVolumeRequest) {
+    if (volume == null || (current != volumeReadback && current.step != lastVolumeRequest)) {
       volume = current
       volumeStartY = y
       lastVolumeRequest = null
     }
     val target = volume?.target(verticalGestureDelta(volumeStartY, y, view.height)) ?: return
-    if (target != lastVolumeRequest && (target != current.step || (current.muted && target > 0))) {
+    val shouldWrite = if (current.muted) target > current.min else target != current.step
+    if (target != lastVolumeRequest && shouldWrite) {
       lastVolumeRequest = target
-      runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+      if (runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }.isFailure) {
+        volumeWriteFailed = true
+        showVolume(null)
+        return
+      }
     }
-    val readback = mediaVolume() ?: current
+    val readback = mediaVolume()
     volumeReadback = readback
     showVolume(readback)
   }
 
-  private fun showVolume(actual: MediaVolume, keepDeadline: Boolean = false) {
+  private fun showVolume(actual: MediaVolume?, keepDeadline: Boolean = false) {
+    if (actual == null) {
+      val detail = when {
+        volumeWriteFailed -> "Android rejected the volume change"
+        runCatching { audio.isVolumeFixed }.getOrDefault(false) -> "Fixed Android media stream"
+        else -> null
+      }
+      show(VideoGestureFeedback("volumeUnavailable", volumeDetail = detail), force = true, keepDeadline)
+      return
+    }
     val observing = hud?.kind == "volume"
-    displayedVolume = actual
-    show(VideoGestureFeedback("volume", actual.percent), force = !observing, keepDeadline)
+    val detail = "Android step ${actual.step} (${actual.min}–${actual.max})"
+    val request = lastVolumeRequest?.takeIf { it != actual.step }
+    val next = VideoGestureFeedback("volume", actual.percent,
+      volumeDetail = if (request == null) detail else "$detail · requested $request")
+    show(next, force = !observing, keepDeadline)
     if (!observing) view.postDelayed(observeVolume, 125)
   }
 
@@ -208,7 +233,6 @@ internal class VideoGestureController(
   private fun dismissHud() {
     view.removeCallbacks(hide)
     view.removeCallbacks(observeVolume)
-    displayedVolume = null
     if (hud != null) feedback(VideoGestureFeedback("hide"))
     hud = null
   }

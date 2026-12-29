@@ -78,8 +78,8 @@ internal data class VideoSeekAnchor(
   }
 }
 
-// A positive floor leaves room for essential UI on devices that allow very low window levels.
-internal const val MIN_VIDEO_BRIGHTNESS = 0.06f
+// Keep the window away from near-black levels before software dimming begins.
+internal const val MIN_VIDEO_BRIGHTNESS = 0.20f
 internal const val MAX_EXTRA_DIM = 0.72f
 internal data class VideoBrightness(val control: Float) {
   val windowLevel get() = control.coerceIn(MIN_VIDEO_BRIGHTNESS, 1f)
@@ -96,7 +96,8 @@ internal data class VideoBrightness(val control: Float) {
 }
 
 internal data class MediaVolume(val step: Int, val min: Int, val max: Int, val muted: Boolean) {
-  val percent get() = if (muted || max <= 0) 0 else (100f * step / max).roundToInt().coerceIn(0, 100)
+  val adjustable get() = min >= 0 && max > min && step in min..max
+  val percent get() = if (muted) 0 else (100f * step / max).roundToInt()
   fun target(delta: Float): Int =
     ((if (muted) min else step) + delta * (max - min)).roundToInt().coerceIn(min, max)
 }

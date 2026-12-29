@@ -93,6 +93,10 @@ class VideoInteractionTest {
   }
 
   @Test fun extraDimIsBoundedAndReversesBeforeBrightnessRises() {
+    val floor = VideoBrightness(0.45f).move(-0.25f)
+    assertEquals(0.20f, floor.windowLevel, 0.0001f)
+    assertEquals(0f, floor.overlayAlpha, 0.0001f)
+    assertTrue(floor.move(-0.02f).overlayAlpha in 0f..0.05f)
     val dim = VideoBrightness(0.35f).move(-10f)
     assertEquals(1f, dim.extraDim, 0f)
     assertEquals(MAX_EXTRA_DIM, dim.overlayAlpha, 0f)
@@ -126,6 +130,10 @@ class VideoInteractionTest {
 
   @Test fun volumeReflectsActualStepsAndMuteAndRespectsDeviceLimits() {
     val volume = MediaVolume(4, 0, 15, false)
+    assertTrue(volume.adjustable)
+    assertFalse(volume.copy(min = 15, step = 15).adjustable)
+    assertFalse(volume.copy(step = 16).adjustable)
+    assertFalse(volume.copy(min = -1).adjustable)
     assertEquals(27, volume.percent)
     assertEquals(0, volume.target(-3f))
     assertEquals(15, volume.target(3f))

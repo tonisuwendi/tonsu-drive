@@ -42,12 +42,19 @@ class DrivingFixTest {
     val unknown = DrivingFix.assess(0.5f, 9.6f, null, 194.6f, null, 8.4, null)
     assertEquals(194.6f, unknown.fix?.courseDegrees)
     assertEquals(8.4, unknown.fix?.altitudeM)
-    assertEquals("Accepted: bearing accuracy unknown", unknown.courseReason)
+    assertEquals("Accepted: bearing and speed accuracy unknown", unknown.courseReason)
     assertEquals("Accepted: vertical accuracy unknown", unknown.elevationReason)
     val poor = DrivingFix.assess(0.5f, 9.6f, null, 194.6f, 16f, 8.4, 21f)
     assertNull(poor.fix?.courseDegrees)
     assertNull(poor.fix?.altitudeM)
-    assertEquals("Invalid or poor bearing accuracy", poor.courseReason)
+    val invalid = DrivingFix.assess(0.5f, 9.6f, null, 194.6f, Float.NaN, 8.4, null)
+    assertNull(invalid.fix?.courseDegrees)
+    assertEquals("Invalid bearing accuracy", invalid.courseReason)
+    val unverified = DrivingFix.assess(0.5f, null, 2f, 194.6f, null, 8.4, null,
+      speedRejection = "Speed accuracy exceeds limit")
+    assertEquals("Movement unverified: Speed accuracy exceeds limit", unverified.courseReason)
+    assertEquals(8.4, unverified.fix?.altitudeM)
+    assertEquals("Bearing accuracy exceeds 15°", poor.courseReason)
     assertEquals("Invalid or poor vertical accuracy", poor.elevationReason)
   }
 

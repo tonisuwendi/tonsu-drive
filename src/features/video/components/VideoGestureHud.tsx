@@ -122,7 +122,8 @@ function HudContent({
   const { kind } = feedback;
   const doubleTap = kind === 'backward' || kind === 'forward';
   const centered = kind === 'seek';
-  const right = kind === 'volume' || kind === 'forward';
+  const volume = kind === 'volume' || kind === 'volumeUnavailable';
+  const right = volume || kind === 'forward';
   const icon: MusicIconName =
     kind === 'dim'
       ? 'moon'
@@ -138,6 +139,8 @@ function HudContent({
       ? 'Extra Dim'
       : kind === 'volume'
       ? 'Volume'
+      : kind === 'volumeUnavailable'
+      ? 'Android media volume unavailable'
       : kind === 'brightnessUnavailable'
       ? 'Brightness unavailable'
       : 'Brightness';
@@ -152,11 +155,11 @@ function HudContent({
         { opacity, transform: [{ translateX: shift }] },
       ]}
     >
-      {kind === 'volume' ? (
+      {volume ? (
         <View style={styles.speaker}>
           <View style={styles.speakerBody} />
           <View style={styles.speakerCone} />
-          {feedback.percent === 0 ? (
+          {kind === 'volumeUnavailable' || feedback.percent === 0 ? (
             <AppText style={styles.speakerMute}>×</AppText>
           ) : (
             <>
@@ -213,6 +216,11 @@ function HudContent({
             </>
           )}
           <AppText style={styles.secondary}>{label}</AppText>
+          {volume && feedback.volumeDetail && (
+            <AppText variant="caption" style={styles.secondary}>
+              {feedback.volumeDetail}
+            </AppText>
+          )}
         </>
       )}
     </Animated.View>

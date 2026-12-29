@@ -135,6 +135,7 @@ class TonsuVideoSurfaceView(
     val payload = Arguments.createMap().apply {
       putString("kind", feedback.kind)
       feedback.percent?.let { putInt("percent", it) }
+      feedback.volumeDetail?.let { putString("volumeDetail", it) }
       feedback.targetMs?.let { putDouble("targetMs", it.toDouble()) }
       feedback.deltaMs?.let { putDouble("deltaMs", it.toDouble()) }
       feedback.durationMs?.let { putDouble("durationMs", it.toDouble()) }
