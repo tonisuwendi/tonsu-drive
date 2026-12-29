@@ -1,235 +1,101 @@
-import { memo, useMemo, useEffect, useRef } from 'react';
+import { memo, useMemo } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { monotonicNow } from '../../speed/monotonicTime';
-import { useVehicle } from '../../settings/useVehicle';
-import type { Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
-import { NativePreviewRoad } from '../native/dashboardViews';
 import { DepartureScene } from './DepartureScene';
-import { roadCamera, roadEntersAt } from './departureCamera';
-import { DrivingRoadMotion, REFERENCE_SPEED_KMH } from './drivingMotion';
+import { rearViewAt, roadCamera, roadEntersAt } from './departureCamera';
+import { RoadMotionLayer, type RoadMotionProps } from './RoadMotionLayer';
+import type { VehicleProfile } from './vehicleProfile';
 
-// Positions follow the road's vanishing point in the 16:9 artwork.
-// Start outside the car silhouette and accelerate towards the camera.
-const phases = [0, 0.25, 0.5, 0.75];
-const samples = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
-const distances = samples.map(t => 0.082 * Math.pow(6.2, t));
-
-type Props = {
-  driving: boolean;
-  departure: Departure;
-  active: boolean;
-  speedKmh: number | null;
-  reducedMotion?: boolean;
-  forceAnimations?: boolean;
-  visible: boolean;
-  previewStart?: number;
+type Props = Omit<RoadMotionProps, 'imageWidth' | 'imageHeight'> & {
+  vehicle: VehicleProfile;
   width: number;
-  height: number;
 };
 
-export const EnvironmentLayer = memo(function RoadScene({
-  active,
-  speedKmh,
-  reducedMotion,
-  forceAnimations = false,
-  visible,
-  previewStart,
-  driving,
-  departure,
+export const EnvironmentLayer = memo(function DrivingEnvironment({
+  vehicle,
   width,
   height,
+  departure,
+  ...roadProps
 }: Props) {
   const { mode } = useTheme();
-  const vehicle = useVehicle();
+  const { progress } = departure;
+  const { driving, reducedMotion, forceAnimations } = roadProps;
   const reduced =
     !forceAnimations && Boolean(reducedMotion || departure.reduced);
-  const useNativeRoad = NativePreviewRoad !== null;
-  const progress = useRef(new Animated.Value(0)).current;
-  const motion = useRef(new DrivingRoadMotion()).current;
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (useNativeRoad) return;
-
-    const stopLoop = () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-
-    if (!active || !driving) {
-      motion.resetMotion();
-      stopLoop();
-      return;
-    }
-
-    const fallbackSpeed =
-      previewStart !== undefined ? REFERENCE_SPEED_KMH : speedKmh;
-    motion.setTargetSpeedKmh(fallbackSpeed);
-
-    if (reduced) {
-      motion.freeze();
-      stopLoop();
-      return;
-    }
-
-    if (!visible) {
-      motion.pause();
-      stopLoop();
-      return;
-    }
-
-    const tick = () => {
-      rafRef.current = null;
-      const previousPhase = motion.phase;
-      motion.advance(monotonicNow());
-      if (motion.phase !== previousPhase) {
-        progress.setValue(motion.phase);
-      }
-      if (motion.needsNextFrame()) {
-        rafRef.current = requestAnimationFrame(tick);
-      }
-    };
-
-    if (motion.needsNextFrame() && rafRef.current === null) {
-      rafRef.current = requestAnimationFrame(tick);
-    }
-  }, [
-    useNativeRoad,
-    active,
-    driving,
-    speedKmh,
-    previewStart,
-    reduced,
-    visible,
-    motion,
-    progress,
-  ]);
-
-  useEffect(
-    () => () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const imageHeight = Math.max((width * 9) / 16, height);
-  const imageWidth = (imageHeight * 16) / 9;
-  const horizon = height / 2 - imageHeight * 0.065;
-  const length = imageHeight * 0.14;
+  const transition = vehicle.departure;
+  const rush = transition?.kind === 'rush-pan' ? transition : undefined;
+  const canvas = vehicle.scene.driving.canvas;
+  const unit = Math.max(width / canvas.width, height / canvas.height);
   const cameraTransform = useMemo(
-    () => roadCamera(departure.progress, imageWidth / 1440),
-    [departure.progress, imageWidth],
+    () => (rush ? roadCamera(progress, unit, rush.duration) : undefined),
+    [progress, rush, unit],
   );
-
-  // Retain the same native nodes across the departure-to-driving handoff,
-  // including when backgrounding forces the clock straight to the last frame.
-  const { roadOpacity, stripeOpacity } = useMemo(() => {
-    const clock = departure.progress;
-    return {
-      roadOpacity: keyframes(clock, [400, 500], [0, 1]),
-      stripeOpacity: keyframes(
-        clock,
-        [roadEntersAt, 900, 1330, 1700],
-        [0, 0.18, 0.68, 1],
-      ),
-    };
-  }, [departure.progress]);
-
-  const fallbackStripes = useMemo(() => {
-    if (useNativeRoad) return null;
-    return phases.flatMap(offset => {
-      const phase = Animated.modulo(Animated.add(progress, offset), 1);
-      const distance = phase.interpolate({
-        inputRange: samples,
-        outputRange: distances,
-      });
-      const opacity = phase.interpolate({
-        inputRange: [0, 0.12, 0.87, 1],
-        outputRange: [0, 0.48, 0.85, 0],
-      });
-      return [-1, 1].map(side => ({
-        key: `${offset}-${side}`,
-        style: [
-          styles.stripe,
-          {
-            opacity,
-            height: length,
-            top: horizon - length / 2,
-            transform: [
-              {
-                translateX: Animated.multiply(
-                  distance,
-                  side * imageWidth * 1.12,
-                ),
-              },
-              { translateY: Animated.multiply(distance, imageHeight) },
-              { rotate: side === 1 ? '-63.3deg' : '63.3deg' },
-              { scale: Animated.multiply(distance, 2.4) },
-            ],
-          },
-        ],
-      }));
-    });
-  }, [useNativeRoad, progress, length, horizon, imageWidth, imageHeight]);
+  const { roadOpacity, stripeOpacity } = useMemo(
+    () => ({
+      roadOpacity: rush
+        ? keyframes(progress, [400, 500], [0, 1])
+        : transition
+        ? keyframes(progress, [0, transition.duration], [0, 1])
+        : undefined,
+      stripeOpacity: rush
+        ? keyframes(
+            progress,
+            [roadEntersAt, 900, 1330, rearViewAt],
+            [0, 0.18, 0.68, 1],
+          )
+        : undefined,
+    }),
+    [progress, rush, transition],
+  );
 
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.Image
+        key={`road-${mode}`}
         testID="vehicle-image"
         style={[
           styles.image,
           { opacity: roadOpacity, transform: cameraTransform },
         ]}
-        onLoad={() => departure.onLoad('road')}
-        onError={departure.onError}
+        onLoad={transition ? departure.onRoadLoad : undefined}
+        onError={transition ? departure.onRoadError : undefined}
         source={vehicle.driving[mode]}
         resizeMode="cover"
         fadeDuration={0}
       />
-      {!driving && !reduced && (
-        <DepartureScene departure={departure} unit={imageWidth / 1440} />
+      {rush && !driving && !reduced && (
+        <DepartureScene
+          key={`departure-${mode}`}
+          departure={departure}
+          transition={rush}
+          unit={unit}
+        />
       )}
-      <Animated.View
-        style={[
-          StyleSheet.absoluteFill,
-          { opacity: stripeOpacity, transform: cameraTransform },
-        ]}
-      >
-        {NativePreviewRoad ? (
-          <NativePreviewRoad
-            style={StyleSheet.absoluteFill}
-            previewStart={previewStart ?? 0}
-            visualsVisible={visible}
-            active={active}
-            speedKmh={speedKmh ?? -1}
-            reducedMotion={Boolean(reducedMotion || departure.reduced)}
-            forceAnimations={forceAnimations}
-            importantForAccessibility="no"
+      {vehicle.environment.roadMotion === 'rush-stripes' && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: stripeOpacity ?? roadOpacity,
+              transform: cameraTransform,
+            },
+          ]}
+        >
+          <RoadMotionLayer
+            {...roadProps}
+            departure={departure}
+            height={height}
+            imageWidth={canvas.width * unit}
+            imageHeight={canvas.height * unit}
           />
-        ) : (
-          fallbackStripes?.map(stripe => (
-            <Animated.View key={stripe.key} style={stripe.style} />
-          ))
-        )}
-      </Animated.View>
+        </Animated.View>
+      )}
     </View>
   );
 });
+
 const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
-  stripe: {
-    position: 'absolute',
-    left: '50%',
-    marginLeft: -3,
-    width: 6,
-    borderRadius: 3,
-    backgroundColor: '#E6F6FF',
-  },
 });

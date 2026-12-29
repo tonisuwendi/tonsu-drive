@@ -1,42 +1,47 @@
 import { Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
-import { revealAt } from '../scene/startupTiming';
-
-import { useVehicle } from '../../settings/useVehicle';
+import type { StartupAsset, VehicleProfile } from '../scene/vehicleProfile';
 
 type Props = {
+  vehicle: VehicleProfile;
   progress: Animated.Value;
   revealing: boolean;
-  onStartupAssetReady?: (asset: 'turn' | 'mask' | 'showroom') => void;
+  onStartupAssetReady?: (asset: StartupAsset) => void;
   onStartupAssetError?: () => void;
 };
 
 export function ShowroomScene({
+  vehicle,
   progress,
   revealing,
   onStartupAssetReady,
   onStartupAssetError,
 }: Props) {
   const { mode } = useTheme();
-  const vehicle = useVehicle();
+  const startup = vehicle.startup;
+  const rush = startup?.kind === 'rush-turn' ? startup : undefined;
+  const revealAt = rush?.revealAt ?? 0;
   // The cutout and artwork share the same 16:9 crop and camera transform.
-  const scale = keyframes(
-    progress,
-    [
-      revealAt - 30,
-      revealAt + 170,
-      revealAt + 370,
-      revealAt + 510,
-      revealAt + 630,
-    ],
-    [1.13, 1.064, 1.022, 1.004, 1],
-  );
+  const scale =
+    rush &&
+    keyframes(
+      progress,
+      [
+        revealAt - 30,
+        revealAt + 170,
+        revealAt + 370,
+        revealAt + 510,
+        revealAt + 630,
+      ],
+      [1.13, 1.064, 1.022, 1.004, 1],
+    );
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}
+      style={[StyleSheet.absoluteFill, scale && { transform: [{ scale }] }]}
     >
       <Animated.Image
+        key={mode}
         testID="showroom-image"
         source={vehicle.showroom[mode]}
         onLoad={() => onStartupAssetReady?.('showroom')}
@@ -45,9 +50,9 @@ export function ShowroomScene({
         fadeDuration={0}
         style={styles.scene}
       />
-      {revealing && (
+      {revealing && rush && (
         <Animated.Image
-          source={vehicle.startup.mask}
+          source={rush.mask}
           onLoad={() => onStartupAssetReady?.('mask')}
           onError={onStartupAssetError}
           resizeMode="cover"

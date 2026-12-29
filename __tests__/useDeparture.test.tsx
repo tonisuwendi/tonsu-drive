@@ -6,11 +6,16 @@ import {
 } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
-  departureDuration,
   useDeparture,
   type Departure,
 } from '../src/features/dashboard/hooks/useDeparture';
 
+import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
+import type { DepartureTransition } from '../src/features/dashboard/scene/vehicleProfile';
+import type { SceneState } from '../src/features/dashboard/state/sceneMachine';
+
+const rush = getVehicle('toyota-rush');
+const departureDuration = rush.departure!.duration;
 let departure: Departure;
 let tree: ReactTestRenderer;
 const complete = jest.fn();
@@ -18,12 +23,18 @@ const complete = jest.fn();
 function Probe({
   light = false,
   force = false,
+  vehicle = rush,
+  phase = 'transitioning',
 }: {
   light?: boolean;
   force?: boolean;
+  vehicle?: { id: string; departure?: DepartureTransition };
+  phase?: SceneState['phase'];
 }) {
   departure = useDeparture(
-    'transitioning',
+    vehicle.departure,
+    vehicle.id,
+    phase,
     light ? 'light' : 'dark',
     false,
     complete,
@@ -42,8 +53,8 @@ async function loadAssets() {
   await act(async () => {
     departure.onLoad('lake');
     departure.onLoad('asphalt');
-    departure.onLoad('rush');
-    departure.onLoad('road');
+    departure.onLoad('atlas');
+    departure.onRoadLoad();
   });
 }
 async function advance(ms: number) {
@@ -73,10 +84,10 @@ afterEach(async () => {
 test('waits for distinct images, then completes a single departure', async () => {
   await mount();
   await act(async () => {
-    departure.onLoad('rush');
-    departure.onLoad('rush');
+    departure.onLoad('atlas');
+    departure.onLoad('atlas');
     departure.onLoad('lake');
-    departure.onLoad('road');
+    departure.onRoadLoad();
   });
   await advance(500);
   expect(Animated.timing).not.toHaveBeenCalled();
@@ -149,4 +160,68 @@ test('unmount stops the animation without dispatching after disposal', async () 
   await act(() => tree.unmount());
   await advance(departureDuration);
   expect(complete).not.toHaveBeenCalled();
+});
+
+const crossfade = {
+  id: 'fixture',
+  departure: { kind: 'crossfade', duration: 420 },
+} as const;
+
+test('a crossfade waits for the driving image alone', async () => {
+  await act(async () => {
+    tree = create(<Probe vehicle={crossfade} />);
+  });
+  await act(async () => departure.onLoad('atlas'));
+  expect(Animated.timing).not.toHaveBeenCalled();
+  await act(async () => departure.onRoadLoad());
+  expect(Animated.timing).toHaveBeenCalledWith(
+    departure.progress,
+    expect.objectContaining({ duration: 420 }),
+  );
+  await advance(460);
+  expect(complete).toHaveBeenCalledTimes(1);
+});
+
+test('a profile without a departure transition settles without waiting for artwork', async () => {
+  await act(async () => {
+    tree = create(<Probe vehicle={{ id: 'fixture' }} />);
+  });
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('changing profiles mid-departure settles once and ignores old texture callbacks', async () => {
+  await mount();
+  const oldDeparture = departure;
+  await act(async () => tree.update(<Probe vehicle={crossfade} />));
+  await act(async () => oldDeparture.onRoadLoad());
+  await act(async () => oldDeparture.onError());
+  await advance(2500);
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('a second Rush departure waits for remounted layers and reuses the road load', async () => {
+  await mount();
+  await loadAssets();
+  await advance(departureDuration + 50);
+  expect(complete).toHaveBeenCalledTimes(1);
+  const firstStageLoad = departure.onLoad;
+  await act(async () => tree.update(<Probe phase="driving" />));
+  await act(async () => tree.update(<Probe phase="showroom" />));
+  await act(async () => tree.update(<Probe />));
+  await act(async () => {
+    firstStageLoad('lake');
+    firstStageLoad('asphalt');
+    firstStageLoad('atlas');
+  });
+  expect(Animated.timing).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    departure.onLoad('lake');
+    departure.onLoad('asphalt');
+    departure.onLoad('atlas');
+  });
+  expect(Animated.timing).toHaveBeenCalledTimes(2);
+  await advance(departureDuration + 50);
+  expect(complete).toHaveBeenCalledTimes(2);
 });

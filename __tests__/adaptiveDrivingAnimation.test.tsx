@@ -10,6 +10,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/design-system/ThemeProvider';
 import { DashboardScreen } from '../src/features/dashboard/screens/DashboardScreen';
 import { VehicleStage } from '../src/features/dashboard/components/VehicleStage';
+import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
 import { EnvironmentLayer } from '../src/features/dashboard/scene/EnvironmentLayer';
 import { DepartureScene } from '../src/features/dashboard/scene/DepartureScene';
 import { DrivingInformationPanel } from '../src/features/driving/DrivingInformationPanel';
@@ -271,6 +272,8 @@ describe('Adaptive driving animation integration', () => {
       reduced: false,
       onLoad: jest.fn(),
       onError: jest.fn(),
+      onRoadLoad: jest.fn(),
+      onRoadError: jest.fn(),
     };
     const renderEnv = (props: {
       active: boolean;
@@ -280,6 +283,7 @@ describe('Adaptive driving animation integration', () => {
     }) => (
       <ThemeProvider>
         <EnvironmentLayer
+          vehicle={getVehicle('toyota-rush')}
           width={1280}
           height={720}
           departure={departure}

@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
-import { startupDuration } from '../scene/startupTiming';
+import {
+  startupAssets,
+  type StartupAsset,
+  type StartupTransition,
+} from '../scene/vehicleProfile';
 
 let startupPlayedInSession = false;
-type StartupAsset = 'turn' | 'mask' | 'showroom';
 
 export function keyframes(
   time: Animated.Value,
@@ -25,12 +35,15 @@ let lastStatus: StartupStatus = {
 };
 
 export function useStartupAnimation(
+  transition: StartupTransition | undefined,
+  artworkKey: string,
   playOnStartup = true,
   replayOnMount = false,
   forceStartupAnimation = false,
 ) {
   const autoPlay = useRef(
-    replayOnMount || (playOnStartup && !startupPlayedInSession),
+    Boolean(transition) &&
+      (replayOnMount || (playOnStartup && !startupPlayedInSession)),
   ).current;
   const initialForce = useRef(forceStartupAnimation).current;
   const forceThisRun = useRef(false);
@@ -47,7 +60,7 @@ export function useStartupAnimation(
     lastStatus = status;
   }, [status]);
   const progress = useRef(
-    new Animated.Value(autoPlay ? 0 : startupDuration),
+    new Animated.Value(autoPlay ? 0 : transition?.duration ?? 0),
   ).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
   const run = useRef(0);
@@ -56,6 +69,11 @@ export function useStartupAnimation(
   const pending = useRef<number | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(false);
+  const assets = useMemo(
+    () => ({ artworkKey, transition }),
+    [artworkKey, transition],
+  );
+  const currentAssets = useRef(assets);
 
   const cancel = useCallback(() => {
     clearTimeout(timeout.current);
@@ -70,22 +88,30 @@ export function useStartupAnimation(
       run.current++;
       pending.current = null;
       cancel();
-      progress.setValue(startupDuration);
+      progress.setValue(currentAssets.current.transition?.duration ?? 0);
       playing.current = false;
       setIsPlaying(false);
       setStatus(current => ({ ...current, result: reason }));
     },
     [cancel, progress],
   );
+  useLayoutEffect(() => {
+    if (currentAssets.current === assets) return;
+    currentAssets.current = assets;
+    ready.clear();
+    if (playing.current) finish('Skipped: startup artwork changed');
+    else progress.setValue(transition?.duration ?? 0);
+  }, [assets, finish, progress, ready, transition]);
+
   const skip = useCallback(() => finish('Skipped by user'), [finish]);
 
   const startIfReady = useCallback(() => {
     const id = pending.current;
+    const config = currentAssets.current.transition;
     if (
       id === null ||
-      !ready.has('turn') ||
-      !ready.has('mask') ||
-      !ready.has('showroom')
+      !config ||
+      !startupAssets(config).every(asset => ready.has(asset))
     )
       return;
     if (!mounted.current || run.current !== id) return;
@@ -95,8 +121,8 @@ export function useStartupAnimation(
     // Android's native Animated frames follow Choreographer timestamps, independently of
     // the global animator duration scale. Reduce Motion eligibility is decided in begin().
     const animation = Animated.timing(progress, {
-      toValue: startupDuration,
-      duration: startupDuration,
+      toValue: config.duration,
+      duration: config.duration,
       easing: Easing.linear,
       useNativeDriver: true,
       isInteraction: false,
@@ -112,17 +138,32 @@ export function useStartupAnimation(
 
   const assetReady = useCallback(
     (asset: StartupAsset) => {
+      if (
+        currentAssets.current !== assets ||
+        !startupAssets(transition).includes(asset)
+      )
+        return;
       ready.add(asset);
       startIfReady();
     },
-    [ready, startIfReady],
+    [assets, ready, startIfReady, transition],
   );
   const assetFailed = useCallback(() => {
-    if (playing.current) finish('Skipped: startup image failed to load');
-  }, [finish]);
+    if (playing.current && currentAssets.current === assets)
+      finish('Skipped: startup image failed to load');
+  }, [assets, finish]);
 
   const begin = useCallback(
     (trigger: 'startup' | 'replay', force: boolean) => {
+      const config = currentAssets.current.transition;
+      if (!config) {
+        setStatus(currentStatus => ({
+          ...currentStatus,
+          trigger,
+          result: 'Skipped: vehicle has no startup animation',
+        }));
+        return;
+      }
       const wasPlaying = playing.current;
       cancel();
       const id = ++run.current;

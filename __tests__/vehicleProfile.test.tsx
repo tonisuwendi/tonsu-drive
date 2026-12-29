@@ -1,0 +1,162 @@
+import { Animated, Image } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { ThemeProvider } from '../src/design-system/ThemeProvider';
+import { StartupOverlay } from '../src/features/dashboard/components/StartupOverlay';
+import { VehicleStage } from '../src/features/dashboard/components/VehicleStage';
+import { DepartureScene } from '../src/features/dashboard/scene/DepartureScene';
+import { RoadMotionLayer } from '../src/features/dashboard/scene/RoadMotionLayer';
+import {
+  defaultVehicle,
+  getVehicle,
+  vehicles,
+} from '../src/features/dashboard/scene/sceneArtwork';
+import {
+  departureAssets,
+  startupAssets,
+  type VehicleProfile,
+} from '../src/features/dashboard/scene/vehicleProfile';
+import {
+  decodePreferences,
+  encodePreferences,
+} from '../src/features/settings/preferences';
+
+const canvas = { width: 1600, height: 900 };
+const fixture = {
+  id: 'fixture',
+  manufacturer: 'Example',
+  name: 'Example Coupe',
+  branding: {
+    displayName: 'EXAMPLE COUPE',
+    emblem: { uri: 'fixture-emblem' },
+  },
+  showroom: { light: { uri: 'showroom-day' }, dark: { uri: 'showroom-night' } },
+  driving: { light: { uri: 'street-day' }, dark: { uri: 'street-night' } },
+  scene: {
+    showroom: { viewpoint: 'front-three-quarter-left', canvas },
+    driving: { viewpoint: 'rear', canvas },
+  },
+  environment: {},
+  startup: { kind: 'fade', duration: 1800, revealAt: 1050, hudAt: 1300 },
+  departure: { kind: 'crossfade', duration: 400 },
+  lighting: {
+    driving: {
+      dark: {
+        channels: { rear: { periodMs: 4800, peakIntensity: 0.2 } },
+        layers: [
+          {
+            kind: 'taillight-emission',
+            source: { uri: 'taillight' },
+            bounds: { x: 0.26, y: 0.46, width: 0.12, height: 0.05 },
+            channel: 'rear',
+          },
+          {
+            kind: 'ground-reflection',
+            source: { uri: 'reflection' },
+            bounds: { x: 0.24, y: 0.58, width: 0.16, height: 0.07 },
+            channel: 'rear',
+          },
+        ],
+      },
+    },
+  },
+} satisfies VehicleProfile;
+
+test('the production registry preserves Toyota Rush identity and preference compatibility', () => {
+  expect(defaultVehicle).toBe('toyota-rush');
+  expect(vehicles.map(vehicle => vehicle.id)).toEqual(['toyota-rush']);
+  const rush = getVehicle('toyota-rush');
+  expect(rush).toBe(vehicles[0]);
+  expect(rush.manufacturer).toBe('Toyota');
+  expect(rush.branding).toEqual({ displayName: 'TOYOTA RUSH' });
+
+  const saved = decodePreferences(
+    JSON.stringify({ version: 1, vehicle: 'toyota-rush', theme: 'light' }),
+  );
+  expect(JSON.parse(encodePreferences(saved))).toMatchObject({
+    version: 1,
+    vehicle: 'toyota-rush',
+    theme: 'light',
+  });
+  for (const id of ['fixture', 'bmw-m4', null, false]) {
+    expect(getVehicle(id)).toBe(rush);
+    expect(
+      decodePreferences(JSON.stringify({ version: 1, vehicle: id })).vehicle,
+    ).toBe(defaultVehicle);
+  }
+});
+
+test('scene capabilities and lighting are optional and independently scoped', () => {
+  const rush = getVehicle(defaultVehicle);
+  const profile: VehicleProfile = fixture;
+  expect(startupAssets(rush.startup)).toEqual(['showroom', 'turn', 'mask']);
+  expect(departureAssets(rush.departure)).toEqual([
+    'road',
+    'lake',
+    'asphalt',
+    'atlas',
+  ]);
+  expect(rush.lighting).toBeUndefined();
+  expect(startupAssets()).toEqual([]);
+  expect(departureAssets()).toEqual([]);
+  expect(startupAssets(profile.startup)).toEqual(['showroom']);
+  expect(departureAssets(profile.departure)).toEqual(['road']);
+  expect(profile.lighting?.showroom).toBeUndefined();
+  expect(profile.lighting?.driving?.light).toBeUndefined();
+  expect(
+    profile.lighting?.driving?.dark?.layers.map(layer => layer.channel),
+  ).toEqual(['rear', 'rear']);
+});
+
+test('a profile supplies independent scene artwork and startup branding with an optional emblem', async () => {
+  let tree: ReactTestRenderer | undefined;
+  const progress = new Animated.Value(0);
+  const complete = jest.fn();
+  const render = (branding: VehicleProfile['branding']) => (
+    <ThemeProvider>
+      <VehicleStage
+        vehicle={fixture}
+        scene={{ phase: 'showroom' }}
+        introProgress={progress}
+        revealing={false}
+        visible
+        onTransitionComplete={complete}
+      />
+      <StartupOverlay
+        progress={progress}
+        isPlaying
+        transition={fixture.startup}
+        branding={branding}
+      />
+    </ThemeProvider>
+  );
+  try {
+    await act(async () => {
+      tree = create(render(fixture.branding));
+    });
+    expect(
+      tree!.root.findByProps({ testID: 'showroom-image' }).props.source,
+    ).toEqual(fixture.showroom.dark);
+    expect(
+      tree!.root.findByProps({ testID: 'vehicle-image' }).props.source,
+    ).toEqual(fixture.driving.dark);
+    expect(tree!.root.findAllByType(DepartureScene)).toHaveLength(0);
+    expect(tree!.root.findAllByType(RoadMotionLayer)).toHaveLength(0);
+    expect(
+      tree!.root.findByProps({ accessibilityLabel: 'EXAMPLE COUPE' }),
+    ).toBeDefined();
+    const hasEmblem = () =>
+      tree!.root
+        .findAllByType(Image)
+        .some(image => image.props.source === fixture.branding.emblem);
+    expect(hasEmblem()).toBe(true);
+    await act(async () =>
+      tree!.update(render({ displayName: 'EXAMPLE COUPE' })),
+    );
+    expect(
+      tree!.root.findByProps({ accessibilityLabel: 'EXAMPLE COUPE' }),
+    ).toBeDefined();
+    expect(hasEmblem()).toBe(false);
+  } finally {
+    await act(async () => tree?.unmount());
+  }
+});

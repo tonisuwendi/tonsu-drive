@@ -1,6 +1,6 @@
 import { Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { useVehicle } from '../../settings/useVehicle';
+import type { RushDeparture } from './vehicleProfile';
 import type { Departure } from '../hooks/useDeparture';
 import { keyframes } from '../hooks/useStartupAnimation';
 import {
@@ -11,29 +11,17 @@ import {
   roadCamera,
 } from './departureCamera';
 
-const art = {
-  dark: {
-    lake: require('../assets/departure/lake-dark.webp'),
-    asphalt: require('../assets/departure/asphalt-dark.webp'),
-  },
-  light: {
-    lake: require('../assets/departure/lake-light.webp'),
-    asphalt: require('../assets/departure/asphalt-light.webp'),
-  },
-};
-
 // The artwork uses a 1440 x 810 stage. The car's contact point lies
 // 92 units below the center of each transparent tile.
 const camera = [350, 520, 740, 970, 1150, 1310, 1460, rearViewAt];
 const columns = 6;
 const rows = 7;
 
-type Props = { departure: Departure; unit: number };
-export function DepartureScene({ departure, unit }: Props) {
+type Props = { departure: Departure; transition: RushDeparture; unit: number };
+export function DepartureScene({ departure, transition, unit }: Props) {
   const { mode } = useTheme();
-  const vehicle = useVehicle();
   const { progress, onLoad, onError } = departure;
-  const source = art[mode];
+  const source = transition.layers[mode];
   const position = keyframes(
     progress,
     [350, 690, 960, 1290, 1510, rearViewAt],
@@ -144,14 +132,26 @@ export function DepartureScene({ departure, unit }: Props) {
                 [roadEntersAt, 930, 1130, 1410],
                 [0, 0.14, 0.58, 1],
               ),
-              transform: roadCamera(progress, unit, 'entrance'),
+              transform: roadCamera(
+                progress,
+                unit,
+                transition.duration,
+                'entrance',
+              ),
             },
           ]}
         />
         <Animated.View
           style={[
             styles.stage,
-            { transform: roadCamera(progress, unit, 'vehicle') },
+            {
+              transform: roadCamera(
+                progress,
+                unit,
+                transition.duration,
+                'vehicle',
+              ),
+            },
           ]}
         >
           <Animated.View
@@ -162,11 +162,11 @@ export function DepartureScene({ departure, unit }: Props) {
           >
             <Animated.Image
               testID="departure-rush"
-              source={vehicle.departure[mode]}
+              source={source.atlas}
               resizeMethod="none"
               resizeMode="stretch"
               fadeDuration={0}
-              onLoad={() => onLoad('rush')}
+              onLoad={() => onLoad('atlas')}
               onError={onError}
               style={{
                 width: columns * tileWidth,

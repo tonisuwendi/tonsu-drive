@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -9,62 +10,126 @@ import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
 import type { ThemeMode } from '../../../design-system/themes';
 import type { SceneState } from '../state/sceneMachine';
 
-export const departureDuration = 2500;
-type Layer = 'lake' | 'asphalt' | 'rush' | 'road';
+import {
+  departureAssets,
+  type DepartureAsset,
+  type DepartureTransition,
+} from '../scene/vehicleProfile';
 
 export function useDeparture(
+  transition: DepartureTransition | undefined,
+  vehicleId: string,
   phase: SceneState['phase'],
   mode: ThemeMode,
   revealing: boolean,
   onComplete: () => void,
   visible?: boolean,
   forceDashboardAnimations = false,
+  dashboardReducedMotion = false,
 ) {
   const transitioning = phase === 'transitioning';
+  const end = transition?.duration ?? 1;
   const progress = useRef(
-    new Animated.Value(phase === 'driving' ? departureDuration : 0),
+    new Animated.Value(phase === 'driving' ? end : 0),
   ).current;
   const [appActive, setActive] = useState(
     AppState.currentState !== 'background' &&
       AppState.currentState !== 'inactive',
   );
   const active = visible ?? appActive;
-  const loaded = useRef(new Set<Layer>()).current;
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(
-    'loading',
-  );
-  // A theme change or replay mounts new textures. The previous load
-  // notifications no longer describe the images that will be displayed.
-  useLayoutEffect(() => {
-    loaded.clear();
-    setStatus('loading');
-  }, [loaded, mode, revealing]);
-
   const [systemReduced, setSystemReduced] = useState(false);
-  const reduced = systemReduced && !forceDashboardAnimations;
-  const initialMode = useRef<ThemeMode | null>(null);
-  const completed = useRef(false);
-  const onLoad = useCallback(
-    (layer: Layer) => {
-      loaded.add(layer);
-      if (loaded.size === 4) setStatus('ready');
-    },
-    [loaded],
+  const reduced =
+    (dashboardReducedMotion || systemReduced) && !forceDashboardAnimations;
+  const hasStage =
+    transition?.kind === 'rush-pan' &&
+    !revealing &&
+    !reduced &&
+    (phase === 'showroom' || transitioning);
+  // Keep the driving image ready across trips. The atlas and other stage
+  // textures unmount in Driving and need fresh load events on return.
+  const road = useMemo(
+    () => ({
+      vehicleId,
+      mode,
+      revealing,
+      transition,
+      ready: false,
+      failed: false,
+    }),
+    [mode, revealing, transition, vehicleId],
   );
-  const onError = useCallback(() => setStatus('failed'), []);
+  const stage = useMemo(
+    () => ({
+      road,
+      enabled: hasStage,
+      loaded: new Set<DepartureAsset>(),
+      failed: false,
+    }),
+    [road, hasStage],
+  );
+  const currentRoad = useRef(road);
+  const currentStage = useRef(stage);
+  useLayoutEffect(() => {
+    currentRoad.current = road;
+    currentStage.current = stage;
+  }, [road, stage]);
+
+  const [, setAssetVersion] = useState(0);
+  const initialRoad = useRef<typeof road | null>(null);
+  const completed = useRef(false);
+  const required = departureAssets(road.transition);
+  const status =
+    road.failed || stage.failed
+      ? 'failed'
+      : required.every(asset =>
+          asset === 'road' ? road.ready : stage.loaded.has(asset),
+        )
+      ? 'ready'
+      : 'loading';
+  const onRoadLoad = useCallback(() => {
+    if (currentRoad.current !== road || road.ready) return;
+    road.ready = true;
+    setAssetVersion(version => version + 1);
+  }, [road]);
+  const onRoadError = useCallback(() => {
+    if (currentRoad.current !== road || road.failed) return;
+    road.failed = true;
+    setAssetVersion(version => version + 1);
+  }, [road]);
+  const onLoad = useCallback(
+    (asset: Exclude<DepartureAsset, 'road'>) => {
+      if (
+        !stage.enabled ||
+        currentStage.current !== stage ||
+        stage.loaded.has(asset)
+      )
+        return;
+      stage.loaded.add(asset);
+      if (required.every(key => key === 'road' || stage.loaded.has(key)))
+        setAssetVersion(version => version + 1);
+    },
+    [required, stage],
+  );
+  const onError = useCallback(() => {
+    if (!stage.enabled || currentStage.current !== stage || stage.failed)
+      return;
+    stage.failed = true;
+    setAssetVersion(version => version + 1);
+  }, [stage]);
   useLayoutEffect(() => {
     if (phase === 'showroom') {
       completed.current = false;
-      initialMode.current = null;
+      initialRoad.current = null;
       progress.setValue(0);
     }
-  }, [phase, progress]);
+    if (phase === 'driving' || phase === 'returning') progress.setValue(end);
+  }, [end, phase, progress]);
   const finish = useCallback(() => {
     if (completed.current) return;
     completed.current = true;
-    progress.setValue(departureDuration);
+    progress.setValue(end);
     onComplete();
-  }, [onComplete, progress]);
+  }, [end, onComplete, progress]);
 
   useEffect(() => {
     if (visible !== undefined) return;
@@ -99,14 +164,15 @@ export function useDeparture(
 
   useEffect(() => {
     if (!transitioning || completed.current) return;
-    initialMode.current ??= mode;
+    initialRoad.current ??= road;
     // A new theme needs different textures. Commit directly to its driving
     // view instead of letting the two sets of textures appear out of sync.
     if (
+      !transition ||
       !active ||
       status === 'failed' ||
       reduced ||
-      initialMode.current !== mode
+      initialRoad.current !== road
     ) {
       finish();
       return;
@@ -116,8 +182,8 @@ export function useDeparture(
       return () => clearTimeout(timeout);
     }
     const animation = Animated.timing(progress, {
-      toValue: departureDuration,
-      duration: departureDuration,
+      toValue: end,
+      duration: end,
       easing: Easing.linear,
       useNativeDriver: true,
       isInteraction: false,
@@ -130,9 +196,27 @@ export function useDeparture(
       disposed = true;
       animation.stop();
     };
-  }, [transitioning, mode, active, status, reduced, finish, progress]);
+  }, [
+    transitioning,
+    road,
+    active,
+    status,
+    reduced,
+    finish,
+    progress,
+    transition,
+    end,
+  ]);
 
-  return { progress, active, reduced, onLoad, onError };
+  return {
+    progress,
+    active,
+    reduced,
+    onLoad,
+    onError,
+    onRoadLoad,
+    onRoadError,
+  };
 }
 
 export type Departure = ReturnType<typeof useDeparture>;

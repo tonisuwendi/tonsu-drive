@@ -13,7 +13,7 @@ import {
 } from '../dashboard/personalization';
 import {
   defaultVehicle,
-  vehicles,
+  getVehicle,
   type VehicleId,
 } from '../dashboard/scene/sceneArtwork';
 
@@ -172,11 +172,7 @@ export function decodeLauncherSnapshot(raw: string | null): {
         saved.showGpsStatus,
         defaultDashboardPreferences.showGpsStatus,
       ),
-      vehicle: option(
-        vehicles.map(vehicle => vehicle.id),
-        saved.vehicle,
-        defaultPreferences.vehicle,
-      ),
+      vehicle: getVehicle(saved.vehicle).id,
       theme: option(themeOptions, saved.theme, defaultPreferences.theme),
       clockFormat: option(
         clockFormats,

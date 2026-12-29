@@ -1,6 +1,5 @@
 import type { Animated } from 'react-native';
 import { keyframes } from '../hooks/useStartupAnimation';
-import { departureDuration } from '../hooks/useDeparture';
 
 export const rearViewAt = 1700;
 export const roadEntersAt = 670;
@@ -13,6 +12,7 @@ export const rearCloseOffset = -65;
 export function roadCamera(
   progress: Animated.Value,
   unit: number,
+  duration: number,
   layer: 'road' | 'entrance' | 'vehicle' = 'road',
 ) {
   const times = [
@@ -23,7 +23,7 @@ export function roadCamera(
     1410,
     rearViewAt,
     2070,
-    departureDuration,
+    duration,
   ];
   const amounts = [1, 0.98, 0.94, 0.84, 0.69, 0.49, 0.21, 0];
   const entranceOffsets = [135, 115, 80, 49, 0, 0, 0, 0];

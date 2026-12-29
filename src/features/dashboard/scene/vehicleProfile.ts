@@ -1,0 +1,110 @@
+import type { ImageSourcePropType } from 'react-native';
+import type { ThemeMode } from '../../../design-system/themes';
+
+export type Themed<T> = Record<ThemeMode, T>;
+type VehicleScene = 'showroom' | 'driving';
+
+export type VehicleBranding = {
+  displayName: string;
+  emblem?: ImageSourcePropType;
+};
+
+type LightingLayer = {
+  kind:
+    | 'headlight-emission'
+    | 'taillight-emission'
+    | 'glow'
+    | 'ground-reflection'
+    | 'body-illumination'
+    | 'ambient-sweep';
+  source: ImageSourcePropType;
+  // Fractions of the uncropped scene artwork. Apply the same cover crop
+  // and camera transform as the scene when positioning these bounds.
+  bounds: { x: number; y: number; width: number; height: number };
+  // Layers with the same channel use a shared animation clock and intensity.
+  channel: string;
+  maxOpacity?: number;
+};
+
+type LightingScene = {
+  layers: readonly LightingLayer[];
+  channels: Record<string, { periodMs: number; peakIntensity: number }>;
+};
+
+export type VehicleLighting = Partial<
+  Record<VehicleScene, Partial<Themed<LightingScene>>>
+>;
+
+type SceneGeometry = {
+  canvas: { width: number; height: number };
+  viewpoint:
+    | 'front-three-quarter-left'
+    | 'front-three-quarter-right'
+    | 'rear-three-quarter-left'
+    | 'rear';
+};
+
+// Milliseconds, with 0 < revealAt < hudAt < duration.
+type StartupTiming = { duration: number; revealAt: number; hudAt: number };
+export type RushStartup = StartupTiming & {
+  kind: 'rush-turn';
+  turn: ImageSourcePropType;
+  mask: ImageSourcePropType;
+};
+export type StartupTransition =
+  | RushStartup
+  | (StartupTiming & { kind: 'fade' });
+
+export type RushDeparture = {
+  kind: 'rush-pan';
+  duration: number;
+  layers: Themed<{
+    lake: ImageSourcePropType;
+    asphalt: ImageSourcePropType;
+    atlas: ImageSourcePropType;
+  }>;
+};
+export type DepartureTransition =
+  | RushDeparture
+  | { kind: 'crossfade'; duration: number };
+
+export type VehicleProfile<Id extends string = string> = {
+  id: Id;
+  manufacturer: string;
+  name: string;
+  branding: VehicleBranding;
+  showroom: Themed<ImageSourcePropType>;
+  driving: Themed<ImageSourcePropType>;
+  scene: Record<VehicleScene, SceneGeometry>;
+  environment: {
+    // The native renderer is calibrated to the Rush artwork.
+    roadMotion?: 'rush-stripes';
+    dashboardShading?: boolean;
+  };
+  startup?: StartupTransition;
+  departure?: DepartureTransition;
+  lighting?: VehicleLighting;
+};
+
+export type StartupAsset = 'showroom' | 'turn' | 'mask';
+export type DepartureAsset = 'road' | 'lake' | 'asphalt' | 'atlas';
+
+const noAssets = [] as const;
+const showroomAssets = ['showroom'] as const;
+const turnAssets = ['showroom', 'turn', 'mask'] as const;
+const roadAssets = ['road'] as const;
+const panAssets = ['road', 'lake', 'asphalt', 'atlas'] as const;
+
+export function startupAssets(
+  transition?: StartupTransition,
+): readonly StartupAsset[] {
+  if (!transition) return noAssets;
+  return transition.kind === 'rush-turn' ? turnAssets : showroomAssets;
+}
+
+export function departureAssets(
+  transition?: DepartureTransition,
+): readonly DepartureAsset[] {
+  if (!transition) return noAssets;
+  return transition.kind === 'rush-pan' ? panAssets : roadAssets;
+}

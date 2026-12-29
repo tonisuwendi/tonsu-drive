@@ -46,7 +46,7 @@ import { useLauncherPreferences } from '../../settings/LauncherPreferencesProvid
 import { useVehicle } from '../../settings/useVehicle';
 import { dashboardDevice } from '../native/dashboardDevice';
 import { resolveRoadSpeedKmh } from '../scene/drivingMotion';
-import { hudAt } from '../scene/startupTiming';
+import { VehicleEmblem } from '../components/VehicleEmblem';
 
 import { dashboardComposition } from '../personalization';
 import {
@@ -208,6 +208,8 @@ export function DashboardScreen({
     assetReady,
     assetFailed,
   } = useStartupAnimation(
+    vehicle.startup,
+    `${vehicle.id}:${mode}`,
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
     preferences.forceStartupAnimation,
@@ -375,8 +377,13 @@ export function DashboardScreen({
     short && showTrip
       ? Math.min(defaultSpeedWidth, Math.max(132, Math.round(height * 0.42)))
       : defaultSpeedWidth;
+  const hudAt = vehicle.startup?.hudAt ?? 0;
   function activate(start: number, offset: number) {
-    const range = [start, start + 155, start + 340];
+    if (!vehicle.startup) return undefined;
+    const scale = (vehicle.startup.duration - hudAt) / 900;
+    const range = [start, start + 155, start + 340].map(
+      time => hudAt + (time - hudAt) * scale,
+    );
     return {
       opacity: keyframes(progress, range, [0, 0.76, 1]),
       transform: [
@@ -553,6 +560,7 @@ export function DashboardScreen({
     >
       {Platform.OS !== 'android' && <StatusBar hidden={isPlaying} />}
       <DashboardVehicleStage
+        vehicle={vehicle}
         scene={scene}
         introProgress={progress}
         revealing={isPlaying}
@@ -666,13 +674,12 @@ export function DashboardScreen({
                 },
               ]}
             >
-              <HudIcon
-                name="mark"
-                color={colors.accent}
+              <VehicleEmblem
+                branding={vehicle.branding}
                 size={compact ? 30 : 38}
               />
               <AppText variant="overline" style={styles.showroomWordmark}>
-                TONSU DRIVE
+                {vehicle.branding.displayName}
               </AppText>
             </Animated.View>
           </Animated.View>
@@ -776,6 +783,9 @@ export function DashboardScreen({
         initialApps={appPairsInitialApps}
       />
       <StartupOverlay
+        key={vehicle.id}
+        branding={vehicle.branding}
+        transition={vehicle.startup}
         progress={progress}
         isPlaying={isPlaying}
         onTurnReady={() => assetReady('turn')}

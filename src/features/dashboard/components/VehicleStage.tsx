@@ -3,12 +3,13 @@ import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useDeparture } from '../hooks/useDeparture';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
-import { revealAt } from '../scene/startupTiming';
+import type { StartupAsset, VehicleProfile } from '../scene/vehicleProfile';
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 import type { SceneState } from '../state/sceneMachine';
 import { ShowroomScene } from './ShowroomScene';
 
 type VehicleStageProps = {
+  vehicle: VehicleProfile;
   scene: SceneState;
   introProgress: Animated.Value;
   revealing: boolean;
@@ -18,11 +19,12 @@ type VehicleStageProps = {
   forceAnimations?: boolean;
   previewStart?: number;
   onTransitionComplete: () => void;
-  onStartupAssetReady?: (asset: 'turn' | 'mask' | 'showroom') => void;
+  onStartupAssetReady?: (asset: StartupAsset) => void;
   onStartupAssetError?: () => void;
 };
 
 export function VehicleStage({
+  vehicle,
   scene,
   introProgress,
   revealing,
@@ -37,13 +39,17 @@ export function VehicleStage({
 }: VehicleStageProps) {
   const { mode } = useTheme();
   const { width, height } = useWindowDimensions();
+  const revealAt = vehicle.startup?.revealAt;
   const departure = useDeparture(
+    vehicle.departure,
+    vehicle.id,
     scene.phase,
     mode,
     revealing,
     onTransitionComplete,
     visible,
     forceAnimations,
+    reducedMotion,
   );
 
   const returnOpacity = useRef(new Animated.Value(0)).current;
@@ -78,6 +84,8 @@ export function VehicleStage({
     <View pointerEvents="none" style={styles.root}>
       {scene.phase !== 'driving' && scene.phase !== 'returning' && (
         <ShowroomScene
+          key={`showroom-${vehicle.id}`}
+          vehicle={vehicle}
           progress={introProgress}
           revealing={revealing}
           onStartupAssetReady={onStartupAssetReady}
@@ -85,8 +93,10 @@ export function VehicleStage({
         />
       )}
       {/* Decode only the current theme, after the startup overlay unmounts. */}
-      {!revealing && (
+      {!revealing && (vehicle.departure || scene.phase !== 'showroom') && (
         <EnvironmentLayer
+          key={`driving-${vehicle.id}`}
+          vehicle={vehicle}
           width={width}
           height={height}
           departure={departure}
@@ -103,22 +113,28 @@ export function VehicleStage({
         <Animated.View
           style={[StyleSheet.absoluteFill, { opacity: returnOpacity }]}
         >
-          <ShowroomScene progress={introProgress} revealing={false} />
+          <ShowroomScene
+            vehicle={vehicle}
+            progress={introProgress}
+            revealing={false}
+          />
         </Animated.View>
       )}
-      <Animated.View
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            opacity: keyframes(
-              introProgress,
-              [revealAt - 230, revealAt + 520],
-              [0, 1],
-            ),
-          },
-          mode === 'dark' ? styles.night : styles.day,
-        ]}
-      />
+      {vehicle.environment.dashboardShading && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            revealAt !== undefined && {
+              opacity: keyframes(
+                introProgress,
+                [revealAt - 230, revealAt + 520],
+                [0, 1],
+              ),
+            },
+            mode === 'dark' ? styles.night : styles.day,
+          ]}
+        />
+      )}
     </View>
   );
 }

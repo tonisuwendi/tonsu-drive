@@ -8,6 +8,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useStartupAnimation } from '../src/features/dashboard/hooks/useStartupAnimation';
 import { startupDuration } from '../src/features/dashboard/scene/startupTiming';
 
+import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
+import type { StartupTransition } from '../src/features/dashboard/scene/vehicleProfile';
+
+const rush = getVehicle('toyota-rush');
 let intro: ReturnType<typeof useStartupAnimation>;
 let tree: ReactTestRenderer;
 
@@ -15,12 +19,20 @@ function Probe({
   enabled = true,
   replayOnMount = false,
   force = false,
+  vehicle = rush,
 }: {
   enabled?: boolean;
   replayOnMount?: boolean;
   force?: boolean;
+  vehicle?: { id: string; startup?: StartupTransition };
 }) {
-  intro = useStartupAnimation(enabled, replayOnMount, force);
+  intro = useStartupAnimation(
+    vehicle.startup,
+    vehicle.id,
+    enabled,
+    replayOnMount,
+    force,
+  );
   return null;
 }
 async function mount(
@@ -202,4 +214,44 @@ test('forced replay on mount remains eligible when automatic startup is disabled
     trigger: 'replay',
     result: 'Playing',
   });
+});
+
+const fade = {
+  id: 'fixture',
+  startup: { kind: 'fade', duration: 800, revealAt: 400, hudAt: 600 },
+} as const;
+
+test('a fade starts with showroom artwork alone', async () => {
+  await act(async () => {
+    tree = create(<Probe vehicle={fade} replayOnMount />);
+  });
+  expect(intro.status.result).toBe('Preparing');
+  await act(async () => intro.assetReady('showroom'));
+  expect(intro.status.result).toBe('Playing');
+  await act(async () => jest.advanceTimersByTime(850));
+  expect(intro.status.result).toBe('Completed');
+});
+
+test('switching profiles clears readiness and ignores callbacks from old artwork', async () => {
+  await mount({ replayOnMount: true });
+  const prior = intro;
+  await act(async () => tree.update(<Probe vehicle={fade} />));
+  expect(intro.isPlaying).toBe(false);
+  await act(async () => intro.replay());
+  await act(async () => {
+    prior.assetReady('showroom');
+    prior.assetFailed();
+  });
+  expect(intro.status.result).toBe('Preparing');
+  await act(async () => intro.assetReady('showroom'));
+  expect(intro.status.result).toBe('Playing');
+});
+
+test('a vehicle without startup capability opens and replays without waiting', async () => {
+  await act(async () => {
+    tree = create(<Probe vehicle={{ id: 'fixture' }} replayOnMount />);
+  });
+  await act(async () => intro.replay());
+  expect(intro.isPlaying).toBe(false);
+  expect(Animated.timing).not.toHaveBeenCalled();
 });

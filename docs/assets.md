@@ -108,8 +108,7 @@ No added objects, no text, no UI, no sun disk, no road markings.
 
 ## Startup artwork
 
-Tap the Tonsu Drive mark above the car in the showroom to replay the
-4.24-second intro.
+Replay the 4.24-second intro from Settings → Startup & Driving.
 
 - `src/features/dashboard/assets/startup/rush-front.webp` is a 1280 × 720
   concept generated with the built-in OpenAI ImageGen tool using
