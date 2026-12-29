@@ -2,9 +2,11 @@ import { NativeModules, Platform } from 'react-native';
 import {
   appKey,
   builtInApps,
+  type AppIdentity,
   type ExternalInstalledApp,
   type InstalledApp,
 } from './model';
+import type { AppPairLaunchResult } from '../app-pairs/model';
 import type { PreferenceStorage } from './preferences';
 
 type Launcher = PreferenceStorage & {
@@ -12,16 +14,12 @@ type Launcher = PreferenceStorage & {
   launch(
     componentName: string,
   ): Promise<'launched' | 'unavailable' | 'video-blocked'>;
-  testAppPair?(
-    firstComponent: string | null,
-    adjacentComponent: string,
-  ): Promise<
-    | 'requested'
-    | 'first-requested'
-    | 'unavailable'
-    | 'requires-12l'
-    | 'video-blocked'
-  >;
+  launchAppPair?(
+    first: AppIdentity,
+    second: AppIdentity,
+  ): Promise<AppPairLaunchResult>;
+  readAppPairs(): Promise<string | null>;
+  writeAppPairs(value: string): Promise<unknown>;
 };
 
 export const launcher: Launcher | undefined =

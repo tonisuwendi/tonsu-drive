@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { AppText } from '../../components/ui/AppText';
+import { launchAppPair } from '../app-pairs/appPairs';
 import { discoverApps, launcher } from '../dock/applications';
-import type { ExternalInstalledApp } from '../dock/model';
+import { appKey, type InstalledApp } from '../dock/model';
 import { Options, SettingsAction, SettingsRow } from './SettingsControls';
 
 const feedback = {
@@ -11,13 +12,13 @@ const feedback = {
     'Android accepted the first request and rejected the adjacent launch.',
   unavailable:
     'The launch is unavailable. Check that both selected apps are still enabled.',
-  'requires-12l':
-    'This full-screen launch probe requires Android 12L or newer.',
-  'video-blocked': 'Video apps require verified parking.',
+  'requires-12l': 'Launching a pair requires Android 12L or newer.',
+  duplicate: 'Select two different applications.',
+  'video-blocked': 'Video apps are blocked from App Pair launching.',
 };
 
 export function AppPairProbe() {
-  const [apps, setApps] = useState<ExternalInstalledApp[]>();
+  const [apps, setApps] = useState<InstalledApp[]>();
   const [first, setFirst] = useState('');
   const [adjacent, setAdjacent] = useState('');
   const [message, setMessage] = useState('');
@@ -27,18 +28,17 @@ export function AppPairProbe() {
     setBusy(true);
     setMessage('');
     try {
-      const installed = (await discoverApps()).filter(
-        (app): app is ExternalInstalledApp =>
-          app.kind === 'app' && !app.videoRestricted,
+      const installed = (await discoverApps()).filter(app =>
+        app.kind === 'app' ? !app.videoRestricted : app.id === 'tonsu-music',
       );
       setApps(installed);
+      const external = installed.filter(app => app.kind === 'app');
       setFirst(
-        installed.find(
-          app => app.packageName === 'com.google.android.apps.maps',
-        )?.componentName ?? '',
+        external.find(app => app.packageName === 'com.google.android.apps.maps')
+          ?.componentName ?? '',
       );
       setAdjacent(
-        installed.find(
+        external.find(
           app => app.packageName === 'com.google.android.apps.youtube.music',
         )?.componentName ?? '',
       );
@@ -49,12 +49,15 @@ export function AppPairProbe() {
     }
   }
 
-  async function run(firstComponent: string | null) {
+  async function run() {
+    const firstApp = apps?.find(app => appKey(app) === first);
+    const secondApp = apps?.find(app => appKey(app) === adjacent);
+    if (!firstApp || !secondApp) return;
     setBusy(true);
     setMessage('');
     try {
-      const result = await launcher?.testAppPair?.(firstComponent, adjacent);
-      setMessage(feedback[result ?? 'unavailable']);
+      const result = await launchAppPair(firstApp, secondApp);
+      setMessage(feedback[result]);
     } catch {
       setMessage(feedback.unavailable);
     } finally {
@@ -62,19 +65,12 @@ export function AppPairProbe() {
     }
   }
 
-  if (!launcher?.testAppPair) return null;
+  if (!launcher?.launchAppPair) return null;
   const choices =
     apps?.map(app => ({
-      value: app.componentName,
+      value: appKey(app),
       label: app.label,
     })) ?? [];
-  const firstPackage = apps?.find(
-    app => app.componentName === first,
-  )?.packageName;
-  const adjacentPackage = apps?.find(
-    app => app.componentName === adjacent,
-  )?.packageName;
-
   return (
     <>
       <SettingsRow title="Development">
@@ -108,15 +104,8 @@ export function AppPairProbe() {
           <SettingsRow title="Split-screen probe">
             <SettingsAction
               label="Request pair"
-              disabled={
-                busy || !first || !adjacent || firstPackage === adjacentPackage
-              }
-              onPress={() => run(first)}
-            />
-            <SettingsAction
-              label="Request adjacent only"
-              disabled={busy || !adjacent}
-              onPress={() => run(null)}
+              disabled={busy || !first || !adjacent}
+              onPress={run}
             />
           </SettingsRow>
           {apps.length < 2 && (

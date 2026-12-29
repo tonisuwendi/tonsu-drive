@@ -10,17 +10,21 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
+import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
 import com.facebook.react.bridge.*
 import com.facebook.react.common.LifecycleState
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.Executors
 
 /** Current Android user only. No broad package visibility or storage permissions. */
 class LauncherAppsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private val worker = Executors.newSingleThreadExecutor()
   private val preferences = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
+  private val appPairs = AtomicFile(File(context.filesDir, "app-pairs.json"))
   override fun getName() = "LauncherApps"
   override fun invalidate() { worker.shutdown(); super.invalidate() }
 
@@ -105,45 +109,118 @@ class LauncherAppsModule(private val context: ReactApplicationContext) : ReactCo
     }
   }
 
+  private fun pairComponent(target: Map<String, Any?>): ComponentName? = when (target["kind"]) {
+    "builtin" -> if (target["id"] == "tonsu-music") ComponentName(context, MusicActivity::class.java) else null
+    "app" -> (target["componentName"] as? String)?.let(ComponentName::unflattenFromString)
+      ?.takeIf { it.packageName == target["packageName"] && it.packageName != context.packageName }
+    else -> null
+  }
+
+  private fun pairActivity(component: ComponentName): ActivityInfo? {
+    val info = if (component.packageName == context.packageName) {
+      // The only accepted internal component is MusicActivity, which is private to Tonsu Drive.
+      context.packageManager.resolveActivity(Intent().setComponent(component), 0)?.activityInfo
+    } else {
+      launchableActivity(component)
+    }
+    return info?.takeIf {
+      it.enabled && it.applicationInfo.enabled &&
+        it.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED == 0 &&
+        (it.permission == null || context.checkSelfPermission(it.permission) == PackageManager.PERMISSION_GRANTED)
+    }
+  }
+
   @ReactMethod
-  fun testAppPair(firstComponent: String?, adjacentComponent: String, promise: Promise) {
-    if (!BuildConfig.DEBUG) { promise.resolve("unavailable"); return }
+  fun launchAppPair(firstTarget: ReadableMap?, secondTarget: ReadableMap?, promise: Promise) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2) {
       promise.resolve("requires-12l"); return
     }
-    val first = firstComponent?.let(ComponentName::unflattenFromString)
-    val adjacent = ComponentName.unflattenFromString(adjacentComponent)
-    val targets = listOfNotNull(first, adjacent)
-    if (adjacent == null || (firstComponent != null && first == null) ||
-      first?.packageName == adjacent.packageName || targets.any { it.packageName == context.packageName }) {
+    val source = reactApplicationContext.currentActivity
+    if (source == null || firstTarget == null || secondTarget == null) {
       promise.resolve("unavailable"); return
     }
-    val infos = targets.mapNotNull(::launchableActivity)
-    if (infos.size != targets.size) { promise.resolve("unavailable"); return }
-    if (infos.any(::isVideoRestricted)) { promise.resolve("video-blocked"); return }
-    val activity = reactApplicationContext.currentActivity
-    if (activity == null) { promise.resolve("unavailable"); return }
-    activity.runOnUiThread {
-      if (activity.isFinishing || activity.isDestroyed ||
-        reactApplicationContext.lifecycleState != LifecycleState.RESUMED) {
-        promise.resolve("unavailable"); return@runOnUiThread
-      }
-      val adjacentIntent = Intent.makeMainActivity(adjacent)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
-      // Android can put the top eligible task into the main stage when adjacency starts a split.
-      // Both requests originate from Tonsu Drive and neither can assign an activity to a stage.
-      var firstRequested = false
+    worker.execute {
       try {
-        Log.i("TonsuAppPair", "Request first=$first adjacent=$adjacent sourceInMultiWindow=${activity.isInMultiWindowMode}")
-        if (first != null) {
-          activity.startActivity(Intent.makeMainActivity(first).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          firstRequested = true
+        val targets = listOf(firstTarget.toHashMap(), secondTarget.toHashMap())
+        if (targets.any { it["kind"] == "builtin" && it["id"] == "tonsu-video" }) {
+          promise.resolve("video-blocked"); return@execute
         }
-        activity.startActivity(adjacentIntent)
-        promise.resolve("requested")
+        val components = targets.mapNotNull(::pairComponent)
+        if (components.size != 2) {
+          promise.resolve("unavailable"); return@execute
+        }
+        val (first, second) = components
+        if (first.packageName == second.packageName) {
+          promise.resolve("duplicate"); return@execute
+        }
+        val infos = components.mapNotNull(::pairActivity)
+        if (infos.size != 2) {
+          promise.resolve("unavailable"); return@execute
+        }
+        if (infos.any { it.packageName != context.packageName && isVideoRestricted(it) }) {
+          promise.resolve("video-blocked"); return@execute
+        }
+        val intents = components.map {
+          if (it.packageName == context.packageName) Intent().setComponent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          else Intent.makeMainActivity(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        intents[1].addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        source.runOnUiThread {
+          if (reactApplicationContext.currentActivity !== source || source.isFinishing || source.isDestroyed ||
+            !source.hasWindowFocus() || reactApplicationContext.lifecycleState != LifecycleState.RESUMED) {
+            promise.resolve("unavailable"); return@runOnUiThread
+          }
+          // Keep both requests in one foreground callback. Android chooses the split stages and can
+          // ignore adjacency. A returned startActivity call only confirms that the request was sent.
+          var firstRequested = false
+          try {
+            if (BuildConfig.DEBUG) Log.i("TonsuAppPair", "Request first=$first adjacent=$second")
+            source.startActivity(intents[0])
+            firstRequested = true
+            source.startActivity(intents[1])
+            promise.resolve("requested")
+          } catch (error: RuntimeException) {
+            Log.w("TonsuAppPair", "Activity launch failed", error)
+            // Leave the first task alone when the second request fails.
+            promise.resolve(if (firstRequested) "first-requested" else "unavailable")
+          }
+        }
       } catch (error: RuntimeException) {
-        Log.w("TonsuAppPair", "Activity launch failed", error)
-        promise.resolve(if (firstRequested) "first-requested" else "unavailable")
+        Log.w("TonsuAppPair", "Unable to validate launch targets", error)
+        promise.resolve("unavailable")
+      }
+    }
+  }
+
+  @ReactMethod
+  fun readAppPairs(promise: Promise) {
+    worker.execute {
+      try {
+        promise.resolve(appPairs.readFully().toString(Charsets.UTF_8))
+      } catch (error: FileNotFoundException) {
+        if (appPairs.baseFile.exists()) promise.reject("APP_PAIRS_READ_FAILED", error)
+        else promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("APP_PAIRS_READ_FAILED", error)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun writeAppPairs(value: String, promise: Promise) {
+    worker.execute {
+      try {
+        val stream = appPairs.startWrite()
+        try {
+          stream.write(value.toByteArray(Charsets.UTF_8))
+          appPairs.finishWrite(stream)
+        } catch (error: Exception) {
+          appPairs.failWrite(stream)
+          throw error
+        }
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("APP_PAIRS_SAVE_FAILED", error)
       }
     }
   }
