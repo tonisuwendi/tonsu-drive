@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
+import { useMusicLayout } from '../musicLayout';
 import { MusicIcon, type MusicIconName } from './MusicIcon';
 
 type Action = {
@@ -28,9 +29,10 @@ export function EmptyState({
 }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, layout.isNarrow && styles.containerNarrow]}>
       <View
         style={[styles.emblem, dark ? styles.emblemDark : styles.emblemLight]}
       >
@@ -41,7 +43,10 @@ export function EmptyState({
         )}
       </View>
 
-      <AppText variant="heading" style={styles.title}>
+      <AppText
+        variant="heading"
+        style={[styles.title, layout.isNarrow && styles.titleNarrow]}
+      >
         {title}
       </AppText>
 
@@ -103,6 +108,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     gap: spacing.sm,
   },
+  containerNarrow: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
   emblem: {
     width: 64,
     height: 64,
@@ -124,6 +133,10 @@ const styles = StyleSheet.create({
     fontSize: 21,
     lineHeight: 28,
     textAlign: 'center',
+  },
+  titleNarrow: {
+    fontSize: 19,
+    lineHeight: 25,
   },
   message: {
     fontSize: 15,

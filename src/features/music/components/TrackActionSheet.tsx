@@ -1,6 +1,6 @@
 import { SystemBarsModal } from '../../../components/ui/SystemBarsModal';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -10,6 +10,7 @@ import {
   useMusicFeedback,
   useMusicSession,
 } from '../MusicContext';
+import { useMusicLayout } from '../musicLayout';
 import { MusicIcon, type MusicIconName } from './MusicIcon';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -26,6 +27,7 @@ type SheetAction = {
 export function TrackActionSheet() {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const session = useMusicSession();
   const collections = useMusicCollectionsContext();
   const feedback = useMusicFeedback();
@@ -172,7 +174,7 @@ export function TrackActionSheet() {
       supportedOrientations={['landscape', 'portrait']}
       onRequestClose={feedback.closeTrackActions}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, layout.isNarrow && styles.backdropNarrow]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close track actions"
@@ -223,7 +225,11 @@ export function TrackActionSheet() {
           </View>
 
           {/* Action List */}
-          <View style={styles.list}>
+          <ScrollView
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.list}
+          >
             {actions.map(action => {
               const iconColor = action.destructive
                 ? dangerColor
@@ -243,6 +249,7 @@ export function TrackActionSheet() {
                   onPress={action.onPress}
                   style={({ pressed }) => [
                     styles.actionRow,
+                    layout.isNarrow && styles.actionRowNarrow,
                     pressed && { backgroundColor: rowPressedBg },
                     action.disabled && styles.disabledRow,
                   ]}
@@ -270,7 +277,7 @@ export function TrackActionSheet() {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
       </View>
     </SystemBarsModal>
@@ -285,9 +292,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
   },
+  backdropNarrow: {
+    padding: spacing.md,
+  },
   sheet: {
     width: '100%',
     maxWidth: 460,
+    maxHeight: '88%',
     borderRadius: radius.lg,
     borderWidth: 1,
     overflow: 'hidden',
@@ -327,6 +338,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+  },
+  actionRowNarrow: {
+    paddingHorizontal: spacing.md,
   },
   actionLabel: {
     flex: 1,

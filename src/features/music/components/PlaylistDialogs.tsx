@@ -18,6 +18,7 @@ import {
   trackIdentityKey,
 } from '../collectionsModel';
 import { useMusicCollectionsContext, useMusicFeedback } from '../MusicContext';
+import { useMusicLayout } from '../musicLayout';
 import { MusicIcon } from './MusicIcon';
 
 type NameDialogProps = {
@@ -39,6 +40,7 @@ export function PlaylistNameDialog({
 }: NameDialogProps) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const [name, setName] = useState(initialName);
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export function PlaylistNameDialog({
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.backdrop}
+        style={[styles.backdrop, layout.isNarrow && styles.backdropNarrow]}
       >
         <Pressable
           accessibilityRole="button"
@@ -83,6 +85,7 @@ export function PlaylistNameDialog({
           testID="playlist-name-dialog"
           style={[
             styles.dialog,
+            layout.isNarrow && styles.dialogNarrow,
             { backgroundColor: colors.surface, borderColor: hairline },
           ]}
         >
@@ -176,6 +179,7 @@ export function ConfirmActionDialog({
 }: ConfirmDialogProps) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
 
   if (!visible) return null;
 
@@ -202,7 +206,7 @@ export function ConfirmActionDialog({
       supportedOrientations={['landscape', 'portrait']}
       onRequestClose={onCancel}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, layout.isNarrow && styles.backdropNarrow]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cancel"
@@ -213,6 +217,7 @@ export function ConfirmActionDialog({
           testID={testID}
           style={[
             styles.dialog,
+            layout.isNarrow && styles.dialogNarrow,
             { backgroundColor: colors.surface, borderColor: hairline },
           ]}
         >
@@ -261,6 +266,7 @@ export function ConfirmActionDialog({
 export function AddToPlaylistModal() {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const collections = useMusicCollectionsContext();
   const feedback = useMusicFeedback();
   const [creating, setCreating] = useState(false);
@@ -312,7 +318,7 @@ export function AddToPlaylistModal() {
       supportedOrientations={['landscape', 'portrait']}
       onRequestClose={feedback.closePlaylistPicker}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, layout.isNarrow && styles.backdropNarrow]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close Add to Playlist"
@@ -449,14 +455,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
   },
+  backdropNarrow: {
+    padding: spacing.md,
+  },
   dialog: {
     width: '100%',
     maxWidth: 460,
+    maxHeight: '88%',
     borderRadius: radius.lg,
     borderWidth: 1,
     padding: spacing.lg,
     gap: spacing.md,
     boxShadow: '0 24px 56px rgba(0, 0, 0, 0.42)',
+  },
+  dialogNarrow: {
+    padding: spacing.md,
   },
   dialogTitle: {
     fontSize: 20,
@@ -475,6 +488,7 @@ const styles = StyleSheet.create({
   },
   dialogActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: spacing.sm,
     marginTop: spacing.xs,

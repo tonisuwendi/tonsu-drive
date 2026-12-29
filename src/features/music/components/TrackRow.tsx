@@ -9,6 +9,7 @@ import {
   formatDurationMs,
   trackSubtitle,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { MusicIcon } from './MusicIcon';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -32,6 +33,7 @@ function TrackRowComponent({
   onMorePress,
 }: Props) {
   const { colors, mode } = useTheme();
+  const { isNarrow } = useMusicLayout();
   const formatted = entryDisplayMetadata(entry);
   const title = formatted.title;
   const subtitle = trackSubtitle(entry);
@@ -57,21 +59,28 @@ function TrackRowComponent({
         onPress={() => onPress(entry)}
         style={({ pressed }) => [
           styles.mainArea,
+          isNarrow && styles.mainAreaNarrow,
           pressed && { backgroundColor: pressedBg },
         ]}
       >
-        <View style={styles.artWrap}>
+        <View style={[styles.artWrap, isNarrow && styles.artWrapNarrow]}>
           <TrackArtwork
             mediaId={entry.id}
             loadArtwork={loadArtwork}
             sourceId={entry.sourceId}
             kind={entry.kind}
-            size={46}
-            borderRadius={9}
+            size={isNarrow ? 44 : 46}
+            borderRadius={isNarrow ? 8 : 9}
           />
         </View>
 
-        <View style={[styles.content, { borderBottomColor: dividerColor }]}>
+        <View
+          style={[
+            styles.content,
+            isNarrow && styles.contentNarrow,
+            { borderBottomColor: dividerColor },
+          ]}
+        >
           <View style={styles.meta}>
             <AppText
               numberOfLines={1}
@@ -95,11 +104,12 @@ function TrackRowComponent({
             )}
           </View>
 
-          <View style={styles.trailing}>
+          <View style={[styles.trailing, isNarrow && styles.trailingNarrow]}>
             {active && (
               <View
                 style={[
                   styles.liveBadge,
+                  isNarrow && styles.liveBadgeNarrow,
                   mode === 'dark'
                     ? styles.liveBadgeDark
                     : styles.liveBadgeLight,
@@ -111,12 +121,14 @@ function TrackRowComponent({
                   size={11}
                   color={colors.accent}
                 />
-                <AppText
-                  variant="caption"
-                  style={[styles.liveBadgeText, { color: colors.accent }]}
-                >
-                  {playing ? 'Playing' : 'Paused'}
-                </AppText>
+                {!isNarrow && (
+                  <AppText
+                    variant="caption"
+                    style={[styles.liveBadgeText, { color: colors.accent }]}
+                  >
+                    {playing ? 'Playing' : 'Paused'}
+                  </AppText>
+                )}
               </View>
             )}
             {duration && (
@@ -141,6 +153,7 @@ function TrackRowComponent({
           onPress={() => onMorePress(entry)}
           style={({ pressed }) => [
             styles.moreButton,
+            isNarrow && styles.moreButtonNarrow,
             { borderBottomColor: dividerColor },
             pressed && { backgroundColor: pressedBg },
           ]}
@@ -178,8 +191,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingLeft: spacing.md,
   },
+  mainAreaNarrow: {
+    paddingLeft: spacing.sm,
+  },
   artWrap: {
     marginRight: spacing.sm + 2,
+  },
+  artWrapNarrow: {
+    marginRight: spacing.sm,
   },
   content: {
     flex: 1,
@@ -190,6 +209,10 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingRight: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  contentNarrow: {
+    gap: spacing.xs,
+    paddingRight: spacing.xxs,
   },
   meta: {
     flex: 1,
@@ -214,6 +237,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     flexShrink: 0,
   },
+  trailingNarrow: {
+    gap: spacing.xs,
+  },
   liveBadge: {
     height: 26,
     paddingHorizontal: 9,
@@ -223,6 +249,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
+  },
+  liveBadgeNarrow: {
+    width: 26,
+    paddingHorizontal: 0,
+    gap: 0,
   },
   liveBadgeText: {
     fontSize: 11,
@@ -249,5 +280,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
     marginRight: spacing.xs,
+  },
+  moreButtonNarrow: {
+    marginRight: 0,
   },
 });

@@ -3,9 +3,9 @@ import {
   ActivityIndicator,
   Animated,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
@@ -26,6 +26,7 @@ import {
   playbackStatusNote,
   queueDisplayMetadata,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { EmptyState } from './EmptyState';
 import { MusicIcon } from './MusicIcon';
 import { QueuePanel } from './QueuePanel';
@@ -85,13 +86,27 @@ export function NowPlayingView({
   const collections = useMusicCollectionsContext();
   const feedback = useMusicFeedback();
   const reducedMotion = useMusicReducedMotion();
-  const { width, height } = useWindowDimensions();
+  const layout = useMusicLayout();
+  const width = layout.contentWidth;
+  const height = layout.windowHeight;
 
   const [queueOpen, setQueueOpen] = useState(false);
+  const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
   useEffect(() => {
-    onBackChange?.(queueOpen ? () => setQueueOpen(false) : null);
+    if (!layout.isUltraNarrow && secondaryMenuOpen) {
+      setSecondaryMenuOpen(false);
+    }
+  }, [layout.isUltraNarrow, secondaryMenuOpen]);
+  useEffect(() => {
+    onBackChange?.(
+      secondaryMenuOpen
+        ? () => setSecondaryMenuOpen(false)
+        : queueOpen
+        ? () => setQueueOpen(false)
+        : null,
+    );
     return () => onBackChange?.(null);
-  }, [onBackChange, queueOpen]);
+  }, [onBackChange, queueOpen, secondaryMenuOpen]);
 
   const isLoadingAudio = session.buffering || session.status === 'loading';
   const showLoadingSpinner = useDelayedBuffering(
@@ -134,16 +149,31 @@ export function NowPlayingView({
     }).start();
   };
 
-  const splitActive = queueOpen && width >= 860 && Boolean(current);
+  const splitActive = queueOpen && layout.isExpanded && Boolean(current);
   const narrowQueueOnly = queueOpen && !splitActive && Boolean(current);
-  const compact = width < 900 || height < 540;
-  const availableHeight = Math.max(320, height - topInsetOffset - 24);
-  const horizontalPad = compact
-    ? spacing.lg
+  const stacked = !layout.isExpanded;
+  const compact = !layout.isExpanded || height < 540;
+  const availableHeight = Math.max(280, height - topInsetOffset - 24);
+  const horizontalPad = layout.isNarrow
+    ? spacing.md
+    : layout.isCompact
+    ? layout.isTightCompact
+      ? spacing.lg
+      : spacing.xl
     : Math.min(64, Math.round(width * 0.05));
-  const stageWidth = Math.max(320, width - horizontalPad * 2);
+  const stageWidth = Math.max(240, width - horizontalPad * 2);
   const artworkSize = splitActive
     ? Math.round(Math.min(availableHeight * 0.375, width * 0.185, 232))
+    : layout.isNarrow
+    ? Math.max(
+        120,
+        Math.round(Math.min(availableHeight * 0.27, stageWidth * 0.48, 176)),
+      )
+    : layout.isCompact
+    ? Math.max(
+        132,
+        Math.round(Math.min(availableHeight * 0.33, stageWidth * 0.44, 232)),
+      )
     : Math.round(
         Math.min(
           availableHeight * (compact ? 0.62 : 0.67),
@@ -151,8 +181,10 @@ export function NowPlayingView({
           408,
         ),
       );
-  const gap = compact
-    ? spacing.lg
+  const gap = layout.isNarrow
+    ? spacing.md
+    : layout.isCompact
+    ? spacing.md + 4
     : Math.min(64, Math.round(stageWidth * 0.055));
 
   const sourceLabel = library.sourceName(current?.sourceId);
@@ -303,6 +335,13 @@ export function NowPlayingView({
   const artworkWidth = isVideoTrack
     ? splitActive
       ? Math.round(Math.min(width * 0.28, 320))
+      : layout.isNarrow
+      ? Math.max(180, Math.round(Math.min(stageWidth * 0.86, 310)))
+      : layout.isCompact
+      ? Math.max(
+          220,
+          Math.round(Math.min(stageWidth * 0.64, availableHeight * 0.56, 360)),
+        )
       : Math.round(
           Math.min(
             availableHeight * (compact ? 0.92 : 1.05),
@@ -314,6 +353,9 @@ export function NowPlayingView({
   const artworkHeight = isVideoTrack
     ? Math.round((artworkWidth * 9) / 16)
     : artworkSize;
+  const useSecondaryMenu = layout.isUltraNarrow;
+  const showWatchVideo =
+    current.kind === 'video' && Boolean(onWatchVideo) && !isSourceProblem;
 
   const artworkNode = (
     <TrackArtwork
@@ -332,11 +374,17 @@ export function NowPlayingView({
   );
 
   const metadataNode = (
-    <View style={styles.metadataBlock}>
+    <View
+      style={[styles.metadataBlock, stacked && styles.metadataBlockStacked]}
+    >
       <AppText
         accessibilityRole="header"
         numberOfLines={2}
-        style={[styles.title, (compact || splitActive) && styles.titleCompact]}
+        style={[
+          styles.title,
+          (compact || splitActive) && styles.titleCompact,
+          layout.isNarrow && styles.titleNarrow,
+        ]}
       >
         {formatted.title}
       </AppText>
@@ -347,6 +395,7 @@ export function NowPlayingView({
           style={[
             styles.artist,
             (compact || splitActive) && styles.artistCompact,
+            layout.isNarrow && styles.artistNarrow,
             { color: colors.textSecondary },
           ]}
         >
@@ -354,29 +403,36 @@ export function NowPlayingView({
         </AppText>
       )}
 
-      {/* Friendly source context + Favorite & Queue actions cleanly balanced */}
-      <View style={styles.metaActionRow}>
-        <View style={styles.contextRow}>
-          {contextLine && (
-            <>
-              <MusicIcon
-                name={current.kind === 'video' ? 'videoAudio' : 'storage'}
-                size={14}
-                color={colors.textMuted}
-              />
-              <AppText
-                variant="caption"
-                numberOfLines={1}
-                style={[styles.contextText, { color: colors.textMuted }]}
-              >
-                {contextLine}
-              </AppText>
-            </>
-          )}
-        </View>
+      {/* Source context & Favorite / Queue / Watch Video actions */}
+      <View
+        style={[styles.metaActionRow, stacked && styles.metaActionRowStacked]}
+      >
+        {contextLine && (
+          <View
+            style={[styles.contextRow, stacked && styles.contextRowStacked]}
+          >
+            <MusicIcon
+              name={current.kind === 'video' ? 'videoAudio' : 'storage'}
+              size={14}
+              color={colors.textMuted}
+            />
+            <AppText
+              variant="caption"
+              numberOfLines={1}
+              style={[styles.contextText, { color: colors.textMuted }]}
+            >
+              {contextLine}
+            </AppText>
+          </View>
+        )}
 
-        <View style={styles.utilityButtons}>
-          {current.kind === 'video' && onWatchVideo && !isSourceProblem && (
+        <View
+          style={[
+            styles.utilityButtons,
+            stacked && styles.utilityButtonsStacked,
+          ]}
+        >
+          {showWatchVideo && !useSecondaryMenu && (
             <Pressable
               testID="np-watch-video"
               accessibilityRole="button"
@@ -384,6 +440,7 @@ export function NowPlayingView({
               onPress={onWatchVideo}
               style={({ pressed }) => [
                 styles.utilityPill,
+                layout.isNarrow && styles.utilityPillNarrow,
                 {
                   backgroundColor: subtlePillBg,
                   borderColor: 'transparent',
@@ -442,6 +499,7 @@ export function NowPlayingView({
               onPress={() => setQueueOpen(open => !open)}
               style={({ pressed }) => [
                 styles.utilityPill,
+                layout.isNarrow && styles.utilityPillNarrow,
                 {
                   backgroundColor: queueOpen ? activeModeSurface : subtlePillBg,
                   borderColor: queueOpen ? activeModeBorder : 'transparent',
@@ -465,8 +523,136 @@ export function NowPlayingView({
               </AppText>
             </Pressable>
           )}
+
+          {useSecondaryMenu && (
+            <Pressable
+              testID="np-more-actions"
+              accessibilityRole="button"
+              accessibilityLabel="More playback controls"
+              accessibilityState={{ expanded: secondaryMenuOpen }}
+              onPress={() => setSecondaryMenuOpen(open => !open)}
+              style={({ pressed }) => [
+                styles.utilityCircle,
+                {
+                  backgroundColor: secondaryMenuOpen
+                    ? activeModeSurface
+                    : subtlePillBg,
+                  borderColor: secondaryMenuOpen
+                    ? activeModeBorder
+                    : 'transparent',
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name="more"
+                size={20}
+                color={secondaryMenuOpen ? controlAccent : colors.textPrimary}
+              />
+            </Pressable>
+          )}
         </View>
       </View>
+
+      {useSecondaryMenu && secondaryMenuOpen && (
+        <View
+          testID="np-secondary-menu"
+          style={[
+            styles.secondaryMenu,
+            { backgroundColor: subtlePillBg, borderColor: activeModeBorder },
+          ]}
+        >
+          <Pressable
+            testID="np-shuffle"
+            accessibilityRole="button"
+            accessibilityLabel={session.shuffle ? 'Shuffle on' : 'Shuffle off'}
+            accessibilityState={{ selected: session.shuffle }}
+            onPress={session.controls.toggleShuffle}
+            style={({ pressed }) => [
+              styles.secondaryMenuPill,
+              session.shuffle && {
+                backgroundColor: activeModeSurface,
+                borderColor: activeModeBorder,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <MusicIcon
+              name="shuffle"
+              size={18}
+              color={session.shuffle ? controlAccent : mutedControlColor}
+            />
+            <AppText
+              variant="label"
+              style={[
+                styles.utilityPillText,
+                { color: session.shuffle ? controlAccent : colors.textPrimary },
+              ]}
+            >
+              Shuffle
+            </AppText>
+          </Pressable>
+
+          <Pressable
+            testID="np-repeat"
+            accessibilityRole="button"
+            accessibilityLabel={repeatLabel}
+            accessibilityState={{ selected: session.repeat !== 0 }}
+            onPress={session.controls.cycleRepeat}
+            style={({ pressed }) => [
+              styles.secondaryMenuPill,
+              session.repeat !== 0 && {
+                backgroundColor: activeModeSurface,
+                borderColor: activeModeBorder,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <MusicIcon
+              name={session.repeat === 1 ? 'repeatOne' : 'repeat'}
+              size={18}
+              color={session.repeat !== 0 ? controlAccent : mutedControlColor}
+            />
+            <AppText
+              variant="label"
+              style={[
+                styles.utilityPillText,
+                {
+                  color:
+                    session.repeat !== 0 ? controlAccent : colors.textPrimary,
+                },
+              ]}
+            >
+              {repeatLabel}
+            </AppText>
+          </Pressable>
+
+          {showWatchVideo && (
+            <Pressable
+              testID="np-watch-video"
+              accessibilityRole="button"
+              accessibilityLabel="Watch Video"
+              onPress={() => {
+                setSecondaryMenuOpen(false);
+                onWatchVideo?.();
+              }}
+              style={({ pressed }) => [
+                styles.secondaryMenuPill,
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name="videoAudio"
+                size={18}
+                color={colors.textPrimary}
+              />
+              <AppText variant="label" style={styles.utilityPillText}>
+                Watch Video
+              </AppText>
+            </Pressable>
+          )}
+        </View>
+      )}
 
       {statusMessage && (
         <View
@@ -533,41 +719,46 @@ export function NowPlayingView({
         style={[
           styles.transportRow,
           (compact || splitActive) && styles.transportRowCompact,
+          stacked && styles.transportRowStacked,
+          useSecondaryMenu && styles.transportRowUltraNarrow,
         ]}
       >
         {/* Shuffle */}
-        <Pressable
-          testID="np-shuffle"
-          accessibilityRole="button"
-          accessibilityLabel={session.shuffle ? 'Shuffle on' : 'Shuffle off'}
-          accessibilityState={{ selected: session.shuffle }}
-          onPress={session.controls.toggleShuffle}
-          style={({ pressed }) => [
-            styles.modeButton,
-            session.shuffle && [
-              styles.modeButtonActive,
-              {
-                backgroundColor: activeModeSurface,
-                borderColor: activeModeBorder,
-              },
-            ],
-            pressed && { backgroundColor: subtlePillBg },
-          ]}
-        >
-          <MusicIcon
-            name="shuffle"
-            size={compact || splitActive ? 24 : 26}
-            color={session.shuffle ? controlAccent : mutedControlColor}
-          />
-          <View
-            style={[
-              styles.modeDot,
-              session.shuffle
-                ? { backgroundColor: controlAccent }
-                : styles.modeDotHidden,
+        {!useSecondaryMenu && (
+          <Pressable
+            testID="np-shuffle"
+            accessibilityRole="button"
+            accessibilityLabel={session.shuffle ? 'Shuffle on' : 'Shuffle off'}
+            accessibilityState={{ selected: session.shuffle }}
+            onPress={session.controls.toggleShuffle}
+            style={({ pressed }) => [
+              styles.modeButton,
+              layout.isNarrow && styles.modeButtonNarrow,
+              session.shuffle && [
+                styles.modeButtonActive,
+                {
+                  backgroundColor: activeModeSurface,
+                  borderColor: activeModeBorder,
+                },
+              ],
+              pressed && { backgroundColor: subtlePillBg },
             ]}
-          />
-        </Pressable>
+          >
+            <MusicIcon
+              name="shuffle"
+              size={layout.isNarrow ? 22 : compact || splitActive ? 24 : 26}
+              color={session.shuffle ? controlAccent : mutedControlColor}
+            />
+            <View
+              style={[
+                styles.modeDot,
+                session.shuffle
+                  ? { backgroundColor: controlAccent }
+                  : styles.modeDotHidden,
+              ]}
+            />
+          </Pressable>
+        )}
 
         {/* Previous */}
         <Pressable
@@ -578,13 +769,14 @@ export function NowPlayingView({
           onPress={session.controls.previous}
           style={({ pressed }) => [
             styles.skipButton,
+            layout.isNarrow && styles.skipButtonNarrow,
             pressed && { backgroundColor: subtlePillBg },
             !session.hasPrevious && styles.disabledControl,
           ]}
         >
           <MusicIcon
             name="prev"
-            size={compact || splitActive ? 28 : 32}
+            size={layout.isNarrow ? 26 : compact || splitActive ? 28 : 32}
             color={colors.textPrimary}
           />
         </Pressable>
@@ -601,6 +793,7 @@ export function NowPlayingView({
             style={[
               styles.playButton,
               (compact || splitActive) && styles.playButtonCompact,
+              layout.isNarrow && styles.playButtonNarrow,
               dark ? styles.playShadowDark : styles.playShadowLight,
               { backgroundColor: controlAccent },
             ]}
@@ -620,7 +813,7 @@ export function NowPlayingView({
               >
                 <MusicIcon
                   name={session.togglePauses ? 'pause' : 'play'}
-                  size={compact || splitActive ? 30 : 36}
+                  size={layout.isNarrow ? 28 : compact || splitActive ? 30 : 36}
                   color={controlAccentContrast}
                 />
               </Animated.View>
@@ -637,80 +830,107 @@ export function NowPlayingView({
           onPress={session.controls.next}
           style={({ pressed }) => [
             styles.skipButton,
+            layout.isNarrow && styles.skipButtonNarrow,
             pressed && { backgroundColor: subtlePillBg },
             !session.hasNext && styles.disabledControl,
           ]}
         >
           <MusicIcon
             name="next"
-            size={compact || splitActive ? 28 : 32}
+            size={layout.isNarrow ? 26 : compact || splitActive ? 28 : 32}
             color={colors.textPrimary}
           />
         </Pressable>
 
         {/* Repeat */}
-        <Pressable
-          testID="np-repeat"
-          accessibilityRole="button"
-          accessibilityLabel={repeatLabel}
-          accessibilityState={{ selected: session.repeat !== 0 }}
-          onPress={session.controls.cycleRepeat}
-          style={({ pressed }) => [
-            styles.modeButton,
-            session.repeat !== 0 && [
-              styles.modeButtonActive,
-              {
-                backgroundColor: activeModeSurface,
-                borderColor: activeModeBorder,
-              },
-            ],
-            pressed && { backgroundColor: subtlePillBg },
-          ]}
-        >
-          <MusicIcon
-            name={session.repeat === 1 ? 'repeatOne' : 'repeat'}
-            size={compact || splitActive ? 24 : 26}
-            color={session.repeat !== 0 ? controlAccent : mutedControlColor}
-          />
-          <View
-            style={[
-              styles.modeDot,
-              session.repeat !== 0
-                ? { backgroundColor: controlAccent }
-                : styles.modeDotHidden,
+        {!useSecondaryMenu && (
+          <Pressable
+            testID="np-repeat"
+            accessibilityRole="button"
+            accessibilityLabel={repeatLabel}
+            accessibilityState={{ selected: session.repeat !== 0 }}
+            onPress={session.controls.cycleRepeat}
+            style={({ pressed }) => [
+              styles.modeButton,
+              layout.isNarrow && styles.modeButtonNarrow,
+              session.repeat !== 0 && [
+                styles.modeButtonActive,
+                {
+                  backgroundColor: activeModeSurface,
+                  borderColor: activeModeBorder,
+                },
+              ],
+              pressed && { backgroundColor: subtlePillBg },
             ]}
-          />
-        </Pressable>
+          >
+            <MusicIcon
+              name={session.repeat === 1 ? 'repeatOne' : 'repeat'}
+              size={layout.isNarrow ? 22 : compact || splitActive ? 24 : 26}
+              color={session.repeat !== 0 ? controlAccent : mutedControlColor}
+            />
+            <View
+              style={[
+                styles.modeDot,
+                session.repeat !== 0
+                  ? { backgroundColor: controlAccent }
+                  : styles.modeDotHidden,
+              ]}
+            />
+          </Pressable>
+        )}
       </View>
     </>
   );
 
-  // Single unified tree so toggling Split Player preserves TrackArtwork (vinyl rotation)
-  // and WaveProgressBar animation continuity without unmounting or remounting.
+  // Single unified ScrollView tree so resizing across breakpoints and toggling
+  // Split Player preserves TrackArtwork (vinyl rotation) and WaveProgressBar
+  // animation continuity without unmounting or remounting, while allowing
+  // smooth vertical scrolling whenever vertical space is constrained.
   return (
     <View testID="now-playing-screen" style={styles.splitRoot}>
-      <View
+      <ScrollView
+        scrollEnabled={stacked && !narrowQueueOnly}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
         style={[
-          splitActive ? styles.splitPlayerPane : styles.stage,
+          splitActive ? styles.splitPlayerPaneWrap : styles.stageWrap,
+          narrowQueueOnly && styles.hiddenPane,
+        ]}
+        contentContainerStyle={[
+          splitActive
+            ? styles.splitPlayerPane
+            : stacked
+            ? styles.stageStacked
+            : styles.stage,
           !splitActive && {
             paddingHorizontal: horizontalPad,
             gap,
           },
-          narrowQueueOnly && styles.hiddenPane,
         ]}
       >
         <View style={styles.artColumn}>{artworkNode}</View>
-        <View style={splitActive ? styles.infoColumnSplit : styles.infoColumn}>
+        <View
+          style={
+            splitActive
+              ? styles.infoColumnSplit
+              : stacked
+              ? styles.infoColumnStacked
+              : styles.infoColumn
+          }
+        >
           {metadataNode}
           {controlsNode}
         </View>
-      </View>
+      </ScrollView>
 
       {queueOpen && (
         <View
           style={splitActive ? styles.splitQueuePane : styles.fullQueuePane}
         >
-          <QueuePanel onClose={() => setQueueOpen(false)} />
+          <QueuePanel
+            fullPane={!splitActive}
+            onClose={() => setQueueOpen(false)}
+          />
         </View>
       )}
     </View>
@@ -718,19 +938,33 @@ export function NowPlayingView({
 }
 
 const styles = StyleSheet.create({
-  stage: {
+  stageWrap: {
     flex: 1,
+  },
+  stage: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingBottom: spacing.lg,
+  },
+  stageStacked: {
+    flexGrow: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
   },
   splitRoot: {
     flex: 1,
     flexDirection: 'row',
   },
-  splitPlayerPane: {
+  splitPlayerPaneWrap: {
     flex: 1.32,
+  },
+  splitPlayerPane: {
+    flexGrow: 1,
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
@@ -765,8 +999,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md - 2,
   },
+  infoColumnStacked: {
+    width: '100%',
+    maxWidth: 540,
+    justifyContent: 'center',
+    gap: spacing.sm + 2,
+  },
   metadataBlock: {
     gap: spacing.xs,
+  },
+  metadataBlockStacked: {
+    gap: 6,
   },
   title: {
     fontSize: 35,
@@ -775,9 +1018,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.75,
   },
   titleCompact: {
-    fontSize: 26,
-    lineHeight: 32,
-    letterSpacing: -0.5,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.45,
+  },
+  titleNarrow: {
+    fontSize: 21,
+    lineHeight: 27,
+    letterSpacing: -0.35,
   },
   artist: {
     fontSize: 19,
@@ -788,6 +1036,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
   },
+  artistNarrow: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
   metaActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -795,12 +1047,20 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
+  metaActionRowStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: spacing.xs + 2,
+  },
   contextRow: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  contextRowStacked: {
+    flex: 0,
   },
   contextText: {
     fontSize: 13,
@@ -813,6 +1073,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     flexShrink: 0,
+  },
+  utilityButtonsStacked: {
+    flexWrap: 'wrap',
   },
   utilityCircle: {
     width: touchTarget.minimum,
@@ -831,8 +1094,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
+  utilityPillNarrow: {
+    paddingHorizontal: spacing.sm + 2,
+  },
   utilityPillText: {
     fontSize: 13,
+  },
+  secondaryMenu: {
+    marginTop: spacing.xs,
+    padding: spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  secondaryMenuPill: {
+    minHeight: touchTarget.minimum,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   statusNotice: {
     marginTop: spacing.xs,
@@ -870,6 +1155,14 @@ const styles = StyleSheet.create({
   transportRowCompact: {
     marginTop: 0,
   },
+  transportRowStacked: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
+  transportRowUltraNarrow: {
+    justifyContent: 'space-evenly',
+  },
   modeButton: {
     width: touchTarget.comfortable,
     height: touchTarget.comfortable,
@@ -880,6 +1173,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     paddingTop: 5,
+  },
+  modeButtonNarrow: {
+    width: touchTarget.minimum,
+    height: touchTarget.minimum,
+    borderRadius: 24,
   },
   modeButtonActive: {
     borderWidth: 1,
@@ -898,6 +1196,11 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skipButtonNarrow: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
   playButton: {
     width: 78,
@@ -919,6 +1222,11 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
+  },
+  playButtonNarrow: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
   },
   disabledControl: {
     opacity: 0.3,

@@ -32,6 +32,7 @@ import {
   friendlySourceName,
   entryDisplayMetadata,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { EmptyState } from './EmptyState';
 import { MusicIcon } from './MusicIcon';
 import { TrackArtwork } from './TrackArtwork';
@@ -203,6 +204,7 @@ type Props = {
 export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const library = useMusicLibrary();
   const collections = useMusicCollectionsContext();
   const feedback = useMusicFeedback();
@@ -387,7 +389,9 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
       supportedOrientations={['landscape', 'portrait']}
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
+      <View
+        style={[styles.backdrop, !layout.isExpanded && styles.backdropAdaptive]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close Add Songs"
@@ -399,11 +403,20 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
           testID="bulk-add-songs-modal"
           style={[
             styles.sheet,
+            layout.isNarrow && styles.sheetNarrow,
             { backgroundColor: colors.surface, borderColor: hairline },
           ]}
         >
           {/* Modal Header */}
-          <View style={[styles.header, { borderBottomColor: hairline }]}>
+          <View
+            style={[
+              styles.header,
+              !layout.isExpanded && {
+                paddingLeft: layout.horizontalPadding,
+              },
+              { borderBottomColor: hairline },
+            ]}
+          >
             <View style={styles.headerMeta}>
               <AppText
                 variant="heading"
@@ -435,7 +448,16 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
           </View>
 
           {/* Filter & Search Toolbar */}
-          <View style={[styles.toolbar, { borderBottomColor: hairline }]}>
+          <View
+            style={[
+              styles.toolbar,
+              !layout.isExpanded && styles.toolbarAdaptive,
+              !layout.isExpanded && {
+                paddingHorizontal: layout.horizontalPadding,
+              },
+              { borderBottomColor: hairline },
+            ]}
+          >
             {sources.length > 1 && (
               <Pressable
                 testID="bulk-add-source-filter"
@@ -503,7 +525,11 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
             </View>
 
             <View
-              style={[styles.searchBox, { backgroundColor: controlSurface }]}
+              style={[
+                styles.searchBox,
+                layout.isNarrow && styles.searchBoxNarrow,
+                { backgroundColor: controlSurface },
+              ]}
             >
               <MusicIcon name="search" size={16} color={colors.textMuted} />
               <TextInput
@@ -605,7 +631,16 @@ export function BulkAddSongsModal({ visible, playlist, onClose }: Props) {
           />
 
           {/* Footer Action Bar */}
-          <View style={[styles.footer, { borderTopColor: hairline }]}>
+          <View
+            style={[
+              styles.footer,
+              !layout.isExpanded && styles.footerAdaptive,
+              !layout.isExpanded && {
+                paddingHorizontal: layout.horizontalPadding,
+              },
+              { borderTopColor: hairline },
+            ]}
+          >
             <View style={styles.footerLeft}>
               {selectedCount > 0 && (
                 <Pressable
@@ -698,6 +733,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.lg,
   },
+  backdropAdaptive: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
   sheet: {
     width: '100%',
     maxWidth: 960,
@@ -706,6 +745,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     boxShadow: '0 24px 60px rgba(0, 0, 0, 0.48)',
+  },
+  sheetNarrow: {
+    height: '92%',
   },
   header: {
     flexDirection: 'row',
@@ -740,6 +782,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     gap: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  toolbarAdaptive: {
+    flexWrap: 'wrap',
+    gap: spacing.xs,
   },
   pill: {
     minHeight: 42,
@@ -780,6 +826,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  searchBoxNarrow: {
+    flexGrow: 1,
+    flexBasis: '100%',
+    minWidth: 0,
   },
   searchInput: {
     flex: 1,
@@ -888,6 +939,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+  },
+  footerAdaptive: {
+    flexWrap: 'wrap',
   },
   footerLeft: {
     flexDirection: 'row',

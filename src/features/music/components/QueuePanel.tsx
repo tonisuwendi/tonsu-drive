@@ -12,6 +12,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
 import { queueDisplayMetadata } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { useMusicSession } from '../MusicContext';
 import {
   useEffectiveQueue,
@@ -205,12 +206,14 @@ function QueueItemRowComponent({
 const QueueItemRow = memo(QueueItemRowComponent);
 
 type Props = {
+  fullPane?: boolean;
   onClose: () => void;
 };
 
-export function QueuePanel({ onClose }: Props) {
+export function QueuePanel({ fullPane = false, onClose }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const session = useMusicSession();
 
   const queue = useEffectiveQueue(
@@ -327,6 +330,7 @@ export function QueuePanel({ onClose }: Props) {
       testID="split-queue-panel"
       style={[
         styles.panel,
+        fullPane && styles.panelFullPane,
         {
           backgroundColor: panelBg,
           borderLeftColor: hairline,
@@ -336,7 +340,13 @@ export function QueuePanel({ onClose }: Props) {
       ]}
     >
       {/* Queue Header */}
-      <View style={[styles.header, { borderBottomColor: hairline }]}>
+      <View
+        style={[
+          styles.header,
+          layout.isNarrow && styles.headerNarrow,
+          { borderBottomColor: hairline },
+        ]}
+      >
         <View style={styles.headerText}>
           <AppText style={styles.headerTitle}>Up Next</AppText>
           <AppText variant="caption" muted numberOfLines={1}>
@@ -366,7 +376,7 @@ export function QueuePanel({ onClose }: Props) {
                 variant="caption"
                 style={[styles.clearText, { color: colors.textSecondary }]}
               >
-                Clear upcoming
+                {layout.isNarrow ? 'Clear' : 'Clear upcoming'}
               </AppText>
             </Pressable>
           )}
@@ -391,6 +401,7 @@ export function QueuePanel({ onClose }: Props) {
           testID="queue-current-banner"
           style={[
             styles.currentBanner,
+            layout.isNarrow && styles.currentBannerNarrow,
             { backgroundColor: currentRowBg, borderBottomColor: hairline },
           ]}
         >
@@ -433,6 +444,7 @@ export function QueuePanel({ onClose }: Props) {
             testID="queue-current-state"
             style={[
               styles.stateBadge,
+              layout.isNarrow && styles.stateBadgeNarrow,
               dark ? styles.stateBadgeDark : styles.stateBadgeLight,
               {
                 borderColor: session.playing
@@ -446,17 +458,21 @@ export function QueuePanel({ onClose }: Props) {
               size={10}
               color={session.playing ? colors.accent : colors.textSecondary}
             />
-            <AppText
-              variant="caption"
-              style={[
-                styles.stateBadgeText,
-                {
-                  color: session.playing ? colors.accent : colors.textSecondary,
-                },
-              ]}
-            >
-              {currentStateLabel}
-            </AppText>
+            {!layout.isNarrow && (
+              <AppText
+                variant="caption"
+                style={[
+                  styles.stateBadgeText,
+                  {
+                    color: session.playing
+                      ? colors.accent
+                      : colors.textSecondary,
+                  },
+                ]}
+              >
+                {currentStateLabel}
+              </AppText>
+            )}
           </View>
         </View>
       )}
@@ -539,6 +555,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  panelFullPane: {
+    marginVertical: 0,
+    borderTopLeftRadius: 0,
+    borderBottomLeftRadius: 0,
+    borderLeftWidth: 0,
+    borderBottomWidth: 0,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -548,6 +571,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     gap: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerNarrow: {
+    paddingLeft: spacing.sm + 2,
   },
   headerText: {
     flex: 1,
@@ -590,6 +616,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  currentBannerNarrow: {
+    paddingHorizontal: spacing.sm + 2,
+    gap: spacing.sm,
+  },
   currentAccentBar: {
     position: 'absolute',
     left: 0,
@@ -618,6 +648,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     flexShrink: 0,
+  },
+  stateBadgeNarrow: {
+    width: 26,
+    paddingHorizontal: 0,
+    gap: 0,
   },
   stateBadgeDark: {
     backgroundColor: 'rgba(255, 255, 255, 0.06)',

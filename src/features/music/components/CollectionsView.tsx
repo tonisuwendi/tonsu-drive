@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { radius, spacing, touchTarget } from '../../../design-system/tokens';
@@ -16,6 +10,7 @@ import {
   useMusicFeedback,
   useMusicSession,
 } from '../MusicContext';
+import { useMusicLayout } from '../musicLayout';
 import { CollectionDetailView } from './CollectionDetailView';
 import { MusicIcon } from './MusicIcon';
 import { PlaylistNameDialog } from './PlaylistDialogs';
@@ -100,7 +95,7 @@ function PlaylistCoverArt({
 export function CollectionsView({ onBrowseSongs, onBackChange }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
-  const { width } = useWindowDimensions();
+  const layout = useMusicLayout();
 
   const session = useMusicSession();
   const collections = useMusicCollectionsContext();
@@ -139,11 +134,16 @@ export function CollectionsView({ onBrowseSongs, onBackChange }: Props) {
     );
   }
 
-  // Responsive grid geometry — never hardcoded to a single resolution
-  const horizontalPad = width >= 960 ? spacing.xl : spacing.lg;
-  const gridGap = width >= 1040 ? 24 : 18;
-  const columns = width >= 1040 ? 4 : width >= 720 ? 3 : 2;
-  const contentWidth = Math.max(280, width - horizontalPad * 2);
+  // Responsive grid geometry driven by actual available container width
+  const width = layout.contentWidth;
+  const horizontalPad = layout.isExpanded
+    ? spacing.xl
+    : layout.isCompact
+    ? spacing.md
+    : spacing.sm;
+  const gridGap = width >= 1040 ? 24 : layout.isCompact ? 16 : 12;
+  const columns = width >= 1040 ? 4 : width >= 560 ? 3 : 2;
+  const contentWidth = Math.max(240, width - horizontalPad * 2);
   const tileSize = Math.floor(
     (contentWidth - gridGap * (columns - 1)) / columns,
   );
@@ -203,7 +203,14 @@ export function CollectionsView({ onBrowseSongs, onBackChange }: Props) {
       >
         {/* Top Action Row */}
         <View style={styles.topRow}>
-          <AppText variant="heading" style={styles.screenHeading}>
+          <AppText
+            variant="heading"
+            numberOfLines={1}
+            style={[
+              styles.screenHeading,
+              layout.isNarrow && styles.screenHeadingNarrow,
+            ]}
+          >
             Collections
           </AppText>
           <Pressable
@@ -213,6 +220,7 @@ export function CollectionsView({ onBrowseSongs, onBackChange }: Props) {
             onPress={() => setCreating(true)}
             style={({ pressed }) => [
               styles.createButton,
+              layout.isNarrow && styles.createButtonNarrow,
               { backgroundColor: colors.accent },
               pressed && styles.pressed,
             ]}
@@ -472,6 +480,11 @@ const styles = StyleSheet.create({
   screenHeading: {
     fontSize: 24,
     lineHeight: 30,
+    flexShrink: 1,
+  },
+  screenHeadingNarrow: {
+    fontSize: 21,
+    lineHeight: 26,
   },
   createButton: {
     minHeight: touchTarget.minimum,
@@ -480,6 +493,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 0,
+  },
+  createButtonNarrow: {
+    paddingHorizontal: spacing.md,
   },
   createLabel: {
     fontSize: 14,

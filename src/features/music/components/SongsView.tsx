@@ -6,7 +6,6 @@ import {
   StyleSheet,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import {
   artworkViewability,
@@ -36,6 +35,7 @@ import {
   friendlySourceStatus,
   sourceIconName,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { EmptyState } from './EmptyState';
 import { MusicIcon } from './MusicIcon';
 import { TRACK_ROW_HEIGHT, TrackRow } from './TrackRow';
@@ -58,8 +58,7 @@ export function SongsView({ onOpenFolders, visible = true }: Props) {
   const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
-  const { width } = useWindowDimensions();
-  const compact = width < 960;
+  const layout = useMusicLayout();
 
   const library = useMusicLibrary();
   const session = useMusicSession();
@@ -67,10 +66,14 @@ export function SongsView({ onOpenFolders, visible = true }: Props) {
 
   const [sourceId, setSourceId] = useState<string>();
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
+  const [narrowFiltersOpen, setNarrowFiltersOpen] = useState(false);
   const [filter, setFilter] = useState<FilterMode>('all');
   const [sort, setSort] = useState<MediaSort>('name');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  const activeFilterCount =
+    (sourceId ? 1 : 0) + (filter !== 'all' ? 1 : 0) + (sort !== 'name' ? 1 : 0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -404,201 +407,326 @@ export function SongsView({ onOpenFolders, visible = true }: Props) {
     );
   };
 
-  return (
-    <View testID="songs-screen" style={styles.container}>
-      {/* Streamlined single-row control bar */}
-      <View
+  const sourcePickerNode = (
+    <Pressable
+      testID="songs-source-picker"
+      accessibilityRole="button"
+      accessibilityLabel={`Filter by source: ${
+        selectedSource
+          ? friendlySourceName(selectedSource) ?? selectedSource.name
+          : 'All sources'
+      }`}
+      onPress={() => setSourceMenuOpen(open => !open)}
+      style={({ pressed }) => [
+        styles.pill,
+        {
+          backgroundColor: sourceMenuOpen
+            ? colors.surfaceElevated
+            : controlSurface,
+          borderColor: sourceMenuOpen ? colors.accent : 'transparent',
+        },
+        pressed && styles.pressed,
+      ]}
+    >
+      <MusicIcon
+        name={selectedSource ? sourceIconName(selectedSource) : 'storage'}
+        size={17}
+        color={selectedSource ? colors.accent : colors.textSecondary}
+      />
+      <AppText
+        variant="label"
+        numberOfLines={1}
         style={[
-          styles.toolbar,
-          compact && styles.toolbarCompact,
-          { borderBottomColor: hairline },
+          styles.sourcePillLabel,
+          selectedSource && { color: colors.accent },
         ]}
       >
-        {/* Source Picker */}
-        <Pressable
-          testID="songs-source-picker"
-          accessibilityRole="button"
-          accessibilityLabel={`Filter by source: ${
-            selectedSource
-              ? friendlySourceName(selectedSource) ?? selectedSource.name
-              : 'All sources'
-          }`}
-          onPress={() => setSourceMenuOpen(open => !open)}
-          style={({ pressed }) => [
-            styles.pill,
-            {
-              backgroundColor: sourceMenuOpen
-                ? colors.surfaceElevated
-                : controlSurface,
-              borderColor: sourceMenuOpen ? colors.accent : 'transparent',
-            },
-            pressed && styles.pressed,
-          ]}
-        >
-          <MusicIcon
-            name={selectedSource ? sourceIconName(selectedSource) : 'storage'}
-            size={17}
-            color={selectedSource ? colors.accent : colors.textSecondary}
-          />
-          <AppText
-            variant="label"
-            numberOfLines={1}
+        {selectedSource
+          ? friendlySourceName(selectedSource) ?? selectedSource.name
+          : 'All sources'}
+      </AppText>
+    </Pressable>
+  );
+
+  const mediaKindSegmentNode = (
+    <View
+      accessibilityRole="tablist"
+      style={[
+        styles.segmentGroup,
+        layout.isNarrow && styles.segmentGroupNarrow,
+        { backgroundColor: controlSurface },
+      ]}
+    >
+      {(
+        [
+          { id: 'all', label: 'All' },
+          { id: 'audio', label: 'Audio' },
+          { id: 'video', label: 'Video' },
+        ] as const
+      ).map(item => {
+        const active = filter === item.id;
+        return (
+          <Pressable
+            key={item.id}
+            testID={`songs-filter-${item.id}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => setFilter(item.id)}
             style={[
-              styles.sourcePillLabel,
-              selectedSource && { color: colors.accent },
+              styles.segmentButton,
+              layout.isNarrow && styles.segmentButtonNarrow,
+              active &&
+                (dark
+                  ? styles.segmentActiveDark
+                  : { backgroundColor: colors.surface }),
             ]}
           >
-            {selectedSource
-              ? friendlySourceName(selectedSource) ?? selectedSource.name
-              : 'All sources'}
-          </AppText>
-        </Pressable>
-
-        {/* Media kind filter */}
-        <View
-          accessibilityRole="tablist"
-          style={[styles.segmentGroup, { backgroundColor: controlSurface }]}
-        >
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'audio', label: 'Audio' },
-              { id: 'video', label: 'Video' },
-            ] as const
-          ).map(item => {
-            const active = filter === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                testID={`songs-filter-${item.id}`}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => setFilter(item.id)}
-                style={[
-                  styles.segmentButton,
-                  active &&
-                    (dark
-                      ? styles.segmentActiveDark
-                      : { backgroundColor: colors.surface }),
-                ]}
-              >
-                <AppText
-                  variant="label"
-                  style={[
-                    styles.actionText,
-                    {
-                      color: active ? colors.textPrimary : colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {item.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Search */}
-        <View style={[styles.searchBox, { backgroundColor: controlSurface }]}>
-          <MusicIcon name="search" size={17} color={colors.textSecondary} />
-          <TextInput
-            testID="songs-search-input"
-            accessibilityLabel="Search songs"
-            value={searchInput}
-            onChangeText={setSearchInput}
-            placeholder="Search songs or artists"
-            placeholderTextColor={colors.textMuted}
-            returnKeyType="search"
-            style={[styles.searchInput, { color: colors.textPrimary }]}
-          />
-          {searchInput.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              onPress={() => setSearchInput('')}
-              style={styles.clearButton}
-            >
-              <MusicIcon name="close" size={15} color={colors.textSecondary} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Sort */}
-        <Pressable
-          testID="songs-sort-button"
-          accessibilityRole="button"
-          accessibilityLabel={`Sort by ${sortLabels[sort]}`}
-          onPress={cycleSort}
-          style={({ pressed }) => [
-            styles.pill,
-            { backgroundColor: controlSurface },
-            pressed && styles.pressed,
-          ]}
-        >
-          <MusicIcon name="sort" size={17} color={colors.textSecondary} />
-          <AppText variant="label" style={styles.actionText}>
-            {sortLabels[sort]}
-          </AppText>
-        </Pressable>
-
-        {/* Collection Playback Actions */}
-        <View style={styles.collectionActions}>
-          <Pressable
-            testID="songs-play-all"
-            accessibilityRole="button"
-            accessibilityLabel="Play all"
-            accessibilityState={{ disabled: !hasTracks }}
-            disabled={!hasTracks}
-            onPress={handlePlayAll}
-            style={({ pressed }) => [
-              styles.pill,
-              { backgroundColor: controlSurface },
-              (!hasTracks || pressed) && { opacity: !hasTracks ? 0.36 : 0.72 },
-            ]}
-          >
-            <MusicIcon name="play" size={15} color={colors.textPrimary} />
-            <AppText variant="label" style={styles.actionText}>
-              Play All
-            </AppText>
-          </Pressable>
-
-          <Pressable
-            testID="songs-shuffle-all"
-            accessibilityRole="button"
-            accessibilityLabel="Shuffle all"
-            accessibilityState={{ disabled: !hasTracks }}
-            disabled={!hasTracks}
-            onPress={handleShuffleAll}
-            style={({ pressed }) => [
-              styles.pill,
-              { backgroundColor: hasTracks ? colors.accent : controlSurface },
-              (!hasTracks || pressed) && { opacity: !hasTracks ? 0.42 : 0.78 },
-            ]}
-          >
-            <MusicIcon
-              name="shuffle"
-              size={16}
-              color={hasTracks ? colors.accentContrast : colors.textSecondary}
-            />
             <AppText
               variant="label"
               style={[
                 styles.actionText,
                 {
-                  color: hasTracks
-                    ? colors.accentContrast
-                    : colors.textSecondary,
+                  color: active ? colors.textPrimary : colors.textSecondary,
                 },
               ]}
             >
-              Shuffle
+              {item.label}
             </AppText>
           </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const searchBoxNode = (
+    <View
+      style={[
+        styles.searchBox,
+        layout.isNarrow && styles.searchBoxNarrow,
+        { backgroundColor: controlSurface },
+      ]}
+    >
+      <MusicIcon name="search" size={17} color={colors.textSecondary} />
+      <TextInput
+        testID="songs-search-input"
+        accessibilityLabel="Search songs"
+        value={searchInput}
+        onChangeText={setSearchInput}
+        placeholder="Search songs or artists"
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="search"
+        style={[styles.searchInput, { color: colors.textPrimary }]}
+      />
+      {searchInput.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          onPress={() => setSearchInput('')}
+          style={styles.clearButton}
+        >
+          <MusicIcon name="close" size={15} color={colors.textSecondary} />
+        </Pressable>
+      )}
+    </View>
+  );
+
+  const sortButtonNode = (
+    <Pressable
+      testID="songs-sort-button"
+      accessibilityRole="button"
+      accessibilityLabel={`Sort by ${sortLabels[sort]}`}
+      onPress={cycleSort}
+      style={({ pressed }) => [
+        styles.pill,
+        { backgroundColor: controlSurface },
+        pressed && styles.pressed,
+      ]}
+    >
+      <MusicIcon name="sort" size={17} color={colors.textSecondary} />
+      <AppText variant="label" style={styles.actionText}>
+        {sortLabels[sort]}
+      </AppText>
+    </Pressable>
+  );
+
+  const playAllButtonNode = (
+    <Pressable
+      testID="songs-play-all"
+      accessibilityRole="button"
+      accessibilityLabel="Play all"
+      accessibilityState={{ disabled: !hasTracks }}
+      disabled={!hasTracks}
+      onPress={handlePlayAll}
+      style={({ pressed }) => [
+        styles.pill,
+        layout.isNarrow && styles.pillFlex,
+        { backgroundColor: controlSurface },
+        (!hasTracks || pressed) && { opacity: !hasTracks ? 0.36 : 0.72 },
+      ]}
+    >
+      <MusicIcon name="play" size={15} color={colors.textPrimary} />
+      <AppText variant="label" style={styles.actionText}>
+        Play All
+      </AppText>
+    </Pressable>
+  );
+
+  const shuffleButtonNode = (
+    <Pressable
+      testID="songs-shuffle-all"
+      accessibilityRole="button"
+      accessibilityLabel="Shuffle all"
+      accessibilityState={{ disabled: !hasTracks }}
+      disabled={!hasTracks}
+      onPress={handleShuffleAll}
+      style={({ pressed }) => [
+        styles.pill,
+        layout.isNarrow && styles.pillFlex,
+        { backgroundColor: hasTracks ? colors.accent : controlSurface },
+        (!hasTracks || pressed) && { opacity: !hasTracks ? 0.42 : 0.78 },
+      ]}
+    >
+      <MusicIcon
+        name="shuffle"
+        size={16}
+        color={hasTracks ? colors.accentContrast : colors.textSecondary}
+      />
+      <AppText
+        variant="label"
+        style={[
+          styles.actionText,
+          {
+            color: hasTracks ? colors.accentContrast : colors.textSecondary,
+          },
+        ]}
+      >
+        Shuffle
+      </AppText>
+    </Pressable>
+  );
+
+  return (
+    <View testID="songs-screen" style={styles.container}>
+      {/* Adaptive Control Bar */}
+      {layout.isExpanded ? (
+        <View style={[styles.toolbar, { borderBottomColor: hairline }]}>
+          {sourcePickerNode}
+          {mediaKindSegmentNode}
+          {searchBoxNode}
+          {sortButtonNode}
+          <View style={styles.collectionActions}>
+            {playAllButtonNode}
+            {shuffleButtonNode}
+          </View>
         </View>
-      </View>
+      ) : layout.isCompact ? (
+        <View
+          style={[
+            styles.toolbarStacked,
+            {
+              paddingHorizontal: layout.horizontalPadding,
+              borderBottomColor: hairline,
+            },
+          ]}
+        >
+          <View style={styles.toolbarRow}>
+            {searchBoxNode}
+            <View style={styles.collectionActions}>
+              {playAllButtonNode}
+              {shuffleButtonNode}
+            </View>
+          </View>
+          <View style={styles.toolbarRowWrap}>
+            {sourcePickerNode}
+            {mediaKindSegmentNode}
+            {sortButtonNode}
+          </View>
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.toolbarStacked,
+            {
+              paddingHorizontal: layout.horizontalPadding,
+              borderBottomColor: hairline,
+            },
+          ]}
+        >
+          <View style={styles.toolbarRow}>{searchBoxNode}</View>
+          <View style={styles.toolbarRow}>
+            {playAllButtonNode}
+            {shuffleButtonNode}
+            <Pressable
+              testID="songs-filters-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={
+                activeFilterCount > 0
+                  ? `Filters, ${activeFilterCount} active`
+                  : 'Filters'
+              }
+              accessibilityState={{ expanded: narrowFiltersOpen }}
+              onPress={() => {
+                setNarrowFiltersOpen(open => {
+                  if (open) setSourceMenuOpen(false);
+                  return !open;
+                });
+              }}
+              style={({ pressed }) => [
+                styles.pill,
+                {
+                  backgroundColor:
+                    narrowFiltersOpen || activeFilterCount > 0
+                      ? colors.surfaceElevated
+                      : controlSurface,
+                  borderColor:
+                    narrowFiltersOpen || activeFilterCount > 0
+                      ? colors.accent
+                      : 'transparent',
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name="sort"
+                size={16}
+                color={
+                  narrowFiltersOpen || activeFilterCount > 0
+                    ? colors.accent
+                    : colors.textSecondary
+                }
+              />
+              <AppText
+                variant="label"
+                style={[
+                  styles.actionText,
+                  (narrowFiltersOpen || activeFilterCount > 0) && {
+                    color: colors.accent,
+                  },
+                ]}
+              >
+                {activeFilterCount > 0
+                  ? `Filters · ${activeFilterCount}`
+                  : 'Filters'}
+              </AppText>
+            </Pressable>
+          </View>
+          {narrowFiltersOpen && (
+            <View
+              testID="songs-filters-tray"
+              style={[styles.narrowFiltersTray, { borderTopColor: hairline }]}
+            >
+              <View style={styles.toolbarRowWrap}>
+                {sourcePickerNode}
+                {sortButtonNode}
+              </View>
+              {mediaKindSegmentNode}
+            </View>
+          )}
+        </View>
+      )}
 
       {/* Inline source picker tray */}
-      {sourceMenuOpen && (
+      {sourceMenuOpen && (!layout.isNarrow || narrowFiltersOpen) && (
         <View
           style={[
             styles.sourceTray,
@@ -611,7 +739,10 @@ export function SongsView({ onOpenFolders, visible = true }: Props) {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.sourceTrayContent}
+            contentContainerStyle={[
+              styles.sourceTrayContent,
+              { paddingHorizontal: layout.horizontalPadding },
+            ]}
           >
             <Pressable
               accessibilityRole="button"
@@ -783,9 +914,26 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  toolbarCompact: {
+  toolbarStacked: {
+    paddingVertical: spacing.xs + 2,
+    gap: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  toolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  toolbarRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flexWrap: 'wrap',
-    paddingHorizontal: spacing.md,
+    gap: spacing.xs,
+  },
+  narrowFiltersTray: {
+    paddingTop: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
   },
   pill: {
     minHeight: touchTarget.minimum,
@@ -795,7 +943,12 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.xs,
+  },
+  pillFlex: {
+    flex: 1,
+    paddingHorizontal: spacing.sm,
   },
   sourcePillLabel: {
     fontSize: 13,
@@ -811,12 +964,18 @@ const styles = StyleSheet.create({
     padding: 3,
     minHeight: touchTarget.minimum,
   },
+  segmentGroupNarrow: {
+    width: '100%',
+  },
   segmentButton: {
     minHeight: 42,
     paddingHorizontal: spacing.sm + 2,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  segmentButtonNarrow: {
+    flex: 1,
   },
   segmentActiveDark: {
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
@@ -831,6 +990,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  searchBoxNarrow: {
+    minWidth: 0,
   },
   searchInput: {
     flex: 1,

@@ -7,7 +7,14 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -34,6 +41,7 @@ import {
   useMusicReducedMotion,
   useMusicSession,
 } from './MusicContext';
+import { MusicLayoutProvider, resolveMusicLayout } from './musicLayout';
 import { useTrackArtwork } from './useTrackArtwork';
 
 export type MusicTab = 'nowPlaying' | 'songs' | 'folders' | 'collections';
@@ -66,18 +74,59 @@ function TonsuMusicShell({
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
   const insets = useSafeAreaInsets();
+  const windowDims = useWindowDimensions();
   const session = useMusicSession();
   const feedback = useMusicFeedback();
   const reducedMotion = useMusicReducedMotion();
 
+  // Measure the actual container dimensions so split-screen resizing and
+  // multi-activity transitions never rely on stale global display metrics.
+  const [measuredSize, setMeasuredSize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const handleRootLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = Math.round(event.nativeEvent.layout.width);
+    const nextHeight = Math.round(event.nativeEvent.layout.height);
+    if (nextWidth <= 0 || nextHeight <= 0) return;
+    setMeasuredSize(prev =>
+      prev && prev.width === nextWidth && prev.height === nextHeight
+        ? prev
+        : { width: nextWidth, height: nextHeight },
+    );
+  }, []);
+
+  const layout = useMemo(
+    () =>
+      resolveMusicLayout(
+        measuredSize?.width ?? windowDims.width,
+        measuredSize?.height ?? windowDims.height,
+        insets,
+      ),
+    [
+      insets,
+      measuredSize?.height,
+      measuredSize?.width,
+      windowDims.height,
+      windowDims.width,
+    ],
+  );
+
   const visible = useVisualVisibility();
   const [tab, setTab] = useState<MusicTab>(initialTab ?? 'nowPlaying');
   const [returnTab, setReturnTab] = useState<MusicTab | null>(null);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
   const initialRouted = useRef(initialTab !== undefined);
   const nestedBack = useRef<(() => void) | null>(null);
   const onNestedBackChange = useCallback((next: (() => void) | null) => {
     nestedBack.current = next;
   }, []);
+
+  useEffect(() => {
+    if (!layout.isUltraNarrow && navMenuOpen) {
+      setNavMenuOpen(false);
+    }
+  }, [layout.isUltraNarrow, navMenuOpen]);
 
   const currentTrack = session.current;
   const { hydrated } = session;
@@ -128,7 +177,11 @@ function TonsuMusicShell({
   );
 
   const isNowPlaying = tab === 'nowPlaying';
-  const headerHeight = 64;
+  const headerHeight = layout.isExpanded ? 64 : layout.isCompact ? 60 : 58;
+  const showBrand = layout.isExpanded;
+  const showClock = layout.isExpanded || layout.contentWidth >= 780;
+  const compactTabTight = layout.isCompact && layout.contentWidth < 580;
+  const activeTabMeta = TABS.find(item => item.id === tab) ?? TABS[0];
   const hairline = dark
     ? 'rgba(255, 255, 255, 0.09)'
     : 'rgba(16, 24, 36, 0.08)';
@@ -142,6 +195,10 @@ function TonsuMusicShell({
   const tabActiveBg = dark ? 'rgba(255, 255, 255, 0.14)' : colors.surface;
 
   const handleBackPress = () => {
+    if (navMenuOpen) {
+      setNavMenuOpen(false);
+      return;
+    }
     if (isNowPlaying && returnTab) {
       const target = returnTab;
       setReturnTab(null);
@@ -152,7 +209,8 @@ function TonsuMusicShell({
   };
   useEffect(() => {
     backAction.current = () => {
-      if (nestedBack.current) nestedBack.current();
+      if (navMenuOpen) setNavMenuOpen(false);
+      else if (nestedBack.current) nestedBack.current();
       else handleBackPress();
     };
     return () => {
@@ -166,181 +224,322 @@ function TonsuMusicShell({
   const toastBottom = showMiniPlayer ? 92 + insets.bottom : 8 + insets.bottom;
 
   return (
-    <View
-      testID="tonsu-music-screen"
-      style={[
-        styles.root,
-        {
-          backgroundColor: colors.canvasBase,
-          paddingTop: topPad,
-          paddingBottom: bottomPad,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        },
-      ]}
-    >
-      {/* Full-bleed adaptive ambient backdrop on Now Playing */}
-      {isNowPlaying && (
-        <AmbientBackdrop ambient={ambient} reducedMotion={reducedMotion} />
-      )}
-
-      {/* Minimal, unobtrusive 4-tab navigation header */}
+    <MusicLayoutProvider value={layout}>
       <View
+        testID="tonsu-music-screen"
+        onLayout={handleRootLayout}
         style={[
-          styles.header,
-          !isNowPlaying && {
-            borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: hairline,
+          styles.root,
+          {
+            backgroundColor: colors.canvasBase,
+            paddingTop: topPad,
+            paddingBottom: bottomPad,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
           },
         ]}
       >
-        <View style={styles.headerLeft}>
-          <Pressable
-            testID="music-close-button"
-            accessibilityRole="button"
-            accessibilityLabel={
-              isNowPlaying && returnTab
-                ? `Back to ${RETURN_LABELS[returnTab]}`
-                : 'Return to Dashboard'
-            }
-            onPress={handleBackPress}
-            style={({ pressed }) => [
-              styles.homeButton,
-              { backgroundColor: tabTrayBg },
-              pressed && styles.pressed,
-            ]}
-          >
-            <MusicIcon
-              name={isNowPlaying && returnTab ? 'back' : 'home'}
-              size={20}
-              color={colors.textPrimary}
-            />
-          </Pressable>
-          <AppText variant="label" style={styles.brandLabel}>
-            Tonsu Music
-          </AppText>
-        </View>
-
-        <View
-          accessibilityRole="tablist"
-          style={[styles.tabs, { backgroundColor: tabTrayBg }]}
-        >
-          {TABS.map(item => {
-            const selected = item.id === tab;
-            return (
-              <Pressable
-                key={item.id}
-                testID={`music-tab-${item.id}`}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                onPress={() => switchTab(item.id)}
-                style={({ pressed }) => [
-                  styles.tabButton,
-                  selected && { backgroundColor: tabActiveBg },
-                  pressed && !selected && styles.pressed,
-                ]}
-              >
-                <MusicIcon
-                  name={item.icon}
-                  size={17}
-                  color={selected ? colors.accent : colors.textSecondary}
-                />
-                <AppText
-                  variant="label"
-                  style={[
-                    styles.tabLabel,
-                    {
-                      color: selected
-                        ? colors.textPrimary
-                        : colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {item.label}
-                </AppText>
-                {item.id === 'nowPlaying' && session.playing && !selected && (
-                  <View
-                    style={[
-                      styles.playingDot,
-                      { backgroundColor: colors.accent },
-                    ]}
-                  />
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.headerRight}>
-          <HeaderClock />
-        </View>
-      </View>
-
-      {/* Main Content Area — keeps playback untouched across tab switches */}
-      <Animated.View style={[styles.body, { opacity: fade }]}>
-        {isNowPlaying ? (
-          <NowPlayingView
-            ambient={ambient}
-            artworkUri={artwork?.uri ?? null}
-            topInsetOffset={topPad + headerHeight}
-            onBrowseSongs={() => switchTab('songs')}
-            onBrowseFolders={() => switchTab('folders')}
-            onWatchVideo={onWatchVideo}
-            onBackChange={onNestedBackChange}
-          />
-        ) : tab === 'songs' ? (
-          <SongsView
-            visible={visible}
-            onOpenFolders={() => switchTab('folders')}
-          />
-        ) : tab === 'folders' ? (
-          <FoldersView visible={visible} onBackChange={onNestedBackChange} />
-        ) : (
-          <CollectionsView
-            onBrowseSongs={() => switchTab('songs')}
-            onBackChange={onNestedBackChange}
-          />
+        {/* Full-bleed adaptive ambient backdrop on Now Playing */}
+        {isNowPlaying && (
+          <AmbientBackdrop ambient={ambient} reducedMotion={reducedMotion} />
         )}
-      </Animated.View>
 
-      {/* Persistent Mini Player across Songs, Folders, and Collections */}
-      {!isNowPlaying && (
-        <MiniPlayer
-          bottomInset={insets.bottom}
-          onOpenNowPlaying={() => switchTab('nowPlaying', true)}
-        />
-      )}
-
-      <PlaybackSkipNotice
-        notice={session.skipNotice}
-        visible={visible && !feedback.toast}
-        bottom={toastBottom}
-      />
-
-      {/* Lightweight non-blocking feedback toast */}
-      {feedback.toast && (
+        {/* Adaptive 4-tab navigation header */}
         <View
-          pointerEvents="none"
-          accessibilityLiveRegion="polite"
+          testID="music-header"
           style={[
-            styles.toastPill,
+            styles.header,
             {
-              bottom: toastBottom,
-              backgroundColor: colors.surfaceElevated,
-              borderColor: hairline,
+              height: headerHeight,
+              paddingHorizontal: layout.horizontalPadding,
+            },
+            !layout.isExpanded && styles.headerAdaptive,
+            !isNowPlaying && {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: hairline,
             },
           ]}
         >
-          <AppText variant="label" style={styles.toastText}>
-            {feedback.toast}
-          </AppText>
-        </View>
-      )}
+          <View
+            style={[
+              styles.headerLeft,
+              !layout.isExpanded && styles.headerLeftCompact,
+            ]}
+          >
+            <Pressable
+              testID="music-close-button"
+              accessibilityRole="button"
+              accessibilityLabel={
+                isNowPlaying && returnTab
+                  ? `Back to ${RETURN_LABELS[returnTab]}`
+                  : 'Return to Dashboard'
+              }
+              onPress={handleBackPress}
+              style={({ pressed }) => [
+                styles.homeButton,
+                { backgroundColor: tabTrayBg },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name={isNowPlaying && returnTab ? 'back' : 'home'}
+                size={20}
+                color={colors.textPrimary}
+              />
+            </Pressable>
+            {showBrand && (
+              <AppText variant="label" style={styles.brandLabel}>
+                Tonsu Music
+              </AppText>
+            )}
+          </View>
 
-      {/* Shared Contextual Track Actions & Add to Playlist Modals */}
-      <TrackActionSheet />
-      <AddToPlaylistModal />
-    </View>
+          {layout.isUltraNarrow ? (
+            <Pressable
+              testID="music-nav-overflow"
+              accessibilityRole="button"
+              accessibilityLabel={`Navigation menu, current tab ${activeTabMeta.label}`}
+              accessibilityState={{ expanded: navMenuOpen }}
+              onPress={() => setNavMenuOpen(open => !open)}
+              style={({ pressed }) => [
+                styles.overflowTrigger,
+                { backgroundColor: tabTrayBg, borderColor: hairline },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MusicIcon
+                name={activeTabMeta.icon}
+                size={17}
+                color={colors.accent}
+              />
+              <AppText
+                variant="label"
+                numberOfLines={1}
+                style={styles.overflowTriggerLabel}
+              >
+                {activeTabMeta.label}
+              </AppText>
+              <MusicIcon name="more" size={17} color={colors.textSecondary} />
+            </Pressable>
+          ) : (
+            <View
+              accessibilityRole="tablist"
+              style={[
+                styles.tabs,
+                !layout.isExpanded && styles.tabsAdaptive,
+                { backgroundColor: tabTrayBg },
+              ]}
+            >
+              {TABS.map(item => {
+                const selected = item.id === tab;
+                const showLabel = !layout.isNarrow || selected;
+                return (
+                  <Pressable
+                    key={item.id}
+                    testID={`music-tab-${item.id}`}
+                    accessibilityRole="tab"
+                    accessibilityLabel={item.label}
+                    accessibilityState={{ selected }}
+                    onPress={() => switchTab(item.id)}
+                    style={({ pressed }) => [
+                      styles.tabButton,
+                      layout.isCompact &&
+                        (compactTabTight
+                          ? styles.tabButtonCompactTight
+                          : styles.tabButtonCompact),
+                      layout.isNarrow &&
+                        (selected
+                          ? styles.tabButtonNarrowActive
+                          : styles.tabButtonNarrowIcon),
+                      selected && { backgroundColor: tabActiveBg },
+                      pressed && !selected && styles.pressed,
+                    ]}
+                  >
+                    <MusicIcon
+                      name={item.icon}
+                      size={
+                        layout.isNarrow && !selected
+                          ? 19
+                          : layout.isExpanded
+                          ? 17
+                          : 16
+                      }
+                      color={selected ? colors.accent : colors.textSecondary}
+                    />
+                    {showLabel && (
+                      <AppText
+                        variant="label"
+                        numberOfLines={1}
+                        style={[
+                          styles.tabLabel,
+                          !layout.isExpanded && styles.tabLabelCompact,
+                          {
+                            color: selected
+                              ? colors.textPrimary
+                              : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {item.label}
+                      </AppText>
+                    )}
+                    {item.id === 'nowPlaying' &&
+                      session.playing &&
+                      !selected && (
+                        <View
+                          style={[
+                            styles.playingDot,
+                            layout.isNarrow && styles.playingDotCorner,
+                            { backgroundColor: colors.accent },
+                          ]}
+                        />
+                      )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {showClock && (
+            <View
+              style={[
+                styles.headerRight,
+                !layout.isExpanded && styles.headerRightCompact,
+              ]}
+            >
+              <HeaderClock />
+            </View>
+          )}
+        </View>
+
+        {/* Accessible overflow navigation menu for ultra-narrow widths (< 360dp) */}
+        {layout.isUltraNarrow && navMenuOpen && (
+          <View
+            testID="music-nav-overflow-menu"
+            accessibilityRole="tablist"
+            style={[
+              styles.overflowMenu,
+              {
+                backgroundColor: colors.surface,
+                borderBottomColor: hairline,
+                paddingHorizontal: layout.horizontalPadding,
+              },
+            ]}
+          >
+            {TABS.map(item => {
+              const selected = item.id === tab;
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`music-tab-${item.id}`}
+                  accessibilityRole="tab"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setNavMenuOpen(false);
+                    switchTab(item.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.overflowMenuItem,
+                    selected && { backgroundColor: tabActiveBg },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MusicIcon
+                    name={item.icon}
+                    size={18}
+                    color={selected ? colors.accent : colors.textSecondary}
+                  />
+                  <AppText
+                    variant="label"
+                    style={{
+                      color: selected
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                    }}
+                  >
+                    {item.label}
+                  </AppText>
+                  {item.id === 'nowPlaying' && session.playing && !selected && (
+                    <View
+                      style={[
+                        styles.playingDot,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
+        {/* Main Content Area — keeps playback untouched across tab switches */}
+        <Animated.View style={[styles.body, { opacity: fade }]}>
+          {isNowPlaying ? (
+            <NowPlayingView
+              ambient={ambient}
+              artworkUri={artwork?.uri ?? null}
+              topInsetOffset={topPad + headerHeight}
+              onBrowseSongs={() => switchTab('songs')}
+              onBrowseFolders={() => switchTab('folders')}
+              onWatchVideo={onWatchVideo}
+              onBackChange={onNestedBackChange}
+            />
+          ) : tab === 'songs' ? (
+            <SongsView
+              visible={visible}
+              onOpenFolders={() => switchTab('folders')}
+            />
+          ) : tab === 'folders' ? (
+            <FoldersView visible={visible} onBackChange={onNestedBackChange} />
+          ) : (
+            <CollectionsView
+              onBrowseSongs={() => switchTab('songs')}
+              onBackChange={onNestedBackChange}
+            />
+          )}
+        </Animated.View>
+
+        {/* Persistent Mini Player across Songs, Folders, and Collections */}
+        {!isNowPlaying && (
+          <MiniPlayer
+            bottomInset={insets.bottom}
+            onOpenNowPlaying={() => switchTab('nowPlaying', true)}
+          />
+        )}
+
+        <PlaybackSkipNotice
+          notice={session.skipNotice}
+          visible={visible && !feedback.toast}
+          bottom={toastBottom}
+        />
+
+        {/* Lightweight non-blocking feedback toast */}
+        {feedback.toast && (
+          <View
+            pointerEvents="none"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.toastPill,
+              {
+                bottom: toastBottom,
+                backgroundColor: colors.surfaceElevated,
+                borderColor: hairline,
+              },
+            ]}
+          >
+            <AppText variant="label" style={styles.toastText}>
+              {feedback.toast}
+            </AppText>
+          </View>
+        )}
+
+        {/* Shared Contextual Track Actions & Add to Playlist Modals */}
+        <TrackActionSheet />
+        <AddToPlaylistModal />
+      </View>
+    </MusicLayoutProvider>
   );
 }
 
@@ -391,11 +590,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
+  headerAdaptive: {
+    gap: spacing.xs,
+  },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     minWidth: 164,
+  },
+  headerLeftCompact: {
+    minWidth: 0,
+    flexShrink: 0,
   },
   homeButton: {
     width: touchTarget.minimum,
@@ -415,16 +621,41 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     gap: 2,
   },
+  tabsAdaptive: {
+    flexShrink: 1,
+  },
   tabButton: {
     minHeight: 44,
     paddingHorizontal: spacing.sm + 6,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.xs,
+  },
+  tabButtonCompact: {
+    paddingHorizontal: spacing.sm,
+    gap: 6,
+  },
+  tabButtonCompactTight: {
+    paddingHorizontal: spacing.xs,
+    gap: 4,
+  },
+  tabButtonNarrowActive: {
+    paddingHorizontal: spacing.sm,
+    gap: 6,
+    flexShrink: 1,
+  },
+  tabButtonNarrowIcon: {
+    minWidth: touchTarget.minimum,
+    paddingHorizontal: spacing.xs,
+    gap: 0,
   },
   tabLabel: {
     fontSize: 14,
+  },
+  tabLabelCompact: {
+    fontSize: 13,
   },
   playingDot: {
     width: 6,
@@ -432,9 +663,47 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     marginLeft: 2,
   },
+  playingDotCorner: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    marginLeft: 0,
+  },
+  overflowTrigger: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: touchTarget.minimum,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.sm + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  overflowTriggerLabel: {
+    flex: 1,
+    fontSize: 14,
+  },
+  overflowMenu: {
+    paddingVertical: spacing.xs,
+    gap: spacing.xxs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  overflowMenuItem: {
+    minHeight: touchTarget.minimum,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   headerRight: {
     minWidth: 164,
     alignItems: 'flex-end',
+  },
+  headerRightCompact: {
+    minWidth: 0,
+    flexShrink: 0,
   },
   body: {
     flex: 1,

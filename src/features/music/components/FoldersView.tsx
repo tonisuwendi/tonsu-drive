@@ -7,7 +7,6 @@ import {
   StyleSheet,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import {
   artworkViewability,
@@ -38,6 +37,7 @@ import {
   friendlySourceStatus,
   sourceIconName,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { EmptyState } from './EmptyState';
 import { MusicIcon } from './MusicIcon';
 import { TrackRow } from './TrackRow';
@@ -64,8 +64,8 @@ export function FoldersView({
   const { visibleRows, onViewableItemsChanged } = useVisibleRows();
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
-  const { width } = useWindowDimensions();
-  const wide = width >= 820;
+  const layout = useMusicLayout();
+  const wide = layout.isExpanded;
 
   const library = useMusicLibrary();
   const session = useMusicSession();
@@ -255,6 +255,7 @@ export function FoldersView({
             onPress={() => openFolder(folder)}
             style={({ pressed }) => [
               styles.folderRow,
+              layout.isNarrow && styles.folderRowNarrow,
               pressed && {
                 backgroundColor: dark
                   ? 'rgba(255, 255, 255, 0.06)'
@@ -309,6 +310,7 @@ export function FoldersView({
       handleTrackMore,
       handleTrackPress,
       hairline,
+      layout.isNarrow,
       openFolder,
       session.playing,
     ],
@@ -511,11 +513,82 @@ export function FoldersView({
           },
         ]}
       >
-        <View style={styles.railHeader}>
+        <View
+          style={[
+            styles.railHeader,
+            !wide && { paddingHorizontal: layout.horizontalPadding },
+          ]}
+        >
           <AppText variant="overline" muted style={styles.railTitle}>
             SOURCES
           </AppText>
           <View style={styles.railHeaderButtons}>
+            {!wide && selectedSource && (
+              <>
+                {isScanningThisSource ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel scan"
+                    onPress={library.cancelScan}
+                    style={({ pressed }) => [
+                      styles.compactSourceAction,
+                      { backgroundColor: controlSurface },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppText variant="label" style={styles.toolLabel}>
+                      Cancel
+                    </AppText>
+                  </Pressable>
+                ) : canScan(selectedSource) &&
+                  selectedSource.lastScan !== null ? (
+                  <Pressable
+                    testID="folders-scan-source"
+                    accessibilityRole="button"
+                    accessibilityLabel="Rescan source"
+                    disabled={Boolean(library.scanning) || library.busy}
+                    onPress={() => library.scanSource(selectedSource.id)}
+                    style={({ pressed }) => [
+                      styles.compactSourceAction,
+                      { backgroundColor: controlSurface },
+                      (Boolean(library.scanning) ||
+                        library.busy ||
+                        pressed) && {
+                        opacity:
+                          Boolean(library.scanning) || library.busy
+                            ? 0.45
+                            : 0.72,
+                      },
+                    ]}
+                  >
+                    <MusicIcon name="refresh" size={15} color={colors.accent} />
+                    <AppText
+                      variant="label"
+                      style={[styles.toolLabel, { color: colors.accent }]}
+                    >
+                      Rescan
+                    </AppText>
+                  </Pressable>
+                ) : null}
+                {selectedSource.rootUri && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${selectedSource.name}`}
+                    onPress={() => confirmRemoveSource(selectedSource)}
+                    style={({ pressed }) => [
+                      styles.iconAction,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <MusicIcon
+                      name="trash"
+                      size={17}
+                      color={colors.textSecondary}
+                    />
+                  </Pressable>
+                )}
+              </>
+            )}
             <Pressable
               testID="folders-refresh-sources"
               accessibilityRole="button"
@@ -559,7 +632,12 @@ export function FoldersView({
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={
-            wide ? styles.sourceList : styles.sourceListHorizontal
+            wide
+              ? styles.sourceList
+              : [
+                  styles.sourceListHorizontal,
+                  { paddingHorizontal: layout.horizontalPadding },
+                ]
           }
         >
           {library.snapshot.sources.map(src => {
@@ -575,6 +653,7 @@ export function FoldersView({
                 style={({ pressed }) => [
                   styles.sourceItem,
                   !wide && styles.sourceItemHorizontal,
+                  layout.isNarrow && styles.sourceItemNarrow,
                   selected && {
                     backgroundColor: dark
                       ? 'rgba(255, 255, 255, 0.08)'
@@ -602,7 +681,12 @@ export function FoldersView({
                       : colors.textSecondary
                   }
                 />
-                <View style={styles.sourceItemMeta}>
+                <View
+                  style={[
+                    styles.sourceItemMeta,
+                    !wide && styles.sourceItemMetaHorizontal,
+                  ]}
+                >
                   <AppText
                     variant="label"
                     numberOfLines={1}
@@ -719,88 +803,182 @@ export function FoldersView({
       {/* Right Folder Workspace */}
       <View style={styles.workspace}>
         {/* Breadcrumb & Folder Actions Header */}
-        <View style={[styles.workspaceBar, { borderBottomColor: hairline }]}>
-          <View style={styles.breadcrumbArea}>
-            {trail.length > 0 && (
-              <Pressable
-                testID="folders-back"
-                accessibilityRole="button"
-                accessibilityLabel="Go up one folder"
-                onPress={navigateUp}
-                style={({ pressed }) => [
-                  styles.upButton,
-                  { backgroundColor: controlSurface },
-                  pressed && styles.pressed,
-                ]}
+        <View
+          style={[
+            wide ? styles.workspaceBar : styles.workspaceBarStacked,
+            !wide && { paddingHorizontal: layout.horizontalPadding },
+            { borderBottomColor: hairline },
+          ]}
+        >
+          <View style={[styles.breadcrumbRow, wide && styles.breadcrumbArea]}>
+            <View style={styles.breadcrumbAreaInner}>
+              {trail.length > 0 && (
+                <Pressable
+                  testID="folders-back"
+                  accessibilityRole="button"
+                  accessibilityLabel="Go up one folder"
+                  onPress={navigateUp}
+                  style={({ pressed }) => [
+                    styles.upButton,
+                    { backgroundColor: controlSurface },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MusicIcon name="back" size={18} color={colors.textPrimary} />
+                </Pressable>
+              )}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.breadcrumbs}
               >
-                <MusicIcon name="back" size={18} color={colors.textPrimary} />
-              </Pressable>
-            )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.breadcrumbs}
-            >
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => jumpToBreadcrumb(-1)}
-                style={styles.crumbButton}
-              >
-                <AppText
-                  variant="label"
-                  style={[
-                    styles.crumbText,
-                    {
-                      color:
-                        trail.length === 0
-                          ? colors.textPrimary
-                          : colors.textSecondary,
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => jumpToBreadcrumb(-1)}
+                  style={styles.crumbButton}
+                >
+                  <AppText
+                    variant="label"
+                    style={[
+                      styles.crumbText,
+                      {
+                        color:
+                          trail.length === 0
+                            ? colors.textPrimary
+                            : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {selectedSource
+                      ? friendlySourceName(selectedSource) ??
+                        selectedSource.name
+                      : 'Folders'}
+                  </AppText>
+                </Pressable>
+
+                {trail.map((crumb, idx) => {
+                  const isLast = idx === trail.length - 1;
+                  return (
+                    <View key={crumb.id} style={styles.crumbSegment}>
+                      <AppText variant="caption" muted>
+                        /
+                      </AppText>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => jumpToBreadcrumb(idx)}
+                        style={styles.crumbButton}
+                      >
+                        <AppText
+                          variant="label"
+                          numberOfLines={1}
+                          style={[
+                            styles.crumbText,
+                            {
+                              color: isLast
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                            },
+                          ]}
+                        >
+                          {crumb.name}
+                        </AppText>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {layout.isCompact && (
+              <View style={styles.workspacePlaybackGroup}>
+                <Pressable
+                  testID="folders-play-folder"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSubfolders
+                      ? 'Play folder including subfolders'
+                      : 'Play folder'
+                  }
+                  accessibilityState={{
+                    disabled: !sourceReadable || !hasAnyRows,
+                  }}
+                  disabled={!sourceReadable || !hasAnyRows}
+                  onPress={handlePlayFolder}
+                  style={({ pressed }) => [
+                    styles.toolPill,
+                    { backgroundColor: controlSurface },
+                    (!sourceReadable || !hasAnyRows || pressed) && {
+                      opacity: !sourceReadable || !hasAnyRows ? 0.36 : 0.72,
                     },
                   ]}
                 >
-                  {selectedSource
-                    ? friendlySourceName(selectedSource) ?? selectedSource.name
-                    : 'Folders'}
-                </AppText>
-              </Pressable>
+                  <MusicIcon name="play" size={14} color={colors.textPrimary} />
+                  <AppText variant="label" style={styles.toolLabel}>
+                    Play
+                  </AppText>
+                </Pressable>
 
-              {trail.map((crumb, idx) => {
-                const isLast = idx === trail.length - 1;
-                return (
-                  <View key={crumb.id} style={styles.crumbSegment}>
-                    <AppText variant="caption" muted>
-                      /
-                    </AppText>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => jumpToBreadcrumb(idx)}
-                      style={styles.crumbButton}
-                    >
-                      <AppText
-                        variant="label"
-                        numberOfLines={1}
-                        style={[
-                          styles.crumbText,
-                          {
-                            color: isLast
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                          },
-                        ]}
-                      >
-                        {crumb.name}
-                      </AppText>
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </ScrollView>
+                <Pressable
+                  testID="folders-shuffle-folder"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSubfolders
+                      ? 'Shuffle folder including subfolders'
+                      : 'Shuffle folder'
+                  }
+                  accessibilityState={{
+                    disabled: !sourceReadable || !hasAnyRows,
+                  }}
+                  disabled={!sourceReadable || !hasAnyRows}
+                  onPress={handleShuffleFolder}
+                  style={({ pressed }) => [
+                    styles.toolPill,
+                    {
+                      backgroundColor:
+                        sourceReadable && hasAnyRows
+                          ? colors.accent
+                          : controlSurface,
+                    },
+                    (!sourceReadable || !hasAnyRows || pressed) && {
+                      opacity: !sourceReadable || !hasAnyRows ? 0.42 : 0.78,
+                    },
+                  ]}
+                >
+                  <MusicIcon
+                    name="shuffle"
+                    size={15}
+                    color={
+                      sourceReadable && hasAnyRows
+                        ? colors.accentContrast
+                        : colors.textSecondary
+                    }
+                  />
+                  <AppText
+                    variant="label"
+                    style={[
+                      styles.toolLabel,
+                      {
+                        color:
+                          sourceReadable && hasAnyRows
+                            ? colors.accentContrast
+                            : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    Shuffle
+                  </AppText>
+                </Pressable>
+              </View>
+            )}
           </View>
 
-          <View style={styles.workspaceTools}>
+          <View
+            style={[styles.workspaceTools, !wide && styles.workspaceToolsRow]}
+          >
             <View
               style={[
                 styles.searchCompact,
+                !wide && styles.searchFlexible,
                 { backgroundColor: controlSurface },
               ]}
             >
@@ -832,6 +1010,7 @@ export function FoldersView({
             </View>
 
             <Pressable
+              testID="folders-sort-button"
               accessibilityRole="button"
               accessibilityLabel={`Sort folder by ${sortLabels[sort]}`}
               onPress={cycleSort}
@@ -847,84 +1026,172 @@ export function FoldersView({
               </AppText>
             </Pressable>
 
-            <Pressable
-              testID="folders-play-folder"
-              accessibilityRole="button"
-              accessibilityLabel={
-                hasSubfolders
-                  ? 'Play folder including subfolders'
-                  : 'Play folder'
-              }
-              accessibilityState={{
-                disabled: !sourceReadable || !hasAnyRows,
-              }}
-              disabled={!sourceReadable || !hasAnyRows}
-              onPress={handlePlayFolder}
-              style={({ pressed }) => [
-                styles.toolPill,
-                { backgroundColor: controlSurface },
-                (!sourceReadable || !hasAnyRows || pressed) && {
-                  opacity: !sourceReadable || !hasAnyRows ? 0.36 : 0.72,
-                },
-              ]}
-            >
-              <MusicIcon name="play" size={14} color={colors.textPrimary} />
-              <AppText variant="label" style={styles.toolLabel}>
-                Play
-              </AppText>
-            </Pressable>
+            {wide && (
+              <>
+                <Pressable
+                  testID="folders-play-folder"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSubfolders
+                      ? 'Play folder including subfolders'
+                      : 'Play folder'
+                  }
+                  accessibilityState={{
+                    disabled: !sourceReadable || !hasAnyRows,
+                  }}
+                  disabled={!sourceReadable || !hasAnyRows}
+                  onPress={handlePlayFolder}
+                  style={({ pressed }) => [
+                    styles.toolPill,
+                    { backgroundColor: controlSurface },
+                    (!sourceReadable || !hasAnyRows || pressed) && {
+                      opacity: !sourceReadable || !hasAnyRows ? 0.36 : 0.72,
+                    },
+                  ]}
+                >
+                  <MusicIcon name="play" size={14} color={colors.textPrimary} />
+                  <AppText variant="label" style={styles.toolLabel}>
+                    Play
+                  </AppText>
+                </Pressable>
 
-            <Pressable
-              testID="folders-shuffle-folder"
-              accessibilityRole="button"
-              accessibilityLabel={
-                hasSubfolders
-                  ? 'Shuffle folder including subfolders'
-                  : 'Shuffle folder'
-              }
-              accessibilityState={{
-                disabled: !sourceReadable || !hasAnyRows,
-              }}
-              disabled={!sourceReadable || !hasAnyRows}
-              onPress={handleShuffleFolder}
-              style={({ pressed }) => [
-                styles.toolPill,
-                {
-                  backgroundColor:
-                    sourceReadable && hasAnyRows
-                      ? colors.accent
-                      : controlSurface,
-                },
-                (!sourceReadable || !hasAnyRows || pressed) && {
-                  opacity: !sourceReadable || !hasAnyRows ? 0.42 : 0.78,
-                },
-              ]}
-            >
-              <MusicIcon
-                name="shuffle"
-                size={15}
-                color={
-                  sourceReadable && hasAnyRows
-                    ? colors.accentContrast
-                    : colors.textSecondary
-                }
-              />
-              <AppText
-                variant="label"
-                style={[
-                  styles.toolLabel,
-                  {
-                    color:
+                <Pressable
+                  testID="folders-shuffle-folder"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSubfolders
+                      ? 'Shuffle folder including subfolders'
+                      : 'Shuffle folder'
+                  }
+                  accessibilityState={{
+                    disabled: !sourceReadable || !hasAnyRows,
+                  }}
+                  disabled={!sourceReadable || !hasAnyRows}
+                  onPress={handleShuffleFolder}
+                  style={({ pressed }) => [
+                    styles.toolPill,
+                    {
+                      backgroundColor:
+                        sourceReadable && hasAnyRows
+                          ? colors.accent
+                          : controlSurface,
+                    },
+                    (!sourceReadable || !hasAnyRows || pressed) && {
+                      opacity: !sourceReadable || !hasAnyRows ? 0.42 : 0.78,
+                    },
+                  ]}
+                >
+                  <MusicIcon
+                    name="shuffle"
+                    size={15}
+                    color={
                       sourceReadable && hasAnyRows
                         ? colors.accentContrast
-                        : colors.textSecondary,
+                        : colors.textSecondary
+                    }
+                  />
+                  <AppText
+                    variant="label"
+                    style={[
+                      styles.toolLabel,
+                      {
+                        color:
+                          sourceReadable && hasAnyRows
+                            ? colors.accentContrast
+                            : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    Shuffle
+                  </AppText>
+                </Pressable>
+              </>
+            )}
+          </View>
+
+          {layout.isNarrow && (
+            <View style={styles.narrowActionRow}>
+              <Pressable
+                testID="folders-play-folder"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  hasSubfolders
+                    ? 'Play folder including subfolders'
+                    : 'Play folder'
+                }
+                accessibilityState={{
+                  disabled: !sourceReadable || !hasAnyRows,
+                }}
+                disabled={!sourceReadable || !hasAnyRows}
+                onPress={handlePlayFolder}
+                style={({ pressed }) => [
+                  styles.toolPill,
+                  styles.toolPillFlex,
+                  { backgroundColor: controlSurface },
+                  (!sourceReadable || !hasAnyRows || pressed) && {
+                    opacity: !sourceReadable || !hasAnyRows ? 0.36 : 0.72,
                   },
                 ]}
               >
-                Shuffle
-              </AppText>
-            </Pressable>
-          </View>
+                <MusicIcon name="play" size={14} color={colors.textPrimary} />
+                <AppText variant="label" style={styles.toolLabel}>
+                  Play
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                testID="folders-shuffle-folder"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  hasSubfolders
+                    ? 'Shuffle folder including subfolders'
+                    : 'Shuffle folder'
+                }
+                accessibilityState={{
+                  disabled: !sourceReadable || !hasAnyRows,
+                }}
+                disabled={!sourceReadable || !hasAnyRows}
+                onPress={handleShuffleFolder}
+                style={({ pressed }) => [
+                  styles.toolPill,
+                  styles.toolPillFlex,
+                  {
+                    backgroundColor:
+                      sourceReadable && hasAnyRows
+                        ? colors.accent
+                        : controlSurface,
+                  },
+                  (!sourceReadable || !hasAnyRows || pressed) && {
+                    opacity: !sourceReadable || !hasAnyRows ? 0.42 : 0.78,
+                  },
+                ]}
+              >
+                <MusicIcon
+                  name="shuffle"
+                  size={15}
+                  color={
+                    sourceReadable && hasAnyRows
+                      ? colors.accentContrast
+                      : colors.textSecondary
+                  }
+                />
+                <AppText
+                  variant="label"
+                  style={[
+                    styles.toolLabel,
+                    {
+                      color:
+                        sourceReadable && hasAnyRows
+                          ? colors.accentContrast
+                          : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  Shuffle
+                </AppText>
+              </Pressable>
+            </View>
+          )}
         </View>
 
         {/* Subtle notice when folder playback includes subfolders or library notice */}
@@ -1013,6 +1280,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  compactSourceAction: {
+    minHeight: 38,
+    minWidth: 38,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   sourceList: {
     paddingHorizontal: spacing.xs,
     paddingBottom: spacing.sm,
@@ -1034,7 +1311,13 @@ const styles = StyleSheet.create({
   },
   sourceItemHorizontal: {
     minWidth: 160,
-    maxWidth: 220,
+    maxWidth: 260,
+  },
+  sourceItemNarrow: {
+    minHeight: touchTarget.minimum,
+    minWidth: 140,
+    maxWidth: 248,
+    paddingVertical: 6,
   },
   sourceIndicator: {
     position: 'absolute',
@@ -1048,6 +1331,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 1,
+  },
+  sourceItemMetaHorizontal: {
+    flex: 0,
+    flexShrink: 1,
   },
   sourceItemName: {
     fontSize: 14,
@@ -1096,9 +1383,35 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  workspaceBarStacked: {
+    paddingVertical: spacing.xs + 2,
+    gap: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  breadcrumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
   breadcrumbArea: {
     flex: 1,
     minWidth: 180,
+  },
+  breadcrumbAreaInner: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  workspacePlaybackGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  narrowActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
@@ -1135,6 +1448,9 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     flexShrink: 0,
   },
+  workspaceToolsRow: {
+    flexShrink: 1,
+  },
   searchCompact: {
     width: 170,
     minHeight: 44,
@@ -1144,6 +1460,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  searchFlexible: {
+    flex: 1,
+    width: undefined,
+    minWidth: 0,
+    minHeight: touchTarget.minimum,
   },
   searchInput: {
     flex: 1,
@@ -1157,12 +1479,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   toolPill: {
-    minHeight: 44,
+    minHeight: touchTarget.minimum,
     paddingHorizontal: spacing.sm + 2,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+  },
+  toolPillFlex: {
+    flex: 1,
   },
   toolLabel: {
     fontSize: 13,
@@ -1179,6 +1505,10 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md,
     paddingRight: spacing.lg,
     borderRadius: radius.sm,
+  },
+  folderRowNarrow: {
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.md,
   },
   folderIconBox: {
     width: 44,

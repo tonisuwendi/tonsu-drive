@@ -23,6 +23,7 @@ import {
   useMusicSession,
 } from '../MusicContext';
 import { formatDurationMs } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import {
   useResolvedCollectionTracks,
   type ResolvedCollectionTrack,
@@ -69,6 +70,7 @@ function CollectionTrackRowComponent({
 }: DraggableCollectionRowProps) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const { isNarrow } = useMusicLayout();
   const entry = item.entry;
   const snap = item.snapshot;
   const available = item.status === 'available';
@@ -171,22 +173,29 @@ function CollectionTrackRowComponent({
         onPress={() => onPress(item)}
         style={({ pressed }) => [
           styles.rowMain,
-          !reorderable && styles.rowMainIndented,
+          !reorderable &&
+            (isNarrow ? styles.rowMainIndentedNarrow : styles.rowMainIndented),
           !available && styles.unavailableRow,
           pressed && { backgroundColor: pressedBg },
         ]}
       >
-        <View style={styles.artWrap}>
+        <View style={[styles.artWrap, isNarrow && styles.artWrapNarrow]}>
           <TrackArtwork
             mediaId={snap.mediaId}
             sourceId={snap.sourceId}
             kind={entry?.kind ?? snap.kind}
-            size={46}
-            borderRadius={9}
+            size={isNarrow ? 44 : 46}
+            borderRadius={isNarrow ? 8 : 9}
           />
         </View>
 
-        <View style={[styles.rowContent, { borderBottomColor: dividerColor }]}>
+        <View
+          style={[
+            styles.rowContent,
+            isNarrow && styles.rowContentNarrow,
+            { borderBottomColor: dividerColor },
+          ]}
+        >
           <View style={styles.meta}>
             <AppText
               numberOfLines={1}
@@ -205,7 +214,7 @@ function CollectionTrackRowComponent({
             )}
           </View>
 
-          <View style={styles.trailing}>
+          <View style={[styles.trailing, isNarrow && styles.trailingNarrow]}>
             {!available ? (
               <View style={[styles.statusChip, { borderColor: dividerColor }]}>
                 <AppText variant="caption" muted style={styles.statusChipText}>
@@ -216,6 +225,7 @@ function CollectionTrackRowComponent({
               <View
                 style={[
                   styles.liveBadge,
+                  isNarrow && styles.liveBadgeNarrow,
                   dark ? styles.liveBadgeDark : styles.liveBadgeLight,
                   { borderColor: colors.glassBorderActive },
                 ]}
@@ -225,12 +235,14 @@ function CollectionTrackRowComponent({
                   size={11}
                   color={colors.accent}
                 />
-                <AppText
-                  variant="caption"
-                  style={[styles.liveBadgeText, { color: colors.accent }]}
-                >
-                  {playing ? 'Playing' : 'Paused'}
-                </AppText>
+                {!isNarrow && (
+                  <AppText
+                    variant="caption"
+                    style={[styles.liveBadgeText, { color: colors.accent }]}
+                  >
+                    {playing ? 'Playing' : 'Paused'}
+                  </AppText>
+                )}
               </View>
             ) : null}
 
@@ -253,6 +265,7 @@ function CollectionTrackRowComponent({
         onPress={() => onMore(item, index)}
         style={({ pressed }) => [
           styles.moreButton,
+          isNarrow && styles.moreButtonNarrow,
           { borderBottomColor: dividerColor },
           pressed && { backgroundColor: pressedBg },
         ]}
@@ -280,6 +293,7 @@ export function CollectionDetailView({
 }: Props) {
   const { colors, mode } = useTheme();
   const dark = mode === 'dark';
+  const layout = useMusicLayout();
   const session = useMusicSession();
   const library = useMusicLibrary();
   const collections = useMusicCollectionsContext();
@@ -425,144 +439,211 @@ export function CollectionDetailView({
   const activeMediaId = session.current?.mediaId;
   const activeSourceId = session.current?.sourceId;
 
-  return (
-    <View testID={`collection-detail-${kind}`} style={styles.container}>
-      {/* Collection Header Bar */}
-      <View style={[styles.headerBar, { borderBottomColor: hairline }]}>
+  const playlistManagementButtons =
+    kind === 'playlist' && playlist ? (
+      <>
         <Pressable
-          testID="collection-detail-back"
+          testID="playlist-rename-button"
           accessibilityRole="button"
-          accessibilityLabel="Back to Collections"
-          onPress={onBack}
+          accessibilityLabel="Rename playlist"
+          onPress={() => setRenaming(true)}
           style={({ pressed }) => [
-            styles.backButton,
+            styles.iconPill,
             { backgroundColor: controlSurface },
             pressed && styles.pressed,
           ]}
         >
-          <MusicIcon name="back" size={18} color={colors.textPrimary} />
+          <MusicIcon name="edit" size={17} color={colors.textPrimary} />
         </Pressable>
+        <Pressable
+          testID="playlist-delete-button"
+          accessibilityRole="button"
+          accessibilityLabel="Delete playlist"
+          onPress={() => setConfirmingDelete(true)}
+          style={({ pressed }) => [
+            styles.iconPill,
+            { backgroundColor: controlSurface },
+            pressed && styles.pressed,
+          ]}
+        >
+          <MusicIcon name="trash" size={17} color={colors.textSecondary} />
+        </Pressable>
+      </>
+    ) : null;
 
-        <View style={styles.headerMeta}>
-          <AppText numberOfLines={1} style={styles.headerTitle}>
-            {title}
-          </AppText>
-          <AppText variant="caption" muted numberOfLines={1}>
-            {unavailableCount > 0
-              ? `${countText} · ${unavailableCount} unavailable`
-              : countText}
-          </AppText>
-        </View>
+  const addSongsButton =
+    kind === 'playlist' && playlist ? (
+      <Pressable
+        testID="playlist-add-songs-button"
+        accessibilityRole="button"
+        accessibilityLabel="Add songs to playlist"
+        onPress={() => setAddingSongs(true)}
+        style={({ pressed }) => [
+          styles.pill,
+          { backgroundColor: controlSurface },
+          pressed && styles.pressed,
+        ]}
+      >
+        <MusicIcon name="plus" size={16} color={colors.textPrimary} />
+        <AppText variant="label" style={styles.pillText}>
+          Add Songs
+        </AppText>
+      </Pressable>
+    ) : null;
 
-        <View style={styles.headerActions}>
-          {kind === 'playlist' && playlist && (
-            <>
-              <Pressable
-                testID="playlist-add-songs-button"
-                accessibilityRole="button"
-                accessibilityLabel="Add songs to playlist"
-                onPress={() => setAddingSongs(true)}
-                style={({ pressed }) => [
-                  styles.pill,
-                  { backgroundColor: controlSurface },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MusicIcon name="plus" size={16} color={colors.textPrimary} />
-                <AppText variant="label" style={styles.pillText}>
-                  Add Songs
-                </AppText>
-              </Pressable>
-              <Pressable
-                testID="playlist-rename-button"
-                accessibilityRole="button"
-                accessibilityLabel="Rename playlist"
-                onPress={() => setRenaming(true)}
-                style={({ pressed }) => [
-                  styles.iconPill,
-                  { backgroundColor: controlSurface },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MusicIcon name="edit" size={17} color={colors.textPrimary} />
-              </Pressable>
-              <Pressable
-                testID="playlist-delete-button"
-                accessibilityRole="button"
-                accessibilityLabel="Delete playlist"
-                onPress={() => setConfirmingDelete(true)}
-                style={({ pressed }) => [
-                  styles.iconPill,
-                  { backgroundColor: controlSurface },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MusicIcon
-                  name="trash"
-                  size={17}
-                  color={colors.textSecondary}
-                />
-              </Pressable>
-            </>
-          )}
+  const playAllButton = (
+    <Pressable
+      testID="collection-play-all"
+      accessibilityRole="button"
+      accessibilityLabel="Play all"
+      accessibilityState={{ disabled: !hasPlayable }}
+      disabled={!hasPlayable}
+      onPress={handlePlayAll}
+      style={({ pressed }) => [
+        styles.pill,
+        layout.isNarrow && styles.pillFlex,
+        { backgroundColor: controlSurface },
+        (!hasPlayable || pressed) && {
+          opacity: !hasPlayable ? 0.36 : 0.72,
+        },
+      ]}
+    >
+      <MusicIcon name="play" size={15} color={colors.textPrimary} />
+      <AppText variant="label" style={styles.pillText}>
+        Play All
+      </AppText>
+    </Pressable>
+  );
 
+  const shuffleButton = (
+    <Pressable
+      testID="collection-shuffle-all"
+      accessibilityRole="button"
+      accessibilityLabel="Shuffle all"
+      accessibilityState={{ disabled: !hasPlayable }}
+      disabled={!hasPlayable}
+      onPress={handleShuffleAll}
+      style={({ pressed }) => [
+        styles.pill,
+        layout.isNarrow && styles.pillFlex,
+        { backgroundColor: hasPlayable ? colors.accent : controlSurface },
+        (!hasPlayable || pressed) && {
+          opacity: !hasPlayable ? 0.42 : 0.78,
+        },
+      ]}
+    >
+      <MusicIcon
+        name="shuffle"
+        size={16}
+        color={hasPlayable ? colors.accentContrast : colors.textSecondary}
+      />
+      <AppText
+        variant="label"
+        style={[
+          styles.pillText,
+          {
+            color: hasPlayable ? colors.accentContrast : colors.textSecondary,
+          },
+        ]}
+      >
+        Shuffle
+      </AppText>
+    </Pressable>
+  );
+
+  return (
+    <View testID={`collection-detail-${kind}`} style={styles.container}>
+      {/* Collection Header Bar */}
+      {layout.isExpanded ? (
+        <View style={[styles.headerBar, { borderBottomColor: hairline }]}>
           <Pressable
-            testID="collection-play-all"
+            testID="collection-detail-back"
             accessibilityRole="button"
-            accessibilityLabel="Play all"
-            accessibilityState={{ disabled: !hasPlayable }}
-            disabled={!hasPlayable}
-            onPress={handlePlayAll}
+            accessibilityLabel="Back to Collections"
+            onPress={onBack}
             style={({ pressed }) => [
-              styles.pill,
+              styles.backButton,
               { backgroundColor: controlSurface },
-              (!hasPlayable || pressed) && {
-                opacity: !hasPlayable ? 0.36 : 0.72,
-              },
+              pressed && styles.pressed,
             ]}
           >
-            <MusicIcon name="play" size={15} color={colors.textPrimary} />
-            <AppText variant="label" style={styles.pillText}>
-              Play All
-            </AppText>
+            <MusicIcon name="back" size={18} color={colors.textPrimary} />
           </Pressable>
 
-          <Pressable
-            testID="collection-shuffle-all"
-            accessibilityRole="button"
-            accessibilityLabel="Shuffle all"
-            accessibilityState={{ disabled: !hasPlayable }}
-            disabled={!hasPlayable}
-            onPress={handleShuffleAll}
-            style={({ pressed }) => [
-              styles.pill,
-              { backgroundColor: hasPlayable ? colors.accent : controlSurface },
-              (!hasPlayable || pressed) && {
-                opacity: !hasPlayable ? 0.42 : 0.78,
-              },
-            ]}
-          >
-            <MusicIcon
-              name="shuffle"
-              size={16}
-              color={hasPlayable ? colors.accentContrast : colors.textSecondary}
-            />
-            <AppText
-              variant="label"
-              style={[
-                styles.pillText,
-                {
-                  color: hasPlayable
-                    ? colors.accentContrast
-                    : colors.textSecondary,
-                },
+          <View style={styles.headerMeta}>
+            <AppText numberOfLines={1} style={styles.headerTitle}>
+              {title}
+            </AppText>
+            <AppText variant="caption" muted numberOfLines={1}>
+              {unavailableCount > 0
+                ? `${countText} · ${unavailableCount} unavailable`
+                : countText}
+            </AppText>
+          </View>
+
+          <View style={styles.headerActions}>
+            {addSongsButton}
+            {playlistManagementButtons}
+            {playAllButton}
+            {shuffleButton}
+          </View>
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.headerBarStacked,
+            {
+              paddingHorizontal: layout.horizontalPadding,
+              borderBottomColor: hairline,
+            },
+          ]}
+        >
+          <View style={styles.headerTopRow}>
+            <Pressable
+              testID="collection-detail-back"
+              accessibilityRole="button"
+              accessibilityLabel="Back to Collections"
+              onPress={onBack}
+              style={({ pressed }) => [
+                styles.backButton,
+                { backgroundColor: controlSurface },
+                pressed && styles.pressed,
               ]}
             >
-              Shuffle
-            </AppText>
-          </Pressable>
+              <MusicIcon name="back" size={18} color={colors.textPrimary} />
+            </Pressable>
+
+            <View style={styles.headerMeta}>
+              <AppText
+                numberOfLines={1}
+                style={[
+                  styles.headerTitle,
+                  layout.isNarrow && styles.headerTitleNarrow,
+                ]}
+              >
+                {title}
+              </AppText>
+              <AppText variant="caption" muted numberOfLines={1}>
+                {unavailableCount > 0
+                  ? `${countText} · ${unavailableCount} unavailable`
+                  : countText}
+              </AppText>
+            </View>
+
+            {playlistManagementButtons && (
+              <View style={styles.headerActions}>
+                {playlistManagementButtons}
+              </View>
+            )}
+          </View>
+
+          <View style={styles.headerActionsWrap}>
+            {playAllButton}
+            {shuffleButton}
+            {addSongsButton}
+          </View>
         </View>
-      </View>
+      )}
 
       <FlatList
         data={tracks}
@@ -681,6 +762,22 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  headerBarStacked: {
+    paddingVertical: spacing.xs + 2,
+    gap: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  headerActionsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
   backButton: {
     width: touchTarget.minimum,
     height: touchTarget.minimum,
@@ -698,6 +795,10 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     fontWeight: '600',
     letterSpacing: -0.4,
+  },
+  headerTitleNarrow: {
+    fontSize: 19,
+    lineHeight: 24,
   },
   headerActions: {
     flexDirection: 'row',
@@ -718,7 +819,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.xs,
+  },
+  pillFlex: {
+    flex: 1,
+    paddingHorizontal: spacing.sm,
   },
   pillText: {
     fontSize: 13,
@@ -767,11 +873,17 @@ const styles = StyleSheet.create({
   rowMainIndented: {
     paddingLeft: spacing.md,
   },
+  rowMainIndentedNarrow: {
+    paddingLeft: spacing.sm,
+  },
   unavailableRow: {
     opacity: 0.56,
   },
   artWrap: {
     marginRight: spacing.sm + 2,
+  },
+  artWrapNarrow: {
+    marginRight: spacing.sm,
   },
   rowContent: {
     flex: 1,
@@ -782,6 +894,10 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingRight: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  rowContentNarrow: {
+    gap: spacing.xs,
+    paddingRight: spacing.xxs,
   },
   meta: {
     flex: 1,
@@ -801,6 +917,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     flexShrink: 0,
+  },
+  trailingNarrow: {
+    gap: spacing.xs,
   },
   statusChip: {
     height: 24,
@@ -822,6 +941,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
+  },
+  liveBadgeNarrow: {
+    width: 26,
+    paddingHorizontal: 0,
+    gap: 0,
   },
   liveBadgeText: {
     fontSize: 11,
@@ -848,6 +972,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
     marginRight: spacing.xs,
+  },
+  moreButtonNarrow: {
+    marginRight: 0,
   },
   pressed: {
     opacity: 0.72,

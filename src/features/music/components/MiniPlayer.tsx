@@ -11,6 +11,7 @@ import {
   playbackStatusNote,
   queueDisplayMetadata,
 } from '../musicFormat';
+import { useMusicLayout } from '../musicLayout';
 import { useTrackArtwork } from '../useTrackArtwork';
 import { MusicIcon } from './MusicIcon';
 import { TrackArtwork } from './TrackArtwork';
@@ -135,6 +136,7 @@ export function MiniPlayer({
   onOpenNowPlaying: () => void;
 }) {
   const { colors, mode } = useTheme();
+  const layout = useMusicLayout();
   const session = useMusicSession();
   const current = session.current;
 
@@ -191,6 +193,12 @@ export function MiniPlayer({
   const dividerColor =
     mode === 'dark' ? 'rgba(255, 255, 255, 0.10)' : 'rgba(16, 24, 36, 0.10)';
 
+  const barHeight = layout.isNarrow ? 72 : MINI_PLAYER_HEIGHT;
+  const artworkSize = layout.isNarrow ? 42 : layout.isCompact ? 46 : 50;
+  const showTimeReadout = layout.isExpanded || layout.contentWidth >= 700;
+  const showExpandChevron = layout.isExpanded || layout.contentWidth >= 560;
+  const showDivider = !layout.isNarrow;
+
   return (
     <View
       testID="music-mini-player"
@@ -200,29 +208,42 @@ export function MiniPlayer({
           backgroundColor: ambient.miniTint,
           borderTopColor: borderTop,
           paddingBottom: bottomInset,
-          height: MINI_PLAYER_HEIGHT + bottomInset,
+          height: barHeight + bottomInset,
         },
       ]}
     >
       <MiniProgressLine accentColor={ambient.controlAccent} />
-      <View style={styles.inner}>
+      <View
+        style={[
+          styles.inner,
+          layout.isCompact && styles.innerCompact,
+          layout.isNarrow && styles.innerNarrow,
+        ]}
+      >
         <Pressable
           testID="mini-player-open"
           accessibilityRole="button"
           accessibilityLabel={`Open Now Playing, ${formatted.title}`}
           onPress={onOpenNowPlaying}
-          style={({ pressed }) => [styles.infoArea, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.infoArea,
+            layout.isNarrow && styles.infoAreaNarrow,
+            pressed && styles.pressed,
+          ]}
         >
           <TrackArtwork
             mediaId={current.mediaId}
             sourceId={current.sourceId}
             kind={current.kind}
             artworkUri={artwork?.uri ?? null}
-            size={50}
-            borderRadius={10}
+            size={artworkSize}
+            borderRadius={layout.isNarrow ? 8 : 10}
           />
           <View style={styles.textWrap}>
-            <AppText numberOfLines={1} style={styles.title}>
+            <AppText
+              numberOfLines={1}
+              style={[styles.title, layout.isNarrow && styles.titleNarrow]}
+            >
               {formatted.title}
             </AppText>
             {secondary && (
@@ -240,18 +261,26 @@ export function MiniPlayer({
             )}
           </View>
 
-          <View style={styles.expandCluster}>
-            <MiniTimeReadout />
-            <View style={styles.expandChevron}>
-              <MusicIcon name="back" size={14} color={colors.textMuted} />
+          {(showTimeReadout || showExpandChevron) && (
+            <View style={styles.expandCluster}>
+              {showTimeReadout && <MiniTimeReadout />}
+              {showExpandChevron && (
+                <View style={styles.expandChevron}>
+                  <MusicIcon name="back" size={14} color={colors.textMuted} />
+                </View>
+              )}
             </View>
-          </View>
+          )}
         </Pressable>
 
-        <View style={[styles.divider, { backgroundColor: dividerColor }]} />
+        {showDivider && (
+          <View style={[styles.divider, { backgroundColor: dividerColor }]} />
+        )}
 
         {/* Transport controls are siblings so tapping them never triggers Now Playing navigation */}
-        <View style={styles.controls}>
+        <View
+          style={[styles.controls, layout.isNarrow && styles.controlsNarrow]}
+        >
           <Pressable
             testID="mini-player-prev"
             accessibilityRole="button"
@@ -265,7 +294,11 @@ export function MiniPlayer({
               },
             ]}
           >
-            <MusicIcon name="prev" size={22} color={colors.textPrimary} />
+            <MusicIcon
+              name="prev"
+              size={layout.isNarrow ? 20 : 22}
+              color={colors.textPrimary}
+            />
           </Pressable>
 
           <Pressable
@@ -275,13 +308,14 @@ export function MiniPlayer({
             onPress={session.controls.toggle}
             style={({ pressed }) => [
               styles.playButton,
+              !layout.isExpanded && styles.playButtonAdaptive,
               { backgroundColor: ambient.controlAccent },
               pressed && styles.playPressed,
             ]}
           >
             <MusicIcon
               name={session.togglePauses ? 'pause' : 'play'}
-              size={22}
+              size={layout.isNarrow ? 20 : 22}
               color={ambient.controlAccentContrast}
             />
           </Pressable>
@@ -299,7 +333,11 @@ export function MiniPlayer({
               },
             ]}
           >
-            <MusicIcon name="next" size={22} color={colors.textPrimary} />
+            <MusicIcon
+              name="next"
+              size={layout.isNarrow ? 20 : 22}
+              color={colors.textPrimary}
+            />
           </Pressable>
         </View>
       </View>
@@ -335,6 +373,16 @@ const styles = StyleSheet.create({
     paddingRight: spacing.md,
     gap: spacing.md,
   },
+  innerCompact: {
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm + 2,
+    gap: spacing.sm,
+  },
+  innerNarrow: {
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.xs + 2,
+    gap: spacing.xs,
+  },
   infoArea: {
     flex: 1,
     minWidth: 0,
@@ -342,6 +390,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm + 2,
     height: '100%',
+  },
+  infoAreaNarrow: {
+    gap: spacing.sm,
   },
   textWrap: {
     flex: 1,
@@ -352,6 +403,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 21,
     fontWeight: '600',
+  },
+  titleNarrow: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   subtitle: {
     fontSize: 13,
@@ -387,6 +442,9 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     flexShrink: 0,
   },
+  controlsNarrow: {
+    gap: 2,
+  },
   controlButton: {
     width: touchTarget.minimum,
     height: touchTarget.minimum,
@@ -400,6 +458,11 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  playButtonAdaptive: {
+    width: touchTarget.minimum,
+    height: touchTarget.minimum,
+    borderRadius: 24,
   },
   playPressed: {
     opacity: 0.82,
