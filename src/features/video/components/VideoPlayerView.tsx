@@ -436,9 +436,7 @@ export function VideoPlayerView({
   return (
     <View testID="tonsu-video-player" style={styles.root}>
       <DialogSystemBars
-        mode={
-          !queueOpen && !effectiveControlsVisible ? 'immersive' : 'fullscreen'
-        }
+        mode={effectiveControlsVisible ? 'normal' : 'immersive'}
       />
       {Platform.OS !== 'android' && <StatusBar hidden />}
 
@@ -980,7 +978,12 @@ export function VideoPlayerView({
           importantForAccessibility={popup ? 'no-hide-descendants' : 'auto'}
           style={[
             splitActive ? styles.splitRight : styles.narrowQueueOverlay,
-            { paddingTop: insets.top, paddingRight: insets.right },
+            {
+              paddingTop: insets.top,
+              paddingRight: insets.right,
+              paddingBottom: insets.bottom,
+              paddingLeft: splitActive ? 0 : insets.left,
+            },
           ]}
         >
           <VideoQueuePanel onClose={() => setQueueOpen(false)} />

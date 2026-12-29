@@ -185,6 +185,7 @@ export function VideoSettingsPopup({
           paddingTop: Math.max(insets.top, spacing.md),
           paddingBottom: Math.max(insets.bottom, spacing.md),
           paddingRight: Math.max(insets.right, spacing.lg),
+          paddingLeft: insets.left,
         },
       ]}
     >

@@ -42,16 +42,14 @@ class DialogSystemBarsView(private val reactContext: ThemedReactContext) : View(
     val window = host?.dialog?.window?.takeIf { it.peekDecorView() === rootView } ?: return
 
     val controller = WindowCompat.getInsetsController(window, window.decorView)
-    val status = WindowInsetsCompat.Type.statusBars()
-    val navigation = WindowInsetsCompat.Type.navigationBars()
-    val fullscreen = mode != "normal"
-    immersiveWindow = if (fullscreen) window else null
+    val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+    val immersive = mode == "immersive"
+    immersiveWindow = if (immersive) window else null
     controller.isAppearanceLightStatusBars = darkIcons
-    controller.systemBarsBehavior = if (fullscreen)
+    controller.systemBarsBehavior = if (immersive)
       WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     else WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-    if (fullscreen) controller.hide(status) else controller.show(status)
-    if (mode == "immersive") controller.hide(navigation) else controller.show(navigation)
+    if (immersive) controller.hide(bars) else controller.show(bars)
   }
 
   private fun restoreBars() {

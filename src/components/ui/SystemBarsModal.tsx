@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../design-system/ThemeProvider';
 
-type BarMode = 'normal' | 'fullscreen' | 'immersive';
+type BarMode = 'normal' | 'immersive';
 const NativeDialogBars =
   Platform.OS === 'android'
     ? requireNativeComponent<ViewProps & { mode: BarMode; darkIcons: boolean }>(

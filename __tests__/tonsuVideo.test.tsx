@@ -697,6 +697,20 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
           .pointerEvents,
       ).toBe('box-none');
 
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe('normal');
+
+      // Settings keep the bars visible and use the existing playback surface.
+      await act(async () => {
+        tree.root.findByProps({ testID: 'video-settings' }).props.onPress();
+      });
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe('normal');
+      expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
+      await act(async () => {
+        tree.root
+          .findByProps({ testID: 'video-settings-close' })
+          .props.onPress();
+      });
+
       // Open Split-View Queue -> VideoSurfaceView stays mounted without recreation!
       await act(async () => {
         tree.root.findByProps({ testID: 'video-queue-toggle' }).props.onPress();
@@ -709,9 +723,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
       ).toBeDefined();
       expect(tree.root.findByType(VideoSurfaceView)).toBe(surfaceBefore);
       expect(playback.getQueue).toHaveBeenCalledWith(0, true);
-      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe(
-        'fullscreen',
-      );
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe('normal');
 
       // Close Split-View Queue -> VideoSurfaceView STILL preserved
       await act(async () => {
@@ -747,6 +759,7 @@ describe('VideoPlayerView fullscreen controls, split queue, and mode switching',
         tree.root.findByProps({ testID: 'video-controls-overlay' }).props
           .pointerEvents,
       ).toBe('box-none');
+      expect(tree.root.findByType(DialogSystemBars).props.mode).toBe('normal');
     } finally {
       await act(async () => tree.unmount());
     }
