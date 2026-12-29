@@ -16,6 +16,10 @@ Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation en
 
 `src/features/dashboard/scene/sceneArtwork.ts` registers vehicle identifiers and their existing showroom, road, departure, and startup artwork. Add a vehicle definition with matching assets to make it available in Settings. The current startup and departure layouts expect the existing camera and atlas geometry.
 
+## App Pairs shortcut
+
+**Appearance → Show App Pairs shortcut** controls the fixed shortcut in the dashboard dock and defaults to on. Your saved pairs remain accessible under **All Apps → App Pairs** when the shortcut is hidden. See [App Pairs](app-pairs.md).
+
 ## Driving Information
 
 The Dashboard tab controls the compass, elevation, and GPS status independently. All three are enabled by default during a drive, including for existing installations. Tap **GPS available** to see the estimated horizontal position accuracy in meters. The showroom reports GPS availability in its connectivity panel.

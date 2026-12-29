@@ -1,6 +1,6 @@
 # Android release guide
 
-The Android and npm versions are `1.0.0-beta.5`. Android `versionCode` is `1000005`. Increase `versionCode` for every later APK update. Keep `package.json`, `package-lock.json`, Android `versionName`, release notes filename, and tag aligned. The existing CI workflow remains independent of the tag release workflow.
+The Android and npm versions are `1.0.0-beta.6`. Android `versionCode` is `1000006`. Increase `versionCode` for every later APK update. Keep `package.json`, `package-lock.json`, Android `versionName`, release notes filename, and tag aligned. The existing CI workflow remains independent of the tag release workflow.
 
 ## One-time owner setup
 
@@ -30,18 +30,18 @@ cd android
 
 The APK is `android/app/build/outputs/apk/release/app-release.apk` relative to the repository root. With no release signing variables, Gradle can produce an **unsigned** APK for build verification; do not distribute it. A partial set of signing variables fails configuration. Never use the checked-in `debug.keystore` for the public beta.
 
-## Publish beta.5
+## Publish beta.6
 
 After reviewing the changes and confirming that the four GitHub Actions secrets are configured, run from the repository root on `main`:
 
 ```bash
-git add -- README.md __tests__/adaptiveDrivingAnimation.test.tsx android/app/build.gradle docs/release.md docs/releases/v1.0.0-beta.5.md package.json package-lock.json &&
-git commit -m "chore(release): prepare 1.0.0-beta.5" &&
+git add -- README.md android/app/build.gradle docs/app-pairs.md docs/audio-playback.md docs/customizable-dock.md docs/release.md docs/releases/v1.0.0-beta.6.md docs/roadmap.md docs/settings.md package.json package-lock.json &&
+git commit -m "chore(release): prepare 1.0.0-beta.6" &&
 git push origin main &&
-git tag -a v1.0.0-beta.5 -m "Tonsu Drive 1.0.0-beta.5" &&
-git push origin v1.0.0-beta.5
+git tag -a v1.0.0-beta.6 -m "Tonsu Drive 1.0.0-beta.6" &&
+git push origin v1.0.0-beta.6
 ```
 
-The tag triggers [Android Release](../.github/workflows/release.yml). It validates the tag against `package.json` and Android `versionName`, builds a signed APK, checks its signature, writes a SHA-256 checksum, and uploads both files to GitHub Releases with [these notes](releases/v1.0.0-beta.5.md). Beta tags are marked as pre-releases. Check the workflow result and download the published APK for installation before sharing the release link.
+The tag triggers [Android Release](../.github/workflows/release.yml). It validates the tag against `package.json` and Android `versionName`, builds a signed APK, checks its signature, writes a SHA-256 checksum, and uploads both files to GitHub Releases with [these notes](releases/v1.0.0-beta.6.md). Beta tags are marked as pre-releases. Check the workflow result and download the published APK for installation before sharing the release link.
 
-Keep the earlier beta tags and release notes intact. The [beta.5 notes](releases/v1.0.0-beta.5.md#orca-g3-checklist) list the remaining physical checks.
+Keep the earlier beta tags and release notes intact. The [beta.6 notes](releases/v1.0.0-beta.6.md#orca-g3-checklist) list the remaining physical checks.

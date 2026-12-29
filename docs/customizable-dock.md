@@ -33,13 +33,14 @@ Private SharedPreferences `dock`, key `configuration.v1`, stores a version 1 lis
 
 - Open All Apps, long-press an application, then choose Add to Dock. Pinned applications display Pinned. If all five slots are occupied, choose the slot to replace or cancel.
 - Tap an app in either the drawer or dock to launch it. Tonsu Video opens the local video library, where Resume is available for the current item.
+- Open [App Pairs](app-pairs.md) from the fixed dashboard shortcut or via **All Apps → App Pairs**. Set dock visibility under **Settings → Appearance → Show App Pairs shortcut**.
 - Move a pin by holding and dragging it. Drag it upward to remove it, or hold and release it to open its removal menu.
 - Restore dock defaults from the All Apps footer. See [Dock gestures](dock-interactions.md) for details.
 - Closing a modal keeps dashboard state. External launch/return does not remount the dashboard or deliberately replay startup.
 
 ## Safety and limitations
 
-Single external app launches use the existing Android launcher path. The debug app-pair probe retains its parking restriction for video-capable apps. On the built-in video path, the native surface gates video playback. Use visible playback on the emulator or while parked and follow any vehicle or OEM restrictions.
+Single external app launches use the existing Android launcher path. App Pairs exclude Tonsu Video and external apps identified as video-restricted. On the built-in video path, the native surface gates video playback. Use visible playback on the emulator or while parked and follow any vehicle or OEM restrictions.
 
 Only the current Android user is supported; managed/work-profile launching is outside v1. OEMs omitting category metadata may have no automatic local-player defaults and users can pin their real players manually. Icons are loaded in a single discovery snapshot; very large app inventories may benefit from a future paged icon cache. No custom player, installation, USB-triggered changes, or physical ORCA G3 compatibility claim is included.
 

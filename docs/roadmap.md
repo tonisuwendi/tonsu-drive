@@ -37,11 +37,16 @@ Features and milestones may change based on hardware testing, feedback, and tech
 
 ## Phase 4 — Android Integration
 
-- [ ] Discover installed applications
-- [ ] Launch external applications
-- [ ] Implement native Android bridge where needed
-- [ ] Handle app lifecycle and resume
-- [ ] Validate launcher behavior on physical hardware
+- [x] Discover installed applications
+- [x] Launch external applications
+- [x] Implement native Android bridge for application discovery and launch
+- [x] Handle app lifecycle and resume
+- [x] Implement native Android split-screen launch requests for App Pairs
+- [x] Manage up to five saved App Pairs from the dashboard dock or All Apps
+- [x] Add a configurable App Pairs dock shortcut
+- [x] Adapt Tonsu Music layouts to fullscreen and split-screen while retaining playback and UI state during resizing
+
+Phase 4 implementation is complete in beta.6. Physical validation continues in Phase 7. See the [App Pairs guide](app-pairs.md) and [Android 13 warm relaunch results](verification/app-pair-warm-relaunch.md).
 
 ## Phase 5 — Customization
 
@@ -68,6 +73,8 @@ Features and milestones may change based on hardware testing, feedback, and tech
 - [ ] Test cold boot
 - [ ] Verify reverse camera compatibility
 - [ ] Test rollback to stock launcher
+- [ ] Install the same-key signed beta.6 update and verify data retention
+- [ ] Verify cold and warm App Pair launches and Tonsu Music resizing and playback on the ORCA G3
 - [ ] Document compatibility results
 
 ## Phase 8 — Open-Source Release
@@ -83,7 +90,7 @@ Features and milestones may change based on hardware testing, feedback, and tech
 
 The Android HOME launcher behavior has been tested successfully on an emulator.
 
-Physical ORCA G3 compatibility has not yet been validated with the Tonsu Drive APK.
+Physical ORCA G3 verification for the beta.6 changes is pending.
 
 The initial physical device is an ORCA G3 based on the Allwinner T527 platform.
 

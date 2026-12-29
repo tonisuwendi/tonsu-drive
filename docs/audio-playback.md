@@ -55,6 +55,10 @@ Import `playback` from `src/features/playback/playback.ts` and `usePlaybackState
 
 A command returning `true` means the native service accepted it. Playback state reports actual progress, readiness, errors, and source recovery. Two copies of the same catalog item have different queue-entry IDs. Removing by queue-entry ID affects only that occurrence.
 
+## Tonsu Music in split-screen
+
+Tonsu Music adapts its layout to the available window width, from fullscreen to compact and narrow split-screen. Resizing within the same Music activity retains its active screen and UI state while the shared native player continues the current queue and playback. See [App Pairs](app-pairs.md) for native split-screen requests and Android's warm relaunch behavior.
+
 ## Emulator validation
 
 Use the existing Android 13 ORCA landscape emulator with `npm run android:orca`. The following commands create silent synthetic fixtures on a host with ffmpeg.
