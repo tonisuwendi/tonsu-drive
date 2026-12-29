@@ -1,5 +1,7 @@
 import { identity, type AppIdentity } from '../dock/model';
 
+export const MAX_APP_PAIRS = 5;
+
 export type AppPairLaunchResult =
   | 'requested'
   | 'first-requested'

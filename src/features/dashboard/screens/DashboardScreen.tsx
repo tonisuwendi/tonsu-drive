@@ -56,7 +56,8 @@ import {
 import { tripComputer } from '../../trip/trips';
 import { TonsuMusicScreen, type MusicTab } from '../../music/TonsuMusicScreen';
 import { TonsuVideoScreen } from '../../video/TonsuVideoScreen';
-import type { BuiltInAppId } from '../../dock/model';
+import { AppPairsPopup } from '../../app-pairs/AppPairsPopup';
+import type { BuiltInAppId, InstalledApp } from '../../dock/model';
 import type { VideoPlaybackRequest } from '../../playback/playback';
 
 const previewTrackDuration = 251;
@@ -224,6 +225,9 @@ export function DashboardScreen({
   }>({ open: false, player: false, autoSwitch: false });
   const visualsVisible = useVisualVisibility();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [appPairsOpen, setAppPairsOpen] = useState(false);
+  const [appPairsInitialApps, setAppPairsInitialApps] =
+    useState<InstalledApp[]>();
   const covered = settingsOpen || !!tripTab || musicOpen || videoState.open;
   const dashboardVisible = visualsVisible && !covered && !drawerOpen;
   const openTrip = useCallback((tab: TripTab) => {
@@ -281,6 +285,19 @@ export function DashboardScreen({
   const closeTonsuVideo = useCallback(() => {
     setVideoState({ open: false, player: false, autoSwitch: false });
   }, []);
+  const openAppPairs = useCallback((initialApps?: InstalledApp[]) => {
+    setSettingsOpen(false);
+    setTripTab(undefined);
+    setMusicOpen(false);
+    setMusicInitialTab(undefined);
+    setVideoState({ open: false, player: false, autoSwitch: false });
+    setDrawerOpen(false);
+    if (initialApps && initialApps.length > 0) {
+      setAppPairsInitialApps(initialApps);
+    }
+    setAppPairsOpen(true);
+  }, []);
+  const closeAppPairs = useCallback(() => setAppPairsOpen(false), []);
   useEffect(() => {
     const home = DeviceEventEmitter.addListener('TonsuLauncherHome', () => {
       setSettingsOpen(false);
@@ -289,17 +306,18 @@ export function DashboardScreen({
       setMusicInitialTab(undefined);
       setVideoState({ open: false, player: false, autoSwitch: false });
       setDrawerOpen(false);
+      setAppPairsOpen(false);
     });
     return () => home.remove();
   }, []);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (covered) return false;
+      if (covered || appPairsOpen) return false;
       if (drawerOpen) setDrawerOpen(false);
       return true;
     });
     return () => back.remove();
-  }, [covered, drawerOpen]);
+  }, [appPairsOpen, covered, drawerOpen]);
   const openWatchVideoFromMusic = useCallback(() => {
     openTonsuVideo(true, true);
   }, [openTonsuVideo]);
@@ -548,8 +566,10 @@ export function DashboardScreen({
         onStartupAssetError={assetFailed}
       />
       <Animated.View
-        pointerEvents={isPlaying ? 'none' : 'box-none'}
-        importantForAccessibility={isPlaying ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={isPlaying || appPairsOpen ? 'none' : 'box-none'}
+        importantForAccessibility={
+          isPlaying || appPairsOpen ? 'no-hide-descendants' : 'auto'
+        }
         style={[
           styles.hud,
           covered && styles.covered,
@@ -707,6 +727,7 @@ export function DashboardScreen({
             onDrawerVisibilityChange={setDrawerOpen}
             onOpenSettings={openSettings}
             onOpenBuiltIn={openBuiltInApp}
+            onOpenAppPairs={openAppPairs}
           />
         </Animated.View>
         {available >= 840 && drivePreview}
@@ -749,6 +770,11 @@ export function DashboardScreen({
           onOpenMusicNowPlaying={openMusicNowPlaying}
         />
       )}
+      <AppPairsPopup
+        visible={appPairsOpen}
+        onClose={closeAppPairs}
+        initialApps={appPairsInitialApps}
+      />
       <StartupOverlay
         progress={progress}
         isPlaying={isPlaying}

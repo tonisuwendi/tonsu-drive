@@ -7,7 +7,11 @@ import {
   createAppPairStore,
   launchAppPair,
 } from '../src/features/app-pairs/appPairs';
-import { decodeAppPairs } from '../src/features/app-pairs/model';
+import {
+  MAX_APP_PAIRS,
+  decodeAppPairs,
+  encodeAppPairs,
+} from '../src/features/app-pairs/model';
 import { launcher } from '../src/features/dock/applications';
 
 const maps = {
@@ -114,4 +118,37 @@ test('passes only app identities to native in launch order and preserves its res
     'first-requested',
   );
   expect(launch).toHaveBeenCalledWith(maps, music);
+});
+
+test('enforces the five-pair creation limit without deleting pre-existing pairs above the limit', async () => {
+  const { store, storage } = setup();
+  for (let i = 0; i < MAX_APP_PAIRS; i++) {
+    await store.create({ ...draft, name: `Pair ${i + 1}` });
+  }
+  storage.writeAppPairs.mockClear();
+  await expect(store.create({ ...draft, name: 'Sixth' })).rejects.toThrow(
+    `up to ${MAX_APP_PAIRS} App Pairs`,
+  );
+  expect(storage.writeAppPairs).not.toHaveBeenCalled();
+
+  const existingSix = Array.from({ length: 6 }, (_, i) => ({
+    id: `existing-${i + 1}`,
+    name: `Existing ${i + 1}`,
+    first: maps,
+    second: music,
+  }));
+  const { store: overLimitStore, storage: overLimitStorage } = setup(
+    encodeAppPairs(existingSix),
+  );
+  await expect(overLimitStore.list()).resolves.toHaveLength(6);
+  expect(overLimitStorage.writeAppPairs).not.toHaveBeenCalled();
+  await expect(
+    overLimitStore.create({ ...draft, name: 'Seventh' }),
+  ).rejects.toThrow(`up to ${MAX_APP_PAIRS} App Pairs`);
+  await expect(
+    overLimitStore.update('existing-1', { ...draft, name: 'Renamed' }),
+  ).resolves.toMatchObject({ id: 'existing-1', name: 'Renamed' });
+  await expect(overLimitStore.move('existing-6', 0)).resolves.toBe(true);
+  await expect(overLimitStore.delete('existing-6')).resolves.toBe(true);
+  await expect(overLimitStore.list()).resolves.toHaveLength(5);
 });

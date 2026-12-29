@@ -16,6 +16,7 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { GlassPanel } from '../dashboard/components/GlassPanel';
 import { HudIcon } from '../dashboard/components/HudIcon';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
+import { SplitPaneIcon } from '../app-pairs/AppPairVisuals';
 import { AppIcon } from './AppIcon';
 import { launchApp } from './applications';
 import {
@@ -76,11 +77,13 @@ export function DockScreens({
   close,
   dock,
   onOpenBuiltIn,
+  onOpenAppPairs,
 }: {
   screen: 'apps' | null;
   close: () => void;
   dock: DockController;
   onOpenBuiltIn?: (id: BuiltInAppId) => void;
+  onOpenAppPairs?: () => void;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -184,6 +187,30 @@ export function DockScreens({
                   <Action label="Clear" onPress={() => setQuery('')} />
                 )}
               </GlassPanel>
+            )}
+            {screen === 'apps' && onOpenAppPairs && (
+              <Pressable
+                testID="all-apps-open-app-pairs"
+                accessibilityRole="button"
+                accessibilityLabel="App Pairs"
+                onPress={() => {
+                  dismiss();
+                  onOpenAppPairs();
+                }}
+                style={({ pressed }) => [
+                  styles.appPairsAction,
+                  {
+                    backgroundColor: colors.glassHighlight,
+                    borderColor: colors.glassBorderActive,
+                    opacity: pressed ? 0.6 : 1,
+                  },
+                ]}
+              >
+                <SplitPaneIcon size={18} color={colors.accent} />
+                <AppText variant="label" style={{ color: colors.accent }}>
+                  App Pairs
+                </AppText>
+              </Pressable>
             )}
             {screen === 'apps' && <HeaderClock />}
             <Action label="Close" onPress={dismiss} />
@@ -418,6 +445,17 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  appPairsAction: {
+    minHeight: 48,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 24,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
   },
   grid: { paddingVertical: 12, flexGrow: 1 },
   tile: {

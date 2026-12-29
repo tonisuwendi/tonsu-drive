@@ -1,6 +1,7 @@
 import { launcher } from '../dock/applications';
 import { identity, type AppIdentity } from '../dock/model';
 import {
+  MAX_APP_PAIRS,
   decodeAppPairs,
   encodeAppPairs,
   validateAppPair,
@@ -51,6 +52,9 @@ export function createAppPairStore(storage: AppPairStorage) {
     create: (draft: AppPairDraft) =>
       enqueue(async () => {
         const pairs = await read();
+        if (pairs.length >= MAX_APP_PAIRS) {
+          throw new Error(`You can save up to ${MAX_APP_PAIRS} App Pairs.`);
+        }
         const prefix = `pair-${Date.now().toString(36)}-${Math.random()
           .toString(36)
           .slice(2)}`;

@@ -17,6 +17,7 @@ import {
   dockSlots,
   systemShortcuts,
   type BuiltInAppId,
+  type InstalledApp,
 } from '../../dock/model';
 import { useDock } from '../../dock/useDock';
 import { GlassPanel } from './GlassPanel';
@@ -29,6 +30,7 @@ export function DockBar({
   onOpenSettings,
   onDrawerVisibilityChange,
   onOpenBuiltIn,
+  onOpenAppPairs,
 }: {
   compact: boolean;
   availableWidth?: number;
@@ -36,6 +38,7 @@ export function DockBar({
   onDrawerVisibilityChange?: (visible: boolean) => void;
   onOpenSettings: () => void;
   onOpenBuiltIn?: (id: BuiltInAppId) => void;
+  onOpenAppPairs?: (apps: InstalledApp[]) => void;
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -143,6 +146,9 @@ export function DockBar({
         close={() => setScreen(null)}
         dock={dock}
         onOpenBuiltIn={onOpenBuiltIn}
+        onOpenAppPairs={
+          onOpenAppPairs ? () => onOpenAppPairs(dock.apps) : undefined
+        }
       />
     </>
   );

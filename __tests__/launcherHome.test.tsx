@@ -81,8 +81,18 @@ test('Android Home closes Settings and Music without remounting the dashboard', 
         .props.onPress(),
     );
     expect(tree!.root.findByType(DockScreens).props.screen).toBe('apps');
-    await act(async () => DeviceEventEmitter.emit('TonsuLauncherHome'));
+    await act(async () =>
+      tree!.root
+        .findByProps({ testID: 'all-apps-open-app-pairs' })
+        .props.onPress(),
+    );
     expect(tree!.root.findByType(DockScreens).props.screen).toBeNull();
+    expect(tree!.root.findByProps({ testID: 'app-pairs-popup' })).toBeDefined();
+    await act(async () => DeviceEventEmitter.emit('TonsuLauncherHome'));
+    expect(
+      tree!.root.findAllByProps({ testID: 'app-pairs-popup' }),
+    ).toHaveLength(0);
+    expect(tree!.root.findByType(DashboardScreen)).toBe(dashboard);
   } finally {
     await act(async () => tree?.unmount());
   }
