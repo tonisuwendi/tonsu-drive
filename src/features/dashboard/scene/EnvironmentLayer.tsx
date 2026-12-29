@@ -60,7 +60,7 @@ export const EnvironmentLayer = memo(function RoadScene({
       }
     };
 
-    if (!active) {
+    if (!active || !driving) {
       motion.resetMotion();
       stopLoop();
       return;
@@ -84,8 +84,11 @@ export const EnvironmentLayer = memo(function RoadScene({
 
     const tick = () => {
       rafRef.current = null;
+      const previousPhase = motion.phase;
       motion.advance(monotonicNow());
-      progress.setValue(motion.phase);
+      if (motion.phase !== previousPhase) {
+        progress.setValue(motion.phase);
+      }
       if (motion.needsNextFrame()) {
         rafRef.current = requestAnimationFrame(tick);
       }
@@ -97,6 +100,7 @@ export const EnvironmentLayer = memo(function RoadScene({
   }, [
     useNativeRoad,
     active,
+    driving,
     speedKmh,
     previewStart,
     reduced,
@@ -138,6 +142,43 @@ export const EnvironmentLayer = memo(function RoadScene({
     };
   }, [departure.progress]);
 
+  const fallbackStripes = useMemo(() => {
+    if (useNativeRoad) return null;
+    return phases.flatMap(offset => {
+      const phase = Animated.modulo(Animated.add(progress, offset), 1);
+      const distance = phase.interpolate({
+        inputRange: samples,
+        outputRange: distances,
+      });
+      const opacity = phase.interpolate({
+        inputRange: [0, 0.12, 0.87, 1],
+        outputRange: [0, 0.48, 0.85, 0],
+      });
+      return [-1, 1].map(side => ({
+        key: `${offset}-${side}`,
+        style: [
+          styles.stripe,
+          {
+            opacity,
+            height: length,
+            top: horizon - length / 2,
+            transform: [
+              {
+                translateX: Animated.multiply(
+                  distance,
+                  side * imageWidth * 1.12,
+                ),
+              },
+              { translateY: Animated.multiply(distance, imageHeight) },
+              { rotate: side === 1 ? '-63.3deg' : '63.3deg' },
+              { scale: Animated.multiply(distance, 2.4) },
+            ],
+          },
+        ],
+      }));
+    });
+  }, [useNativeRoad, progress, length, horizon, imageWidth, imageHeight]);
+
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.Image
@@ -173,41 +214,9 @@ export const EnvironmentLayer = memo(function RoadScene({
             importantForAccessibility="no"
           />
         ) : (
-          phases.map(offset => {
-            const phase = Animated.modulo(Animated.add(progress, offset), 1);
-            const distance = phase.interpolate({
-              inputRange: samples,
-              outputRange: distances,
-            });
-            const opacity = phase.interpolate({
-              inputRange: [0, 0.12, 0.87, 1],
-              outputRange: [0, 0.48, 0.85, 0],
-            });
-            return [-1, 1].map(side => (
-              <Animated.View
-                key={offset + '-' + side}
-                style={[
-                  styles.stripe,
-                  {
-                    opacity,
-                    height: length,
-                    top: horizon - length / 2,
-                    transform: [
-                      {
-                        translateX: Animated.multiply(
-                          distance,
-                          side * imageWidth * 1.12,
-                        ),
-                      },
-                      { translateY: Animated.multiply(distance, imageHeight) },
-                      { rotate: side === 1 ? '-63.3deg' : '63.3deg' },
-                      { scale: Animated.multiply(distance, 2.4) },
-                    ],
-                  },
-                ]}
-              />
-            ));
-          })
+          fallbackStripes?.map(stripe => (
+            <Animated.View key={stripe.key} style={stripe.style} />
+          ))
         )}
       </Animated.View>
     </View>

@@ -104,8 +104,8 @@ describe('Adaptive driving animation integration', () => {
     });
   };
 
-  const emitFix = async (kmh: number | null) => {
-    await advance(1000);
+  const emitFix = async (kmh: number | null, stepMs = 1000) => {
+    await advance(stepMs);
     const receivedAt = monotonicNow();
     if (kmh === null) {
       source.status = 'unavailable';
@@ -135,52 +135,50 @@ describe('Adaptive driving animation integration', () => {
     expect(env().props.active).toBe(false);
 
     // 2s of >= 3 km/h confirms movement and enters transitioning -> driving.
-    await emitFix(10);
+    await emitFix(10, 100);
     expect(stage().props.speedKmh).toBeNull();
-    await emitFix(10);
-    await emitFix(10);
+    await emitFix(10, 2000);
     expect(stage().props.scene.phase).toBe('transitioning');
     expect(stage().props.speedKmh).toBe(10);
     expect(env().props.active).toBe(true);
 
-    await advance(3000);
+    // Departure fallback timeout settles after 1500 ms when textures are not loaded in Jest.
+    await advance(1500);
     expect(stage().props.scene.phase).toBe('driving');
     expect(stage().props.speedKmh).toBe(10);
 
     // Representative speed changes propagate to EnvironmentLayer without unmounting it.
     const envInstance = env();
     for (const kmh of [20, 40, 80, 120, 60, 15]) {
-      await emitFix(kmh);
+      await emitFix(kmh, 100);
       expect(env()).toBe(envInstance);
       expect(env().props.speedKmh).toBe(kmh);
       expect(env().props.active).toBe(true);
     }
 
     // Stale / unavailable GPS while remaining in Driving clears road speed target.
-    await emitFix(null);
+    await emitFix(null, 100);
     expect(stage().props.scene.phase).toBe('driving');
     expect(env().props.speedKmh).toBeNull();
 
     // Fresh movement resumes speed updates.
-    await emitFix(40);
-    await emitFix(40);
-    await emitFix(40);
+    await emitFix(40, 100);
     expect(env().props.speedKmh).toBe(40);
 
     // Stationary vehicle while remaining in Driving mode clears road speed target.
-    await emitFix(0);
+    await emitFix(0, 100);
     expect(stage().props.scene).toEqual({
       phase: 'driving',
       motion: 'stopped',
     });
     expect(env().props.speedKmh).toBeNull();
 
-    // Continuous 60s stop returns to Showroom and deactivates road animation.
-    for (let s = 0; s < 60; s++) await emitFix(0);
+    // Continuous 60s stop (overlapping 3s validity windows) returns to Showroom and deactivates road animation.
+    for (let step = 0; step < 24; step++) await emitFix(0, 2500);
     expect(stage().props.scene.phase).toBe('returning');
     expect(env().props.speedKmh).toBeNull();
 
-    await advance(1000);
+    await advance(700);
     expect(stage().props.scene.phase).toBe('showroom');
     expect(env().props.active).toBe(false);
     expect(env().props.speedKmh).toBeNull();
@@ -218,10 +216,9 @@ describe('Adaptive driving animation integration', () => {
       tree = create(screen());
     });
 
-    await emitFix(40);
-    await emitFix(40);
-    await emitFix(40);
-    await advance(3000);
+    await emitFix(40, 100);
+    await emitFix(40, 2000);
+    await advance(1500);
 
     const env = () => tree!.root.findByType(RoadScene);
     expect(env().props.visible).toBe(true);
@@ -259,7 +256,7 @@ describe('Adaptive driving animation integration', () => {
         .findByProps({ testID: 'start-driving-preview' })
         .props.onPress();
     });
-    await advance(3000);
+    await advance(1500);
 
     const env = tree!.root.findByType(RoadScene);
     expect(env.props.previewStart).toEqual(expect.any(Number));
@@ -303,7 +300,7 @@ describe('Adaptive driving animation integration', () => {
     const framesAtStart = rafSpy.mock.calls.length;
     expect(framesAtStart).toBeGreaterThan(0);
 
-    await advance(1500);
+    await advance(300);
     const framesAfter20 = rafSpy.mock.calls.length;
     expect(framesAfter20).toBeGreaterThan(framesAtStart);
 
@@ -312,27 +309,27 @@ describe('Adaptive driving animation integration', () => {
       tree!.update(renderEnv({ active: true, speedKmh: 80 }));
     });
     expect(rafSpy.mock.calls.length).toBe(framesAfter20);
-    await advance(1000);
+    await advance(300);
 
     // Hiding the dashboard stops scheduling frames immediately.
     await act(async () => {
       tree!.update(renderEnv({ active: true, speedKmh: 80, visible: false }));
     });
     const framesWhenHidden = rafSpy.mock.calls.length;
-    await advance(1000);
+    await advance(300);
     expect(rafSpy.mock.calls.length).toBe(framesWhenHidden);
 
     // Returning to visible resumes, then stale/null GPS decelerates to 0 and halts frames.
     await act(async () => {
       tree!.update(renderEnv({ active: true, speedKmh: 80, visible: true }));
     });
-    await advance(200);
+    await advance(100);
     await act(async () => {
       tree!.update(renderEnv({ active: true, speedKmh: null, visible: true }));
     });
-    await advance(3000);
+    await advance(2500);
     const framesAfterStop = rafSpy.mock.calls.length;
-    await advance(1000);
+    await advance(300);
     expect(rafSpy.mock.calls.length).toBe(framesAfterStop);
   });
 
@@ -406,9 +403,8 @@ describe('Adaptive driving animation integration', () => {
       // Trigger Showroom -> Driving via validated GPS speed.
       timingSpy.mockClear();
       rafSpy.mockClear();
-      await emitFix(40);
-      await emitFix(40);
-      await emitFix(40);
+      await emitFix(40, 100);
+      await emitFix(40, 2000);
 
       const stage = () => tree!.root.findByType(VehicleStage);
       const env = () => tree!.root.findByType(RoadScene);
@@ -423,7 +419,7 @@ describe('Adaptive driving animation integration', () => {
 
       if (expectDepartureScene) {
         expect(stage().props.scene.phase).toBe('transitioning');
-        await advance(3000);
+        await advance(1500);
       }
       expect(stage().props.scene.phase).toBe('driving');
 
@@ -433,7 +429,7 @@ describe('Adaptive driving animation integration', () => {
         systemReduced,
       );
       const framesBeforeCruise = rafSpy.mock.calls.length;
-      await advance(500);
+      await advance(200);
       if (expectRoadRuns) {
         expect(rafSpy.mock.calls.length).toBeGreaterThan(framesBeforeCruise);
       } else {
@@ -441,20 +437,21 @@ describe('Adaptive driving animation integration', () => {
       }
 
       // Stationary stop + stale GPS still stop road animation even when override is ON.
-      await emitFix(null);
-      await advance(3000);
+      await emitFix(null, 100);
+      await advance(2500);
       const framesAfterStale = rafSpy.mock.calls.length;
-      await advance(500);
+      await advance(200);
       expect(rafSpy.mock.calls.length).toBe(framesAfterStale);
 
       // Return to Showroom uses 700ms fade when allowed, 0ms when reduced without override.
       timingSpy.mockClear();
-      for (let s = 0; s <= 60; s++) await emitFix(0);
+      await emitFix(0, 100);
+      for (let step = 0; step < 24; step++) await emitFix(0, 2500);
       const returnDurations = timingSpy.mock.calls.map(
         ([, config]) => (config as { duration?: number }).duration,
       );
       expect(returnDurations).toContain(expectReturnDuration);
-      await advance(1000);
+      await advance(700);
       expect(stage().props.scene.phase).toBe('showroom');
     },
   );
