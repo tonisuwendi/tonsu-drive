@@ -8,6 +8,8 @@ import {
 import { dockAppearance } from '../src/features/dock/appearance';
 import {
   decodePreferences,
+  defaultPreferences,
+  encodePreferences,
   resolveTheme,
   themeOptions,
 } from '../src/features/settings/preferences';
@@ -29,21 +31,23 @@ test.each([
       );
       for (const { value: dockSize } of dockIconSizes) {
         for (const labels of [false, true]) {
-          const dock = dockAppearance(
-            dockSize,
-            composition.compact,
-            labels,
-            hudWidth,
-            7,
-          );
-          expect(
-            dock.width * 7 + (composition.compact ? 11 : 21),
-          ).toBeLessThanOrEqual(hudWidth);
-          expect(dock.width).toBeGreaterThanOrEqual(48);
-          expect(dock.height).toBeGreaterThanOrEqual(48);
-          expect(dock.height).toBeGreaterThanOrEqual(
-            dock.icon + (labels ? 16 : 0),
-          );
+          for (const itemCount of [7, 8]) {
+            const dock = dockAppearance(
+              dockSize,
+              composition.compact,
+              labels,
+              hudWidth,
+              itemCount,
+            );
+            expect(
+              dock.width * itemCount + (composition.compact ? 11 : 21),
+            ).toBeLessThanOrEqual(hudWidth);
+            expect(dock.width).toBeGreaterThanOrEqual(48);
+            expect(dock.height).toBeGreaterThanOrEqual(48);
+            expect(dock.height).toBeGreaterThanOrEqual(
+              dock.icon + (labels ? 16 : 0),
+            );
+          }
         }
       }
     }
@@ -98,3 +102,25 @@ test.each(speedometerStyles.map(option => option.value))(
     }
   },
 );
+
+test('missing showAppPairsDockShortcut defaults to true without resetting other preferences', () => {
+  const legacy = JSON.stringify({
+    version: 1,
+    theme: 'light',
+    dockIconSize: 'large',
+    dockLabelsVisible: true,
+    accentColor: 'cyan',
+  });
+  const decoded = decodePreferences(legacy);
+  expect(decoded.showAppPairsDockShortcut).toBe(true);
+  expect(decoded.theme).toBe('light');
+  expect(decoded.dockIconSize).toBe('large');
+  expect(decoded.dockLabelsVisible).toBe(true);
+  expect(decoded.accentColor).toBe('cyan');
+
+  const disabled = encodePreferences({
+    ...defaultPreferences,
+    showAppPairsDockShortcut: false,
+  });
+  expect(decodePreferences(disabled).showAppPairsDockShortcut).toBe(false);
+});

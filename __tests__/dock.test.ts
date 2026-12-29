@@ -149,6 +149,7 @@ test('preferences survive restart, distinguish empty from uninitialized, dedupli
 test('system shortcuts remain separate and permanent after clearing user pins', () => {
   expect(removeApp([maps], maps.componentName)).toEqual([]);
   expect(systemShortcuts).toEqual([
+    { kind: 'system', id: 'app-pairs' },
     { kind: 'system', id: 'apps' },
     { kind: 'system', id: 'settings' },
   ]);

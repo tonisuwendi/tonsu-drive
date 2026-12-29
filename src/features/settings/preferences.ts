@@ -38,6 +38,7 @@ type DashboardPreferences = {
   accentColor: AccentColor;
   dockIconSize: DockIconSize;
   dockLabelsVisible: boolean;
+  showAppPairsDockShortcut: boolean;
   showCompass: boolean;
   showElevation: boolean;
   showGpsStatus: boolean;
@@ -49,6 +50,7 @@ export const defaultDashboardPreferences: DashboardPreferences = {
   accentColor: 'blue',
   dockIconSize: 'standard',
   dockLabelsVisible: false,
+  showAppPairsDockShortcut: true,
   showCompass: true,
   showElevation: true,
   showGpsStatus: true,
@@ -149,6 +151,11 @@ export function decodeLauncherSnapshot(raw: string | null): {
         [true, false],
         saved.dockLabelsVisible,
         defaultDashboardPreferences.dockLabelsVisible,
+      ),
+      showAppPairsDockShortcut: option(
+        [true, false],
+        saved.showAppPairsDockShortcut,
+        defaultDashboardPreferences.showAppPairsDockShortcut,
       ),
       showCompass: option(
         [true, false],

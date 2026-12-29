@@ -20,6 +20,7 @@ import {
   type InstalledApp,
 } from '../../dock/model';
 import { useDock } from '../../dock/useDock';
+import { SplitPaneIcon } from '../../app-pairs/AppPairVisuals';
 import { GlassPanel } from './GlassPanel';
 import { HudIcon } from './HudIcon';
 
@@ -56,12 +57,15 @@ export function DockBar({
     [onDrawerVisibilityChange, screen],
   );
   const apps = availablePins(dock.pins, dock.apps);
+  const shortcuts = preferences.showAppPairsDockShortcut
+    ? systemShortcuts
+    : systemShortcuts.filter(item => item.id !== 'app-pairs');
   const appearance = dockAppearance(
     preferences.dockIconSize,
     compact,
     preferences.dockLabelsVisible,
     availableWidth ?? width,
-    Math.min(apps.length, dockSlots) + systemShortcuts.length,
+    Math.min(apps.length, dockSlots) + shortcuts.length,
   );
   const itemStyle = [
     styles.item,
@@ -98,47 +102,72 @@ export function DockBar({
             },
           ]}
         >
-          {systemShortcuts.map(item => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={
-                item.id === 'apps' ? 'All Apps' : 'Tonsu Drive Settings'
-              }
-              onPress={
-                item.id === 'settings'
-                  ? onOpenSettings
-                  : () => {
-                      dock.refresh();
-                      setScreen('apps');
-                    }
-              }
-              style={({ pressed }) => [...itemStyle, pressed && styles.pressed]}
-            >
-              <View
-                style={[
-                  styles.icon,
-                  appearance.showLabels && { height: appearance.icon },
+          {shortcuts.map(item => {
+            const label =
+              item.id === 'app-pairs'
+                ? 'App Pairs'
+                : item.id === 'apps'
+                ? 'All Apps'
+                : 'Settings';
+            const accessibilityLabel =
+              item.id === 'settings' ? 'Tonsu Drive Settings' : label;
+            const onPress =
+              item.id === 'app-pairs'
+                ? () => onOpenAppPairs?.(dock.apps)
+                : item.id === 'settings'
+                ? onOpenSettings
+                : () => {
+                    dock.refresh();
+                    setScreen('apps');
+                  };
+            return (
+              <Pressable
+                key={item.id}
+                testID={
+                  item.id === 'app-pairs'
+                    ? 'dock-app-pairs-shortcut'
+                    : undefined
+                }
+                accessibilityRole="button"
+                accessibilityLabel={accessibilityLabel}
+                onPress={onPress}
+                style={({ pressed }) => [
+                  ...itemStyle,
+                  pressed && styles.pressed,
                 ]}
               >
-                <HudIcon
-                  name={item.id}
-                  size={appearance.systemIcon}
-                  color={colors.textPrimary}
-                />
-              </View>
-              {appearance.showLabels && (
-                <AppText
-                  variant="caption"
-                  style={styles.label}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
+                <View
+                  style={[
+                    styles.icon,
+                    appearance.showLabels && { height: appearance.icon },
+                  ]}
                 >
-                  {item.id === 'apps' ? 'All Apps' : 'Settings'}
-                </AppText>
-              )}
-            </Pressable>
-          ))}
+                  {item.id === 'app-pairs' ? (
+                    <SplitPaneIcon
+                      size={appearance.systemIcon}
+                      color={colors.textPrimary}
+                    />
+                  ) : (
+                    <HudIcon
+                      name={item.id}
+                      size={appearance.systemIcon}
+                      color={colors.textPrimary}
+                    />
+                  )}
+                </View>
+                {appearance.showLabels && (
+                  <AppText
+                    variant="caption"
+                    style={styles.label}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {label}
+                  </AppText>
+                )}
+              </Pressable>
+            );
+          })}
         </View>
       </GlassPanel>
       <DockScreens

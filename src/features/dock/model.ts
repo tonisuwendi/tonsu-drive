@@ -35,9 +35,13 @@ export type InstalledApp = ExternalInstalledApp | BuiltInApp;
 
 export const dockSlots = 5;
 
-export type SystemShortcut = { kind: 'system'; id: 'apps' | 'settings' };
+export type SystemShortcut = {
+  kind: 'system';
+  id: 'app-pairs' | 'apps' | 'settings';
+};
 
 export const systemShortcuts: readonly SystemShortcut[] = [
+  { kind: 'system', id: 'app-pairs' },
   { kind: 'system', id: 'apps' },
   { kind: 'system', id: 'settings' },
 ];

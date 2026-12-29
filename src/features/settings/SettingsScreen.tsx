@@ -171,6 +171,12 @@ function AppearanceSettings() {
         value={preferences.dockLabelsVisible ? 'show' : 'hide'}
         onChange={value => setPreference('dockLabelsVisible', value === 'show')}
       />
+      <SwitchRow
+        label="Show App Pairs shortcut"
+        detail="Quick access to saved App Pairs from the dock."
+        value={preferences.showAppPairsDockShortcut}
+        onChange={value => setPreference('showAppPairsDockShortcut', value)}
+      />
     </SettingsGroup>
   );
 }
