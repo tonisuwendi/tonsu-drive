@@ -40,6 +40,7 @@ export function useStartupAnimation(
   playOnStartup = true,
   replayOnMount = false,
   forceStartupAnimation = false,
+  visible = true,
 ) {
   const autoPlay = useRef(
     Boolean(transition) &&
@@ -66,6 +67,7 @@ export function useStartupAnimation(
   const run = useRef(0);
   const playing = useRef(autoPlay);
   const ready = useRef(new Set<StartupAsset>()).current;
+  const showroomFailed = useRef(false);
   const pending = useRef<number | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(false);
@@ -99,6 +101,7 @@ export function useStartupAnimation(
     if (currentAssets.current === assets) return;
     currentAssets.current = assets;
     ready.clear();
+    showroomFailed.current = false;
     if (playing.current) finish('Skipped: startup artwork changed');
     else progress.setValue(transition?.duration ?? 0);
   }, [assets, finish, progress, ready, transition]);
@@ -108,13 +111,13 @@ export function useStartupAnimation(
   const startIfReady = useCallback(() => {
     const id = pending.current;
     const config = currentAssets.current.transition;
-    if (
-      id === null ||
-      !config ||
-      !startupAssets(config).every(asset => ready.has(asset))
-    )
+    if (id === null || !config || !mounted.current || run.current !== id)
       return;
-    if (!mounted.current || run.current !== id) return;
+    if (showroomFailed.current) {
+      finish('Skipped: startup image failed to load');
+      return;
+    }
+    if (!startupAssets(config).every(asset => ready.has(asset))) return;
     pending.current = null;
     clearTimeout(timeout.current);
     timeout.current = undefined;
@@ -148,10 +151,22 @@ export function useStartupAnimation(
     },
     [assets, ready, startIfReady, transition],
   );
-  const assetFailed = useCallback(() => {
-    if (playing.current && currentAssets.current === assets)
-      finish('Skipped: startup image failed to load');
-  }, [assets, finish]);
+  const assetUnready = useCallback(
+    (asset: StartupAsset) => {
+      if (currentAssets.current !== assets) return;
+      ready.delete(asset);
+      if (asset === 'showroom') showroomFailed.current = false;
+    },
+    [assets, ready],
+  );
+  const assetFailed = useCallback(
+    (asset?: StartupAsset) => {
+      if (currentAssets.current !== assets) return;
+      if (asset === 'showroom') showroomFailed.current = true;
+      if (playing.current) finish('Skipped: startup image failed to load');
+    },
+    [assets, finish],
+  );
 
   const begin = useCallback(
     (trigger: 'startup' | 'replay', force: boolean) => {
@@ -245,5 +260,19 @@ export function useStartupAnimation(
     };
   }, [autoPlay, begin, cancel, finish, initialForce, initialTrigger]);
 
-  return { progress, isPlaying, skip, replay, status, assetReady, assetFailed };
+  useEffect(() => {
+    if (!visible && isPlaying && playing.current)
+      finish('Skipped: dashboard left view');
+  }, [finish, isPlaying, visible]);
+
+  return {
+    progress,
+    isPlaying,
+    skip,
+    replay,
+    status,
+    assetReady,
+    assetUnready,
+    assetFailed,
+  };
 }

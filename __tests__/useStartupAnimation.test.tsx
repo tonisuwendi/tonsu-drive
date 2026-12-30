@@ -247,6 +247,29 @@ test('switching profiles clears readiness and ignores callbacks from old artwork
   expect(intro.status.result).toBe('Playing');
 });
 
+test('a showroom remount requires fresh image readiness and a known error skips replay', async () => {
+  await act(async () => {
+    tree = create(<Probe vehicle={fade} enabled={false} />);
+  });
+  await act(async () => intro.assetReady('showroom'));
+  await act(async () => {
+    intro.assetUnready('showroom');
+    intro.replay();
+  });
+  expect(intro.status.result).toBe('Preparing');
+  await act(async () => intro.assetFailed('showroom'));
+  expect(intro.status.result).toBe('Skipped: startup image failed to load');
+  await act(async () => intro.replay());
+  expect(intro.status.result).toBe('Skipped: startup image failed to load');
+  await act(async () => {
+    intro.assetUnready('showroom');
+    intro.replay();
+  });
+  expect(intro.status.result).toBe('Preparing');
+  await act(async () => intro.assetReady('showroom'));
+  expect(intro.status.result).toBe('Playing');
+});
+
 test('a vehicle without startup capability opens and replays without waiting', async () => {
   await act(async () => {
     tree = create(<Probe vehicle={{ id: 'fixture' }} replayOnMount />);

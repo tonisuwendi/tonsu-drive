@@ -9,7 +9,20 @@ export type VehicleBranding = {
   emblem?: ImageSourcePropType;
 };
 
-type LightingLayer = {
+export type ArtworkBounds = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ArtworkLayer = {
+  source: ImageSourcePropType;
+  // Fractions of the uncropped scene artwork.
+  bounds: ArtworkBounds;
+};
+
+export type LightingLayer = ArtworkLayer & {
   kind:
     | 'headlight-emission'
     | 'taillight-emission'
@@ -17,16 +30,12 @@ type LightingLayer = {
     | 'ground-reflection'
     | 'body-illumination'
     | 'ambient-sweep';
-  source: ImageSourcePropType;
-  // Fractions of the uncropped scene artwork. Apply the same cover crop
-  // and camera transform as the scene when positioning these bounds.
-  bounds: { x: number; y: number; width: number; height: number };
   // Layers with the same channel use a shared animation clock and intensity.
   channel: string;
   maxOpacity?: number;
 };
 
-type LightingScene = {
+export type LightingScene = {
   // Optional unlit base artwork used by lighting playback so overlays can
   // animate cleanly from 0% to 100% without doubling illumination.
   base?: ImageSourcePropType;
@@ -56,7 +65,25 @@ export type RushStartup = StartupTiming & {
 };
 export type StartupTransition =
   | RushStartup
-  | (StartupTiming & { kind: 'fade' });
+  | (StartupTiming & {
+      kind: 'fade';
+      sceneVisibleAt?: number;
+      lighting?: { startAt: number; fullAt: number };
+    });
+
+export type RoadCalibration = {
+  width: number;
+  height: number;
+  vanishingPoint: { x: number; y: number };
+  lanes: readonly { slope: number; endY: number }[];
+  occlusion: readonly { x: number; y: number }[];
+};
+
+export type CalibratedRoad = {
+  calibration: RoadCalibration;
+  patches: Themed<ArtworkLayer>;
+  colors: Themed<number>;
+};
 
 export type RushDeparture = {
   kind: 'rush-pan';
@@ -80,9 +107,9 @@ export type VehicleProfile<Id extends string = string> = {
   driving: Themed<ImageSourcePropType>;
   scene: Record<VehicleScene, SceneGeometry>;
   environment: {
-    // The native renderer is calibrated to the Rush artwork.
-    roadMotion?: 'rush-stripes';
+    roadMotion?: 'rush-stripes' | CalibratedRoad;
     dashboardShading?: boolean;
+    clockShading?: Partial<Themed<string>>;
   };
   startup?: StartupTransition;
   departure?: DepartureTransition;

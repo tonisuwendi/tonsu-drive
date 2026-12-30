@@ -199,22 +199,6 @@ export function DashboardScreen({
   const { colors, mode, toggleTheme } = useTheme();
   const { preferences } = useLauncherPreferences();
   const vehicle = useVehicle();
-  const {
-    progress,
-    isPlaying,
-    skip,
-    replay,
-    status: startupStatus,
-    assetReady,
-    assetFailed,
-  } = useStartupAnimation(
-    vehicle.startup,
-    `${vehicle.id}:${mode}`,
-    preferences.startupAnimation && startup !== 'skip',
-    startup === 'replay',
-    preferences.forceStartupAnimation,
-  );
-  useWindowBarMode(isPlaying ? 'startup' : 'normal');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tripTab, setTripTab] = useState<TripTab>();
   const [musicOpen, setMusicOpen] = useState(false);
@@ -232,6 +216,24 @@ export function DashboardScreen({
     useState<InstalledApp[]>();
   const covered = settingsOpen || !!tripTab || musicOpen || videoState.open;
   const dashboardVisible = visualsVisible && !covered && !drawerOpen;
+  const {
+    progress,
+    isPlaying,
+    skip,
+    replay,
+    status: startupStatus,
+    assetReady,
+    assetUnready,
+    assetFailed,
+  } = useStartupAnimation(
+    vehicle.startup,
+    `${vehicle.id}:${mode}`,
+    preferences.startupAnimation && startup !== 'skip',
+    startup === 'replay',
+    preferences.forceStartupAnimation,
+    dashboardVisible,
+  );
+  useWindowBarMode(isPlaying ? 'startup' : 'normal');
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
     setMusicOpen(false);
@@ -571,6 +573,7 @@ export function DashboardScreen({
         onTransitionComplete={onTransitionComplete}
         previewStart={previewStart}
         onStartupAssetReady={assetReady}
+        onStartupAssetUnready={assetUnready}
         onStartupAssetError={assetFailed}
       />
       <Animated.View

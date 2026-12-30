@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
@@ -34,6 +35,11 @@ class PreviewRoadManager : SimpleViewManager<PreviewRoadView>() {
 
   @ReactProp(name = "forceAnimations", defaultBoolean = false)
   fun setForceAnimations(view: PreviewRoadView, force: Boolean) = view.setForceAnimations(force)
+
+  @ReactProp(name = "calibration")
+  fun setCalibration(view: PreviewRoadView, map: ReadableMap?) {
+    view.setCalibration(map?.let(RoadCalibration::fromMap))
+  }
 }
 
 class PreviewRoadView(context: Context) : View(context) {
@@ -57,6 +63,15 @@ class PreviewRoadView(context: Context) : View(context) {
     systemAnimatorsEnabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled(),
   )
   private val density = resources.displayMetrics.density
+  private var calibration: RoadCalibration? = null
+  private var calibratedMarkings: CalibratedRoadMarkings? = null
+
+  internal fun setCalibration(next: RoadCalibration?) {
+    if (calibration == next) return
+    calibration = next
+    calibratedMarkings = next?.let(::CalibratedRoadMarkings)
+    if (isAttachedToWindow && drawingVisible) invalidate()
+  }
 
   fun setPreviewStart(start: Double) {
     val nextStart = if (start.isFinite() && start > 0.0) start.toLong() else 0L
@@ -147,6 +162,7 @@ class PreviewRoadView(context: Context) : View(context) {
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     if (width <= 0 || height <= 0) return
+    if (calibratedMarkings != null && !active) return
     val animate = animatorsAllowed
     val drive = preview
     if (drive != null) {
@@ -175,6 +191,10 @@ class PreviewRoadView(context: Context) : View(context) {
   }
 
   private fun drawStripes(canvas: Canvas, travel: Double) {
+    calibratedMarkings?.let {
+      it.draw(canvas, width, height, travel)
+      return
+    }
     val imageHeight = maxOf(width * 9f / 16f, height.toFloat())
     val imageWidth = imageHeight * 16f / 9f
     val horizon = height / 2f - imageHeight * 0.065f

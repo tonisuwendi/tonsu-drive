@@ -82,6 +82,10 @@ export function StartupOverlay({
   if (!isPlaying || !transition) return null;
   const { revealAt } = transition;
   const rush = transition.kind === 'rush-turn' ? transition : undefined;
+  const sceneVisibleAt =
+    transition.kind === 'fade'
+      ? transition.sceneVisibleAt ?? transition.hudAt
+      : transition.hudAt;
   return (
     <View
       style={styles.root}
@@ -96,7 +100,7 @@ export function StartupOverlay({
               progress,
               rush
                 ? [revealAt, revealAt + 160, revealAt + 390]
-                : [revealAt, transition.hudAt],
+                : [revealAt, sceneVisibleAt],
               rush ? [1, 0.62, 0] : [1, 0],
             ),
           },

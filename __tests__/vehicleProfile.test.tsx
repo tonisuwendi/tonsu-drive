@@ -87,7 +87,21 @@ test('the production registry preserves Toyota Rush as default and registers BMW
       viewpoint: 'rear',
     },
   });
-  expect(bmw.environment.roadMotion).toBeUndefined();
+  expect(bmw.environment.roadMotion).toMatchObject({
+    calibration: {
+      vanishingPoint: { x: 718.56, y: 264.93 },
+      lanes: [
+        { slope: -1.151, endY: 810 },
+        { slope: 0, endY: 346 },
+        { slope: 1.179, endY: 810 },
+      ],
+    },
+    patches: {
+      light: { source: expect.anything() },
+      dark: { source: expect.anything() },
+    },
+  });
+  expect(rush.environment.roadMotion).toBe('rush-stripes');
   expect(bmw.startup).toMatchObject({ kind: 'fade' });
   expect(bmw.startup!.revealAt).toBeGreaterThan(0);
   expect(bmw.startup!.hudAt).toBeGreaterThan(bmw.startup!.revealAt);
@@ -224,7 +238,7 @@ test('a profile supplies independent scene artwork and startup branding with an 
   }
 });
 
-test('the BMW M4 F82 profile renders without Rush departure or road motion layers', async () => {
+test('BMW driving uses its lighting profile and falls back to baked lanes without a native renderer', async () => {
   let tree: ReactTestRenderer | undefined;
   const bmw = getVehicle('bmw-m4-f82');
   const progress = new Animated.Value(0);
@@ -256,6 +270,12 @@ test('the BMW M4 F82 profile renders without Rush departure or road motion layer
     ).toEqual(bmw.driving.dark);
     expect(tree!.root.findAllByType(DepartureScene)).toHaveLength(0);
     expect(tree!.root.findAllByType(RoadMotionLayer)).toHaveLength(0);
+    expect(
+      tree!.root.findByProps({ testID: 'vehicle-lighting-taillight-emission' }),
+    ).toBeDefined();
+    expect(
+      tree!.root.findAllByProps({ testID: 'vehicle-road-clean-patch' }),
+    ).toHaveLength(0);
     expect(
       tree!.root.findByProps({ accessibilityLabel: 'BMW M4' }),
     ).toBeDefined();

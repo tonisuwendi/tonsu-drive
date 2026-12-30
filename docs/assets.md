@@ -219,12 +219,22 @@ and are derived from the five original-resolution source PNGs retained
 outside the shipped app bundle.
 
 - **Primary 1440 × 810 scenes**: `showroom-dark.webp`, `showroom-light.webp`,
-  `drive-dark.webp`, and `drive-light.webp` (encoded with `cwebp -q 90 -m 6 -sharp_yuv`).
+  `drive-dark.webp`, and `drive-light.webp` (encoded with `cwebp -q 92 -m 6 -sharp_yuv`).
   Day scenes are registered against their night masters with sub-pixel
   isotropic alignment (`showroom-light`: `dx=-0.64px, dy=-0.45px, scale=0.9989`;
   `drive-light`: `dx=+0.35px, dy=-0.46px, scale=1.0000`) prior to 16:9 crop
   and Lanczos resampling.
-- **Lighting overlays (prepared for M3 playback)**:
+- **M3 framing**: The Showroom vehicle uses 87.5% of its M2 scale. The Driving
+  vehicle uses 90%, with the bumper about 43 artwork pixels higher. The same
+  full-bleed reframe is applied to each theme, unlit base, lighting overlay,
+  reflection, and road-clean patch. The interior affine transforms in 1440 ×
+  810 artwork pixels are `(0.875x + 90, 0.875y + 44)` for Showroom and
+  `(0.90x + 72, 0.90y + 24)` for Driving. Outside the interior, a quadratic
+  taper extends the scenery to the canvas edges. The affine output intervals
+  are `x=245..1200, y=250..621` for Showroom and
+  `x=263..1159, y=220..649` for Driving. Overlay bounds were cropped from the
+  resulting alpha channels and recorded in the profile.
+- **Lighting overlays**:
   - Night Showroom: `showroom-dark-lights-off.webp` (localized composite unlit
     base keeping all non-lighting pixels identical to `showroom-dark.webp`),
     paired with `lighting-showroom-dark-angel-eyes.webp`,
@@ -233,16 +243,22 @@ outside the shipped app bundle.
   - Day Showroom: `lighting-showroom-light-drl.webp` on channel `daytime-drl`.
   - Night Driving: `lighting-drive-dark-taillights.webp` and
     `lighting-drive-dark-ground.webp` on shared channel `rear-running`.
-- **Driving road preparation (deferred playback to M3)**:
-  - Calibrated 1440 × 810 road geometry: vanishing point `(718.4, 267.7)`
-    (`nx=0.49887, ny=0.33054`), symmetric lane divider slopes `dx/dy ≈ -1.151`
-    (left, `49.0°`) and `+1.179` (right, `49.7°`), center dash axis `x ≈ 718.4`
-    above roof `y=282..363`.
+  - Night Showroom uses the 3.50-second BMW startup timeline. The vehicle
+    finishes appearing at 1.51 s, the shared lamp channel ramps from 1.65 to
+    2.54 s, and the HUD begins entering at 2.52 s. The runtime keeps the unlit
+    base fixed and changes only the overlay opacities. The lit master backs
+    up the composite if an animation asset cannot load.
+- **Driving road motion**:
+  - The M2 vanishing point `(718.4, 267.7)` becomes `(718.56, 264.93)`
+    (`nx≈0.49900, ny≈0.32707`) after reframing. The divider slopes remain
+    `dx/dy ≈ -1.151` (left, `49.0°`) and `+1.179` (right, `49.7°`).
+    The center markings end at the roof. The native renderer clips the
+    remaining lanes against the tapered vehicle silhouette.
   - Transparent dash-removal patches `drive-dark-road-clean-patch.webp` and
-    `drive-light-road-clean-patch.webp` (`990 × 414`, normalized bounds
-    `x=0.161806, y=0.322222, width=0.6875, height=0.511111`) mask out baked-in
-    lane markings without altering the vehicle silhouette so M3 can render
-    animated lane markings without duplication.
+    `drive-light-road-clean-patch.webp` share artwork bounds
+    `x=286, y=263, width=883, height=364`. They appear with the calibrated
+    painted markings after loading. The baked lanes remain visible if
+    motion is reduced or the patch or calibrated renderer is unavailable.
 - **Branding and distribution**: Dashboard UI uses text-only branding (`BMW M4`);
   no standalone OEM emblem is bundled. Small physical badges present in the
   approved concept artwork should be reviewed for trademark and distribution

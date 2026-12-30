@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 
 import type { SpeedometerStyle } from '../personalization';
+import type { RoadCalibration } from '../scene/vehicleProfile';
 
 type NativeGaugeProps = ViewProps & {
   reading: { kind: 'verified' | 'simulation'; kmh: number } | null;
@@ -22,6 +23,15 @@ export const NativeGauge =
     : null;
 
 const name = 'TonsuPreviewRoad';
+type RoadViewConfig = { NativeProps?: { calibration?: string } };
+const roadViewConfig =
+  Platform.OS === 'android' && UIManager.hasViewManagerConfig(name)
+    ? (UIManager.getViewManagerConfig(name) as RoadViewConfig | null)
+    : null;
+export const hasCalibratedRoad = Boolean(
+  roadViewConfig?.NativeProps?.calibration,
+);
+
 export const NativePreviewRoad =
   Platform.OS === 'android' && UIManager.hasViewManagerConfig(name)
     ? requireNativeComponent<
@@ -32,6 +42,7 @@ export const NativePreviewRoad =
           speedKmh: number;
           reducedMotion: boolean;
           forceAnimations: boolean;
+          calibration?: RoadCalibration & { color: number };
         }
       >(name)
     : null;

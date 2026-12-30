@@ -2,7 +2,10 @@ import { memo, useMemo } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
+import { hasCalibratedRoad } from '../native/dashboardViews';
+import { coverArtwork } from './artworkGeometry';
 import { DepartureScene } from './DepartureScene';
+import { DrivingArtwork } from './DrivingArtwork';
 import { rearViewAt, roadCamera, roadEntersAt } from './departureCamera';
 import { RoadMotionLayer, type RoadMotionProps } from './RoadMotionLayer';
 import type { VehicleProfile } from './vehicleProfile';
@@ -28,6 +31,12 @@ export const EnvironmentLayer = memo(function DrivingEnvironment({
   const rush = transition?.kind === 'rush-pan' ? transition : undefined;
   const canvas = vehicle.scene.driving.canvas;
   const unit = Math.max(width / canvas.width, height / canvas.height);
+  const motion = vehicle.environment.roadMotion;
+  const calibrated = motion && motion !== 'rush-stripes' ? motion : undefined;
+  const artworkFrame = useMemo(
+    () => coverArtwork(canvas, width, height),
+    [canvas, width, height],
+  );
   const cameraTransform = useMemo(
     () => (rush ? roadCamera(progress, unit, rush.duration) : undefined),
     [progress, rush, unit],
@@ -52,19 +61,37 @@ export const EnvironmentLayer = memo(function DrivingEnvironment({
 
   return (
     <View style={StyleSheet.absoluteFill}>
-      <Animated.Image
-        key={`road-${mode}`}
-        testID="vehicle-image"
-        style={[
-          styles.image,
-          { opacity: roadOpacity, transform: cameraTransform },
-        ]}
-        onLoad={transition ? departure.onRoadLoad : undefined}
-        onError={transition ? departure.onRoadError : undefined}
-        source={vehicle.driving[mode]}
-        resizeMode="cover"
-        fadeDuration={0}
-      />
+      {calibrated || vehicle.lighting?.driving ? (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            { opacity: roadOpacity, transform: cameraTransform },
+          ]}
+        >
+          <DrivingArtwork
+            {...roadProps}
+            departure={departure}
+            road={hasCalibratedRoad ? calibrated : undefined}
+            frame={artworkFrame}
+            reduced={reduced}
+            vehicle={vehicle}
+          />
+        </Animated.View>
+      ) : (
+        <Animated.Image
+          key={`road-${mode}`}
+          testID="vehicle-image"
+          style={[
+            styles.image,
+            { opacity: roadOpacity, transform: cameraTransform },
+          ]}
+          onLoad={transition ? departure.onRoadLoad : undefined}
+          onError={transition ? departure.onRoadError : undefined}
+          source={vehicle.driving[mode]}
+          resizeMode="cover"
+          fadeDuration={0}
+        />
+      )}
       {rush && !driving && !reduced && (
         <DepartureScene
           key={`departure-${mode}`}
@@ -73,7 +100,7 @@ export const EnvironmentLayer = memo(function DrivingEnvironment({
           unit={unit}
         />
       )}
-      {vehicle.environment.roadMotion === 'rush-stripes' && (
+      {motion === 'rush-stripes' && (
         <Animated.View
           style={[
             StyleSheet.absoluteFill,

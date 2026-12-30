@@ -1,7 +1,10 @@
+import { normalizedBounds } from './artworkGeometry';
 import { hudAt, revealAt, startupDuration } from './startupTiming';
 import type { VehicleProfile } from './vehicleProfile';
 
 const sceneCanvas = { width: 1440, height: 810 };
+const bounds = (x: number, y: number, width: number, height: number) =>
+  normalizedBounds(sceneCanvas, x, y, width, height);
 
 const rush = {
   id: 'toyota-rush',
@@ -64,12 +67,61 @@ const bmwM4 = {
     showroom: { canvas: sceneCanvas, viewpoint: 'front-three-quarter-left' },
     driving: { canvas: sceneCanvas, viewpoint: 'rear' },
   },
-  environment: { dashboardShading: true },
+  environment: {
+    dashboardShading: true,
+    clockShading: {
+      light:
+        'radial-gradient(ellipse at 0% 0%, rgba(246,251,255,0.78), rgba(240,247,254,0.5) 31%, transparent 68%)',
+    },
+    roadMotion: {
+      calibration: {
+        ...sceneCanvas,
+        // M2 road calibration through the 0.90x centered-x reframe, y + 24.
+        vanishingPoint: { x: 718.56, y: 264.93 },
+        lanes: [
+          { slope: -1.151, endY: sceneCanvas.height },
+          { slope: 0, endY: 346 },
+          { slope: 1.179, endY: sceneCanvas.height },
+        ],
+        occlusion: [
+          [632, 346],
+          [800, 346],
+          [835, 389],
+          [877, 389],
+          [883, 417],
+          [853, 420],
+          [900, 477],
+          [911, 610],
+          [890, 636],
+          [547, 636],
+          [526, 616],
+          [533, 477],
+          [580, 420],
+          [558, 417],
+          [557, 398],
+          [605, 389],
+        ].map(([x, y]) => ({ x, y })),
+      },
+      patches: {
+        dark: {
+          source: require('../assets/vehicles/bmw-m4-f82/drive-dark-road-clean-patch.webp'),
+          bounds: bounds(286, 263, 883, 364),
+        },
+        light: {
+          source: require('../assets/vehicles/bmw-m4-f82/drive-light-road-clean-patch.webp'),
+          bounds: bounds(286, 263, 883, 364),
+        },
+      },
+      colors: { dark: 0xb8c3d7, light: 0xf7f9fa },
+    },
+  },
   startup: {
     kind: 'fade',
-    duration: 2350,
-    revealAt: 1150,
-    hudAt: 1450,
+    duration: 3500,
+    revealAt: 1100,
+    sceneVisibleAt: 1510,
+    lighting: { startAt: 1650, fullAt: 2540 },
+    hudAt: 2520,
   },
   departure: {
     kind: 'crossfade',
@@ -84,29 +136,19 @@ const bmwM4 = {
           {
             kind: 'ground-reflection',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-ground.webp'),
-            bounds: { x: 0.238194, y: 0.774074, width: 0.3, height: 0.225926 },
+            bounds: bounds(394, 596, 369, 214),
             channel: 'angel-eyes',
           },
           {
             kind: 'glow',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-glow.webp'),
-            bounds: {
-              x: 0.254167,
-              y: 0.528395,
-              width: 0.293056,
-              height: 0.135802,
-            },
+            bounds: bounds(414, 422, 360, 89),
             channel: 'angel-eyes',
           },
           {
             kind: 'headlight-emission',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-angel-eyes.webp'),
-            bounds: {
-              x: 0.269444,
-              y: 0.553086,
-              width: 0.256944,
-              height: 0.08642,
-            },
+            bounds: bounds(433, 439, 315, 54),
             channel: 'angel-eyes',
           },
         ],
@@ -117,12 +159,7 @@ const bmwM4 = {
           {
             kind: 'headlight-emission',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-light-drl.webp'),
-            bounds: {
-              x: 0.270833,
-              y: 0.55679,
-              width: 0.2375,
-              height: 0.081481,
-            },
+            bounds: bounds(435, 442, 291, 50),
             channel: 'daytime-drl',
             maxOpacity: 0.45,
           },
@@ -136,24 +173,14 @@ const bmwM4 = {
           {
             kind: 'ground-reflection',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-drive-dark-ground.webp'),
-            bounds: {
-              x: 0.375694,
-              y: 0.865432,
-              width: 0.248611,
-              height: 0.134568,
-            },
+            bounds: bounds(564, 659, 313, 151),
             channel: 'rear-running',
             maxOpacity: 0.28,
           },
           {
             kind: 'taillight-emission',
             source: require('../assets/vehicles/bmw-m4-f82/lighting-drive-dark-taillights.webp'),
-            bounds: {
-              x: 0.377778,
-              y: 0.616049,
-              width: 0.243056,
-              height: 0.064198,
-            },
+            bounds: bounds(566, 477, 307, 38),
             channel: 'rear-running',
             maxOpacity: 0.25,
           },

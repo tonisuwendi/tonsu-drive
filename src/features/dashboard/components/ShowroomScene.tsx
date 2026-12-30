@@ -1,24 +1,159 @@
-import { Animated, StyleSheet } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
+import {
+  coverArtwork,
+  useArtworkTheme,
+  type ArtworkTheme,
+} from '../scene/artworkGeometry';
+import { VehicleLightingLayers } from '../scene/VehicleLightingLayers';
 import type { StartupAsset, VehicleProfile } from '../scene/vehicleProfile';
 
 type Props = {
   vehicle: VehicleProfile;
   progress: Animated.Value;
   revealing: boolean;
+  animateLighting?: boolean;
+  size: { width: number; height: number };
+  returnOpacity?: Animated.Value;
   onStartupAssetReady?: (asset: StartupAsset) => void;
-  onStartupAssetError?: () => void;
+  onStartupAssetUnready?: (asset: StartupAsset) => void;
+  onStartupAssetError?: (asset?: StartupAsset) => void;
+  onArtworkSettled?: () => void;
 };
 
-export function ShowroomScene({
+function ShowroomArtwork({
   vehicle,
   progress,
   revealing,
+  animateLighting,
+  size,
   onStartupAssetReady,
   onStartupAssetError,
-}: Props) {
+  onArtworkSettled,
+  theme,
+  onUsable,
+}: Props & {
+  theme: ArtworkTheme;
+  onUsable: (theme: ArtworkTheme) => void;
+}) {
+  const { mode } = theme;
+  const lighting = vehicle.lighting?.showroom?.[mode];
+  const frame = coverArtwork(
+    vehicle.scene.showroom.canvas,
+    size.width,
+    size.height,
+  );
+  const [artwork, setArtwork] = useState<boolean>();
+  const [layerStatus, setLayerStatus] = useState<boolean>();
+  const layers = lighting ? layerStatus : true;
+  useEffect(() => {
+    if (artwork === false || layers === false) {
+      onStartupAssetError?.('showroom');
+    } else if (artwork && layers) {
+      onStartupAssetReady?.('showroom');
+    }
+    if (artwork !== undefined && layers !== undefined) onArtworkSettled?.();
+  }, [
+    artwork,
+    layers,
+    onArtworkSettled,
+    onStartupAssetError,
+    onStartupAssetReady,
+  ]);
+  useEffect(() => {
+    if (artwork || (lighting?.base && layers)) onUsable(theme);
+  }, [artwork, layers, lighting?.base, onUsable, theme]);
+  const welcome =
+    vehicle.startup?.kind === 'fade' ? vehicle.startup.lighting : undefined;
+
+  return (
+    <>
+      <Animated.Image
+        testID="showroom-image"
+        source={vehicle.showroom[mode]}
+        onLoad={() => setArtwork(true)}
+        onError={() => setArtwork(false)}
+        resizeMode="cover"
+        fadeDuration={0}
+        style={styles.scene}
+      />
+      {lighting && (
+        <VehicleLightingLayers
+          lighting={lighting}
+          frame={frame}
+          animate={Boolean(animateLighting && !revealing)}
+          onSettled={setLayerStatus}
+          reveal={welcome && { ...welcome, progress }}
+        />
+      )}
+    </>
+  );
+}
+
+function ThemedShowroom(props: Props) {
   const { mode } = useTheme();
+  const { themes, requested, displayed, show } = useArtworkTheme(mode);
+  return (
+    <>
+      {themes.map(theme => (
+        <View
+          key={theme.mode}
+          style={[
+            StyleSheet.absoluteFill,
+            theme.mode !== displayed.mode && styles.hidden,
+          ]}
+        >
+          <ShowroomArtwork
+            {...props}
+            theme={theme}
+            onUsable={show}
+            animateLighting={
+              props.animateLighting &&
+              theme === requested &&
+              theme.mode === displayed.mode
+            }
+            onStartupAssetReady={
+              theme === requested ? props.onStartupAssetReady : undefined
+            }
+            onStartupAssetError={
+              theme === requested ? props.onStartupAssetError : undefined
+            }
+            onArtworkSettled={
+              theme === requested ? props.onArtworkSettled : undefined
+            }
+          />
+        </View>
+      ))}
+    </>
+  );
+}
+
+export function ShowroomScene(props: Props) {
+  const {
+    vehicle,
+    progress,
+    revealing,
+    returnOpacity,
+    onStartupAssetReady,
+    onStartupAssetUnready,
+    onStartupAssetError,
+    onArtworkSettled,
+  } = props;
+  const { mode } = useTheme();
+  useLayoutEffect(
+    () => () => onStartupAssetUnready?.('showroom'),
+    [mode, onStartupAssetUnready],
+  );
+  const onLoad = useCallback(() => {
+    onStartupAssetReady?.('showroom');
+    onArtworkSettled?.();
+  }, [onArtworkSettled, onStartupAssetReady]);
+  const onError = useCallback(() => {
+    onStartupAssetError?.('showroom');
+    onArtworkSettled?.();
+  }, [onArtworkSettled, onStartupAssetError]);
   const startup = vehicle.startup;
   const rush = startup?.kind === 'rush-turn' ? startup : undefined;
   const revealAt = rush?.revealAt ?? 0;
@@ -38,23 +173,31 @@ export function ShowroomScene({
     );
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, scale && { transform: [{ scale }] }]}
+      style={[
+        StyleSheet.absoluteFill,
+        scale && { transform: [{ scale }] },
+        returnOpacity && [styles.returning, { opacity: returnOpacity }],
+      ]}
     >
-      <Animated.Image
-        key={mode}
-        testID="showroom-image"
-        source={vehicle.showroom[mode]}
-        onLoad={() => onStartupAssetReady?.('showroom')}
-        onError={onStartupAssetError}
-        resizeMode="cover"
-        fadeDuration={0}
-        style={styles.scene}
-      />
+      {vehicle.lighting?.showroom ? (
+        <ThemedShowroom {...props} />
+      ) : (
+        <Animated.Image
+          key={mode}
+          testID="showroom-image"
+          source={vehicle.showroom[mode]}
+          onLoad={onLoad}
+          onError={onError}
+          resizeMode="cover"
+          fadeDuration={0}
+          style={styles.scene}
+        />
+      )}
       {revealing && rush && (
         <Animated.Image
           source={rush.mask}
           onLoad={() => onStartupAssetReady?.('mask')}
-          onError={onStartupAssetError}
+          onError={() => onStartupAssetError?.()}
           resizeMode="cover"
           fadeDuration={0}
           style={[
@@ -76,4 +219,6 @@ export function ShowroomScene({
 const styles = StyleSheet.create({
   scene: { width: '100%', height: '100%' },
   mask: { position: 'absolute', top: 0, left: 0 },
+  hidden: { opacity: 0 },
+  returning: { zIndex: 1 },
 });
