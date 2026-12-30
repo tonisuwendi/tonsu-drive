@@ -2,8 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
+import { NativeShowroomLighting } from '../native/dashboardViews';
 import {
+  artworkLayerStyle,
   coverArtwork,
+  fullArtwork,
   useArtworkTheme,
   type ArtworkTheme,
 } from '../scene/artworkGeometry';
@@ -41,9 +44,11 @@ function ShowroomArtwork({
   onUsable: (theme: ArtworkTheme) => void;
 }) {
   const { mode } = theme;
-  const lighting = lightingAnimations
-    ? vehicle.lighting?.showroom?.[mode]
-    : undefined;
+  const ambience = vehicle.showroomAmbience;
+  const lighting =
+    lightingAnimations && (revealing || !ambience)
+      ? vehicle.lighting?.showroom?.[mode]
+      : undefined;
   const frame = coverArtwork(
     vehicle.scene.showroom.canvas,
     size.width,
@@ -52,19 +57,26 @@ function ShowroomArtwork({
   const [artwork, setArtwork] = useState<boolean>();
   const [layerStatus, setLayerStatus] = useState<boolean>();
   const layers = lighting ? layerStatus : true;
+  useLayoutEffect(() => {
+    if (!lighting) setLayerStatus(undefined);
+  }, [lighting]);
   useEffect(() => {
-    if (artwork === false || layers === false) {
-      onStartupAssetError?.('showroom');
-    } else if (artwork && layers) {
-      onStartupAssetReady?.('showroom');
+    if (revealing || !ambience) {
+      if (artwork === false || layers === false) {
+        onStartupAssetError?.('showroom');
+      } else if (artwork && layers) {
+        onStartupAssetReady?.('showroom');
+      }
     }
     if (artwork !== undefined && layers !== undefined) onArtworkSettled?.();
   }, [
+    ambience,
     artwork,
     layers,
     onArtworkSettled,
     onStartupAssetError,
     onStartupAssetReady,
+    revealing,
   ]);
   useEffect(() => {
     if (artwork || (lighting?.base && layers)) onUsable(theme);
@@ -92,6 +104,20 @@ function ShowroomArtwork({
           reveal={welcome && { ...welcome, progress }}
         />
       )}
+      {ambience &&
+        lightingAnimations &&
+        !revealing &&
+        artwork &&
+        NativeShowroomLighting && (
+          <NativeShowroomLighting
+            testID="showroom-ambience"
+            artwork={ambience}
+            theme={mode}
+            active={Boolean(animateLighting)}
+            style={artworkLayerStyle(frame, fullArtwork)}
+            importantForAccessibility="no"
+          />
+        )}
     </>
   );
 }
@@ -146,9 +172,10 @@ export function ShowroomScene(props: Props) {
     onArtworkSettled,
   } = props;
   const { mode } = useTheme();
+  const waitsForWelcomeLayers = Boolean(vehicle.showroomAmbience && revealing);
   useLayoutEffect(
     () => () => onStartupAssetUnready?.('showroom'),
-    [mode, onStartupAssetUnready],
+    [mode, onStartupAssetUnready, waitsForWelcomeLayers],
   );
   const onLoad = useCallback(() => {
     onStartupAssetReady?.('showroom');
@@ -183,7 +210,7 @@ export function ShowroomScene(props: Props) {
         returnOpacity && [styles.returning, { opacity: returnOpacity }],
       ]}
     >
-      {vehicle.lighting?.showroom ? (
+      {vehicle.lighting?.showroom || vehicle.showroomAmbience ? (
         <ThemedShowroom {...props} />
       ) : (
         <Animated.Image

@@ -12,6 +12,7 @@ import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
 jest.mock('../src/features/dashboard/native/dashboardViews', () => ({
   hasCalibratedRoad: true,
   NativePreviewRoad: 'TonsuPreviewRoad',
+  NativeShowroomLighting: 'TonsuShowroomLighting',
 }));
 
 const bmw = getVehicle('bmw-m4-f82');
@@ -38,14 +39,11 @@ test('cover crop places a layer in uncropped artwork coordinates', () => {
   });
 });
 
-test('showroom waits for every lighting asset and only breathes when visible after the reveal', async () => {
+test('BMW keeps its welcome ramp and gates the idle renderer on motion and visibility', async () => {
   const ready = jest.fn();
   const errors = jest.fn();
   const progress = new Animated.Value(0);
-  const ambient = { start: jest.fn(), stop: jest.fn() };
-  const loop = jest
-    .spyOn(Animated, 'loop')
-    .mockReturnValue(ambient as unknown as Animated.CompositeAnimation);
+  const loop = jest.spyOn(Animated, 'loop');
   const render = (
     revealing: boolean,
     visible: boolean,
@@ -89,6 +87,7 @@ test('showroom waits for every lighting asset and only breathes when visible aft
   expect(ready).toHaveBeenCalledWith('showroom');
   expect(errors).not.toHaveBeenCalled();
   expect(loop).not.toHaveBeenCalled();
+  expect(tree.root.findAllByProps({ testID: 'showroom-ambience' })).toEqual([]);
 
   const opacity = (layer: string) =>
     (
@@ -109,21 +108,79 @@ test('showroom waits for every lighting asset and only breathes when visible aft
     progress.setValue(bmw.startup!.duration);
     tree.update(render(false, true));
   });
-  expect(layers.map(opacity)).toEqual([1, 1, 1]);
-  expect(ambient.start).toHaveBeenCalledTimes(1);
+  const ambient = () => image('showroom-ambience').props;
+  expect(ambient()).toMatchObject({ theme: 'dark', active: true });
+  expect(tree.root.findAllByProps({ testID: 'vehicle-lighting-base' })).toEqual(
+    [],
+  );
   await act(async () => tree.update(render(false, false)));
-  expect(ambient.stop).toHaveBeenCalledTimes(1);
+  expect(ambient().active).toBe(false);
   await act(async () => tree.update(render(false, true, true)));
-  expect(ambient.start).toHaveBeenCalledTimes(1);
+  expect(ambient().active).toBe(false);
   await act(async () => tree.update(render(false, true, true, true)));
-  expect(ambient.start).toHaveBeenCalledTimes(2);
+  expect(ambient().active).toBe(true);
 
+  await act(async () => tree.update(render(false, true, true, true, false)));
+  expect(tree.root.findAllByProps({ testID: 'showroom-ambience' })).toEqual([]);
+  expect(image('showroom-image').props.source).toBe(bmw.showroom.dark);
+
+  ready.mockClear();
+  await act(async () => tree.update(render(true, true)));
+  expect(ready).not.toHaveBeenCalled();
+  await act(async () => {
+    image('vehicle-lighting-base').props.onLoad();
+    for (const layer of layers)
+      image('vehicle-lighting-' + layer).props.onLoad();
+  });
+  expect(ready).toHaveBeenCalledWith('showroom');
   await act(async () => tree.update(render(true, true, true, true, false)));
   expect(
     tree.root.findAllByProps({ testID: 'vehicle-lighting-base' }),
   ).toHaveLength(0);
   expect(image('showroom-image').props.source).toBe(bmw.showroom.dark);
-  expect(ambient.start).toHaveBeenCalledTimes(2);
+  expect(loop).not.toHaveBeenCalled();
+});
+
+test('BMW ambience waits for the displayed theme to load and unmounts on a vehicle change', async () => {
+  let toggleTheme: () => void;
+  function ThemeControl() {
+    ({ toggleTheme } = useTheme());
+    return null;
+  }
+  const progress = new Animated.Value(3500);
+  const render = (vehicle = bmw) => (
+    <ThemeProvider>
+      <ThemeControl />
+      <VehicleStage
+        vehicle={vehicle}
+        scene={{ phase: 'showroom' }}
+        introProgress={progress}
+        revealing={false}
+        visible
+        onTransitionComplete={complete}
+      />
+    </ThemeProvider>
+  );
+  await act(async () => {
+    tree = create(render());
+  });
+  const scene = () => tree.root.findByType(ShowroomScene);
+  const ambient = () => scene().findByProps({ testID: 'showroom-ambience' });
+  await act(async () =>
+    scene().findByProps({ testID: 'showroom-image' }).props.onLoad(),
+  );
+  expect(ambient().props).toMatchObject({ theme: 'dark', active: true });
+  await act(async () => toggleTheme());
+  expect(ambient().props).toMatchObject({ theme: 'dark', active: false });
+  await act(async () => {
+    const light = scene()
+      .findAllByProps({ testID: 'showroom-image' })
+      .find(node => node.props.source === bmw.showroom.light);
+    light!.props.onLoad();
+  });
+  expect(ambient().props).toMatchObject({ theme: 'light', active: true });
+  await act(async () => tree.update(render(getVehicle('toyota-rush'))));
+  expect(scene().findAllByProps({ testID: 'showroom-ambience' })).toEqual([]);
 });
 
 test('a failed welcome layer leaves the static illuminated image available', async () => {

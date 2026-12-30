@@ -55,6 +55,12 @@ Phase 4 implementation is complete in beta.6. Physical validation continues in P
 - [ ] Toyota Rush initial visual pack
 - [ ] Persistent local settings
 - [ ] Theme switching
+- [x] BMW M4 advanced Showroom lighting visual approval
+- [ ] BMW M4 cinematic startup
+- [ ] Continuous BMW M4 Showroom rotation
+
+Phase 5 is ongoing. The BMW profile and approved Day/Night scenes are the
+foundation for the idle lighting, cinematic startup, and rotation milestones.
 
 ## Phase 6 — Experience and Performance
 

@@ -114,6 +114,7 @@ export type VehicleProfile<Id extends string = string> = {
   startup?: StartupTransition;
   departure?: DepartureTransition;
   lighting?: VehicleLighting;
+  showroomAmbience?: 'bmw-m4-f82';
 };
 
 export type StartupAsset = 'showroom' | 'turn' | 'mask';

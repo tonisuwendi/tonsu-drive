@@ -5,8 +5,21 @@ import {
   type ViewProps,
 } from 'react-native';
 
+import type { ThemeMode } from '../../../design-system/themes';
 import type { SpeedometerStyle } from '../personalization';
-import type { RoadCalibration } from '../scene/vehicleProfile';
+import type { RoadCalibration, VehicleProfile } from '../scene/vehicleProfile';
+
+const showroomName = 'TonsuShowroomLighting';
+export const NativeShowroomLighting =
+  Platform.OS === 'android' && UIManager.hasViewManagerConfig(showroomName)
+    ? requireNativeComponent<
+        ViewProps & {
+          artwork: NonNullable<VehicleProfile['showroomAmbience']>;
+          theme: ThemeMode;
+          active: boolean;
+        }
+      >(showroomName)
+    : null;
 
 type NativeGaugeProps = ViewProps & {
   reading: { kind: 'verified' | 'simulation'; kmh: number } | null;

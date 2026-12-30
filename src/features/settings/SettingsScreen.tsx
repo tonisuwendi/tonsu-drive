@@ -208,7 +208,7 @@ function StartupSettings({
       />
       <SwitchRow
         label="Force dashboard animations"
-        detail="Play scene transitions and driving animations even when Android Reduce Motion is enabled."
+        detail="Play dashboard motion, including showroom lighting, when Android Reduce Motion is enabled."
         value={preferences.forceDashboardAnimations}
         onChange={value => setPreference('forceDashboardAnimations', value)}
       />

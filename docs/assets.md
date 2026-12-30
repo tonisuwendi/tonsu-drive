@@ -253,11 +253,43 @@ outside the shipped app bundle.
   - Day Showroom: `lighting-showroom-light-drl.webp` on channel `daytime-drl`.
   - Night Driving: `lighting-drive-dark-taillights.webp` and
     `lighting-drive-dark-ground.webp` on shared channel `rear-running`.
-  - Night Showroom uses the 3.50-second BMW startup timeline. The vehicle
-    finishes appearing at 1.51 s, the shared lamp channel ramps from 1.65 to
-    2.54 s, and the HUD begins entering at 2.52 s. The runtime keeps the unlit
-    base fixed and changes only the overlay opacities. The lit master backs
-    up the composite if an animation asset cannot load.
+  - The Showroom overlays play during the 3.50-second welcome. The vehicle
+    finishes appearing at 1.51 s, the lamp channel ramps from 1.65 to 2.54 s,
+    and the HUD begins entering at 2.52 s. The lit master is the fallback
+    and the base for idle Showroom, including its steady Angel Eyes at night.
+- **Idle Showroom lighting loops (Phase 5 Milestone 5.2)**:
+  - `android/app/src/main/res/raw/bmw_showroom_night_loop.mp4` (`3,906.9 KiB` /
+    `4,000,630` bytes) and `android/app/src/main/res/raw/bmw_showroom_day_loop.mp4`
+    (`5,211.9 KiB` / `5,337,014` bytes) are widget-free, scrim-free `1280 × 720`
+    H.264 Main@L4.0 (`yuv420p`, `bt709`, `30/1` fps, `720` frames, `24.000 s`
+    seamless loop, no audio stream, `-movflags +faststart`, packaged uncompressed
+    `Stored` in the APK for direct `RawResourceDataSource` streaming). Combined
+    APK footprint delta is `8.91 MiB`.
+  - **Night (`bmw_showroom_night_loop.mp4`)** reproduces the owner-approved
+    **Variant H Ultimate** baseline verbatim from `showroom-dark.webp`, the
+    pixel-locked 8-angle Light-Stage relighting basis (`night-h-optical-basis.npz`),
+    and the registered high-beam optical projection basis
+    (`night-h-ultimate-highbeam.npz`), including sequential RGB Angel Eyes,
+    white resting intervals, independent 180/220/180 ms main-projector
+    double-flash with wet-asphalt projection, and spatially propagating
+    underglow.
+  - **Day (`bmw_showroom_day_loop.mp4`)** reproduces the owner-approved
+    **Signature Master** baseline verbatim from `showroom-light.webp`, the
+    3-plate pixel-locked photographic daylight relighting basis (`D1`, `D2a`,
+    `D2b` in `day-showroom-master-basis.npz`), curved glass sky/cloud
+    reflections with stationary cabin interior, sequential daylight-calibrated
+    RGB Angel Eyes, daylight underglow, and the independent 180/220/180 ms
+    main-projector double-flash.
+  - **Reproducibility & provenance**: Regenerate both loops from the approved
+    source masters and optical basis assets using
+    [export_bmw_showroom_loops.py](../tools/export_bmw_showroom_loops.py).
+    Source optical `.npz` bases and offline evaluation previews remain outside
+    the APK under `docs/previews/phase-5-milestone-5-realistic/`. At runtime,
+    `TonsuShowroomLighting` (`ShowroomLightingManager.kt` +
+    `ShowroomLoopPolicy.kt`) decodes only the active theme's raw resource via
+    Media3 `ExoPlayer` onto a `TextureView` beneath live React Native dashboard
+    widgets, with zero audio focus usage and immediate fallback to static
+    `showroom-dark.webp` / `showroom-light.webp` on failure or when disabled.
 - **Driving road motion**:
   - The M3 vanishing point `(718.56, 264.93)` becomes `(718.76, 279.56)`
     after the M4 reframe. The divider slopes remain

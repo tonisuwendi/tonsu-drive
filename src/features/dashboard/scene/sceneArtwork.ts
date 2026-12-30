@@ -127,11 +127,12 @@ const bmwM4 = {
     kind: 'crossfade',
     duration: 600,
   },
+  showroomAmbience: 'bmw-m4-f82',
   lighting: {
     showroom: {
       dark: {
         base: require('../assets/vehicles/bmw-m4-f82/showroom-dark-lights-off.webp'),
-        channels: { 'angel-eyes': { periodMs: 4200, peakIntensity: 1 } },
+        channels: { 'angel-eyes': { periodMs: 0, peakIntensity: 1 } },
         layers: [
           {
             kind: 'ground-reflection',
@@ -154,7 +155,7 @@ const bmwM4 = {
         ],
       },
       light: {
-        channels: { 'daytime-drl': { periodMs: 5600, peakIntensity: 0.35 } },
+        channels: { 'daytime-drl': { periodMs: 0, peakIntensity: 0.35 } },
         layers: [
           {
             kind: 'headlight-emission',
