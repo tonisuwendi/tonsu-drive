@@ -10,6 +10,21 @@ Open **Tonsu Drive Settings** from the dashboard dock. Use **Dashboard** or Andr
 | System            | Check precise or approximate location permission, notification listener authorization, and Android’s resolved default home app. Open Android Settings or choose **Run setup again**.                   |
 | About             | View the version of the installed Android build and open the GitHub repository or MIT license.                                                                                                         |
 
+## Vehicle gallery
+
+Choose Toyota Rush or BMW M4 F82 from the artwork cards. The selection is
+saved immediately. Use **Preview scene** and **Preview lighting** to view the
+selected vehicle's Showroom or Driving artwork in Day or Night. The preview
+starts in Showroom with the current theme. These controls stay in the gallery
+and leave the live theme, GPS-based scene switching, and trip recording alone.
+
+For BMW, **Startup & Driving → Decorative vehicle lighting** enables the
+startup lamp reveal and the dashboard lighting effects. It defaults to on.
+Switching it off uses the fully lit still artwork and leaves the startup
+sequence, scene transitions, and road motion available. Force startup and
+Force dashboard animations keep their existing roles as Reduce Motion
+overrides for their respective animation sequences.
+
 ## Defaults and storage
 
 Fresh installations use Toyota Rush, Dark, a 24-hour clock, startup animation enabled, automatic driving enabled, and a one-minute return delay. The launcher waits for Android SharedPreferences before opening [first-time setup](onboarding.md) or the dashboard. It validates a versioned snapshot field by field and falls back to defaults for unsupported values or unreadable data. Writes save the entire snapshot to the private `launcher` store under `preferences.v1`. The dock continues to store its pins independently.

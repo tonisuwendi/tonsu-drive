@@ -13,6 +13,7 @@ import type { VehicleProfile } from './vehicleProfile';
 type Props = Omit<RoadMotionProps, 'imageWidth' | 'imageHeight'> & {
   vehicle: VehicleProfile;
   width: number;
+  lightingAnimations?: boolean;
 };
 
 export const EnvironmentLayer = memo(function DrivingEnvironment({
@@ -20,6 +21,7 @@ export const EnvironmentLayer = memo(function DrivingEnvironment({
   width,
   height,
   departure,
+  lightingAnimations = true,
   ...roadProps
 }: Props) {
   const { mode } = useTheme();
@@ -74,6 +76,7 @@ export const EnvironmentLayer = memo(function DrivingEnvironment({
             road={hasCalibratedRoad ? calibrated : undefined}
             frame={artworkFrame}
             reduced={reduced}
+            lightingAnimations={lightingAnimations}
             vehicle={vehicle}
           />
         </Animated.View>

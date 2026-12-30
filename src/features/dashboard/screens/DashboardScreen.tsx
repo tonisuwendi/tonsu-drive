@@ -570,6 +570,7 @@ export function DashboardScreen({
         speedKmh={roadSpeedKmh}
         reducedMotion={reducedMotion}
         forceAnimations={preferences.forceDashboardAnimations}
+        lightingAnimations={preferences.vehicleLightingAnimations}
         onTransitionComplete={onTransitionComplete}
         previewStart={previewStart}
         onStartupAssetReady={assetReady}

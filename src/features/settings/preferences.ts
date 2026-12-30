@@ -63,6 +63,7 @@ export type LauncherPreferences = DashboardPreferences & {
   startupAnimation: boolean;
   forceStartupAnimation: boolean;
   forceDashboardAnimations: boolean;
+  vehicleLightingAnimations: boolean;
   automaticDriving: boolean;
   showroomDelaySeconds: (typeof showroomDelays)[number];
   showTripOnDashboard: boolean;
@@ -82,6 +83,7 @@ export const defaultPreferences: LauncherPreferences = {
   startupAnimation: true,
   forceStartupAnimation: false,
   forceDashboardAnimations: false,
+  vehicleLightingAnimations: true,
   automaticDriving: true,
   showroomDelaySeconds: 60,
   showTripOnDashboard: true,
@@ -193,6 +195,11 @@ export function decodeLauncherSnapshot(raw: string | null): {
         [true, false],
         saved.forceDashboardAnimations,
         defaultPreferences.forceDashboardAnimations,
+      ),
+      vehicleLightingAnimations: option(
+        [true, false],
+        saved.vehicleLightingAnimations,
+        defaultPreferences.vehicleLightingAnimations,
       ),
       automaticDriving: option(
         [true, false],

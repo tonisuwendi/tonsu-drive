@@ -51,6 +51,7 @@ test('showroom waits for every lighting asset and only breathes when visible aft
     visible: boolean,
     reducedMotion = false,
     forceAnimations = false,
+    lightingAnimations = true,
   ) => (
     <ThemeProvider>
       <VehicleStage
@@ -61,6 +62,7 @@ test('showroom waits for every lighting asset and only breathes when visible aft
         visible={visible}
         reducedMotion={reducedMotion}
         forceAnimations={forceAnimations}
+        lightingAnimations={lightingAnimations}
         onStartupAssetReady={ready}
         onStartupAssetError={errors}
         onTransitionComplete={complete}
@@ -115,6 +117,13 @@ test('showroom waits for every lighting asset and only breathes when visible aft
   expect(ambient.start).toHaveBeenCalledTimes(1);
   await act(async () => tree.update(render(false, true, true, true)));
   expect(ambient.start).toHaveBeenCalledTimes(2);
+
+  await act(async () => tree.update(render(true, true, true, true, false)));
+  expect(
+    tree.root.findAllByProps({ testID: 'vehicle-lighting-base' }),
+  ).toHaveLength(0);
+  expect(image('showroom-image').props.source).toBe(bmw.showroom.dark);
+  expect(ambient.start).toHaveBeenCalledTimes(2);
 });
 
 test('a failed welcome layer leaves the static illuminated image available', async () => {
@@ -156,21 +165,23 @@ test('driving keeps its loaded theme until the new image and patch settle, with 
     ({ toggleTheme } = useTheme());
     return null;
   }
+  const render = (lightingAnimations = true) => (
+    <ThemeProvider>
+      <ThemeControl />
+      <VehicleStage
+        vehicle={bmw}
+        scene={{ phase: 'driving', motion: 'moving' }}
+        introProgress={new Animated.Value(bmw.startup!.duration)}
+        revealing={false}
+        visible
+        speedKmh={64}
+        lightingAnimations={lightingAnimations}
+        onTransitionComplete={complete}
+      />
+    </ThemeProvider>
+  );
   await act(async () => {
-    tree = create(
-      <ThemeProvider>
-        <ThemeControl />
-        <VehicleStage
-          vehicle={bmw}
-          scene={{ phase: 'driving', motion: 'moving' }}
-          introProgress={new Animated.Value(bmw.startup!.duration)}
-          revealing={false}
-          visible
-          speedKmh={64}
-          onTransitionComplete={complete}
-        />
-      </ThemeProvider>,
-    );
+    tree = create(render());
   });
   const images = (id: string) =>
     tree.root.findAllByType(Image).filter(node => node.props.testID === id);
@@ -184,6 +195,12 @@ test('driving keeps its loaded theme until the new image and patch settle, with 
   expect(road().props.active).toBe(true);
   expect(road().props.speedKmh).toBe(64);
   expect(road().props.calibration.color).toBe(0xb8c3d7);
+
+  expect(images('vehicle-lighting-taillight-emission')).toHaveLength(1);
+  await act(async () => tree.update(render(false)));
+  expect(images('vehicle-lighting-taillight-emission')).toHaveLength(0);
+  expect(road().props.active).toBe(true);
+  expect(road().props.speedKmh).toBe(64);
 
   await act(async () => toggleTheme());
   const [, lightImage] = images('vehicle-image');

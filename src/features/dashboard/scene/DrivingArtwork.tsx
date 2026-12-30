@@ -25,6 +25,7 @@ type Props = Pick<
   | 'departure'
 > & {
   reduced: boolean;
+  lightingAnimations: boolean;
   road?: CalibratedRoad;
   frame: ArtworkBounds;
   vehicle: VehicleProfile;
@@ -36,9 +37,10 @@ function DrivingArtworkVariant({
   road,
   frame,
   animateLighting,
+  lightingAnimations,
   showPatch,
   onSettled,
-}: Pick<Props, 'vehicle' | 'road' | 'frame'> & {
+}: Pick<Props, 'vehicle' | 'road' | 'frame' | 'lightingAnimations'> & {
   theme: ArtworkTheme;
   animateLighting: boolean;
   showPatch: boolean;
@@ -46,7 +48,9 @@ function DrivingArtworkVariant({
 }) {
   const { mode } = theme;
   const patch = road?.patches[mode];
-  const lighting = vehicle.lighting?.driving?.[mode];
+  const lighting = lightingAnimations
+    ? vehicle.lighting?.driving?.[mode]
+    : undefined;
   const [artwork, setArtwork] = useState<boolean>();
   const [patchStatus, setPatchStatus] = useState<boolean>();
   useEffect(() => {
@@ -101,6 +105,7 @@ export function DrivingArtwork({
   forceAnimations = false,
   departure,
   reduced,
+  lightingAnimations,
   road,
   frame,
   vehicle,
@@ -142,6 +147,7 @@ export function DrivingArtwork({
             vehicle={vehicle}
             frame={frame}
             road={road}
+            lightingAnimations={lightingAnimations}
             animateLighting={
               active &&
               visible &&

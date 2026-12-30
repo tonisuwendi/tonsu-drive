@@ -15,6 +15,7 @@ type Props = {
   progress: Animated.Value;
   revealing: boolean;
   animateLighting?: boolean;
+  lightingAnimations?: boolean;
   size: { width: number; height: number };
   returnOpacity?: Animated.Value;
   onStartupAssetReady?: (asset: StartupAsset) => void;
@@ -28,6 +29,7 @@ function ShowroomArtwork({
   progress,
   revealing,
   animateLighting,
+  lightingAnimations = true,
   size,
   onStartupAssetReady,
   onStartupAssetError,
@@ -39,7 +41,9 @@ function ShowroomArtwork({
   onUsable: (theme: ArtworkTheme) => void;
 }) {
   const { mode } = theme;
-  const lighting = vehicle.lighting?.showroom?.[mode];
+  const lighting = lightingAnimations
+    ? vehicle.lighting?.showroom?.[mode]
+    : undefined;
   const frame = coverArtwork(
     vehicle.scene.showroom.canvas,
     size.width,

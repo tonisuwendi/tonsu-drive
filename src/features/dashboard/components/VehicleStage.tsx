@@ -23,6 +23,7 @@ type VehicleStageProps = {
   speedKmh?: number | null;
   reducedMotion?: boolean;
   forceAnimations?: boolean;
+  lightingAnimations?: boolean;
   previewStart?: number;
   onTransitionComplete: () => void;
   onStartupAssetReady?: (asset: StartupAsset) => void;
@@ -39,6 +40,7 @@ export function VehicleStage({
   speedKmh = null,
   reducedMotion,
   forceAnimations = false,
+  lightingAnimations = true,
   onTransitionComplete,
   previewStart,
   onStartupAssetReady,
@@ -137,6 +139,7 @@ export function VehicleStage({
           revealing={revealing}
           size={size ?? window}
           returnOpacity={returning ? returnOpacity : undefined}
+          lightingAnimations={lightingAnimations}
           animateLighting={
             visible && !departure.reduced && scene.phase === 'showroom'
           }
@@ -161,6 +164,7 @@ export function VehicleStage({
           speedKmh={speedKmh}
           reducedMotion={Boolean(reducedMotion)}
           forceAnimations={forceAnimations}
+          lightingAnimations={lightingAnimations}
         />
       )}
       {returning && !crossfade && (

@@ -234,6 +234,16 @@ outside the shipped app bundle.
   are `x=245..1200, y=250..621` for Showroom and
   `x=263..1159, y=220..649` for Driving. Overlay bounds were cropped from the
   resulting alpha channels and recorded in the profile.
+- **M4 framing**: The Showroom vehicle uses 94% of its M3 scale, anchored
+  at artwork y=590. Driving uses 86%, anchored at the vehicle center
+  (y=490) and shifted up by 16.875 artwork pixels (15 logical pixels at
+  1280 × 720). Both scenes scale around x=720. The additional interior transforms in artwork pixels are
+  `(0.94x + 43.2, 0.94y + 35.4)` for Showroom and
+  `(0.86x + 100.8, 0.86y + 51.725)` for Driving. The affine output
+  intervals are x=225..1210, y=230..675 and x=210..1230, y=205..680,
+  respectively. The M3 edge taper keeps the background full bleed. The
+  same transform applies to both themes and all registered layers. The
+  reframe uses the M3 pre-encoding images.
 - **Lighting overlays**:
   - Night Showroom: `showroom-dark-lights-off.webp` (localized composite unlit
     base keeping all non-lighting pixels identical to `showroom-dark.webp`),
@@ -249,14 +259,14 @@ outside the shipped app bundle.
     base fixed and changes only the overlay opacities. The lit master backs
     up the composite if an animation asset cannot load.
 - **Driving road motion**:
-  - The M2 vanishing point `(718.4, 267.7)` becomes `(718.56, 264.93)`
-    (`nx≈0.49900, ny≈0.32707`) after reframing. The divider slopes remain
+  - The M3 vanishing point `(718.56, 264.93)` becomes `(718.76, 279.56)`
+    after the M4 reframe. The divider slopes remain
     `dx/dy ≈ -1.151` (left, `49.0°`) and `+1.179` (right, `49.7°`).
     The center markings end at the roof. The native renderer clips the
     remaining lanes against the tapered vehicle silhouette.
   - Transparent dash-removal patches `drive-dark-road-clean-patch.webp` and
     `drive-light-road-clean-patch.webp` share artwork bounds
-    `x=286, y=263, width=883, height=364`. They appear with the calibrated
+    `x=347, y=278, width=759, height=313`. They appear with the calibrated
     painted markings after loading. The baked lanes remain visible if
     motion is reduced or the patch or calibrated renderer is unavailable.
 - **Branding and distribution**: Dashboard UI uses text-only branding (`BMW M4`);

@@ -89,10 +89,10 @@ test('the production registry preserves Toyota Rush as default and registers BMW
   });
   expect(bmw.environment.roadMotion).toMatchObject({
     calibration: {
-      vanishingPoint: { x: 718.56, y: 264.93 },
+      vanishingPoint: { x: 718.76, y: 279.56 },
       lanes: [
         { slope: -1.151, endY: 810 },
-        { slope: 0, endY: 346 },
+        { slope: 0, endY: 349.29 },
         { slope: 1.179, endY: 810 },
       ],
     },
@@ -152,6 +152,7 @@ test('the production registry preserves Toyota Rush as default and registers BMW
       version: 1,
       vehicle: vehicleId,
       theme: 'light',
+      vehicleLightingAnimations: true,
     });
   }
   for (const id of ['fixture', 'bmw-m4', null, false]) {
@@ -160,6 +161,20 @@ test('the production registry preserves Toyota Rush as default and registers BMW
       decodePreferences(JSON.stringify({ version: 1, vehicle: id })).vehicle,
     ).toBe(defaultVehicle);
   }
+});
+
+test('vehicle lighting preference persists and defaults on for invalid saved values', () => {
+  const saved = decodePreferences(
+    JSON.stringify({ version: 1, vehicleLightingAnimations: false }),
+  );
+  expect(
+    decodePreferences(encodePreferences(saved)).vehicleLightingAnimations,
+  ).toBe(false);
+  expect(
+    decodePreferences(
+      JSON.stringify({ version: 1, vehicleLightingAnimations: 'false' }),
+    ).vehicleLightingAnimations,
+  ).toBe(true);
 });
 
 test('scene capabilities and lighting are optional and independently scoped', () => {

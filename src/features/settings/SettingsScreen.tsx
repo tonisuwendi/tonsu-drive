@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
-  Image,
   Linking,
   PermissionsAndroid,
   Platform,
@@ -21,7 +20,6 @@ import { useTheme } from '../../design-system/ThemeProvider';
 import { HeaderClock } from '../dashboard/components/HeaderClock';
 import { HudIcon, type HudIconName } from '../dashboard/components/HudIcon';
 import { dockIconSizes } from '../dashboard/personalization';
-import { getVehicle, vehicles } from '../dashboard/scene/sceneArtwork';
 import { useLauncherPreferences } from './LauncherPreferencesProvider';
 import {
   clockFormats,
@@ -39,6 +37,8 @@ import {
 import type { TripTab } from '../trip/TripComputerScreen';
 import { tripComputer } from '../trip/trips';
 import { DashboardSettings } from './DashboardSettings';
+import { VehicleSettings } from './VehicleSettings';
+import { useVehicle } from './useVehicle';
 import { SystemSettings } from './SystemSettings';
 import { GpsDiagnosticsScreen } from '../speed/GpsDiagnosticsScreen';
 import type { StartupStatus } from '../dashboard/hooks/useStartupAnimation';
@@ -92,43 +92,6 @@ const delayChoices = showroomDelays.map(value => ({
       ? '1 minute'
       : `${value / 60} minutes`,
 }));
-
-function VehicleSettings() {
-  const { mode, colors } = useTheme();
-  const { height } = useWindowDimensions();
-  const previewHeight = Math.min(365, Math.max(132, height - 240));
-  const { preferences, setPreference } = useLauncherPreferences();
-  const vehicle = getVehicle(preferences.vehicle);
-  return (
-    <View style={styles.vehicle}>
-      <View
-        style={[
-          styles.vehicleFrame,
-          {
-            height: previewHeight,
-            maxWidth: (previewHeight * 16) / 9,
-            backgroundColor: colors.canvasBase,
-          },
-        ]}
-      >
-        <Image
-          accessibilityLabel={`${vehicle.name} in the showroom`}
-          accessible
-          fadeDuration={0}
-          resizeMode="contain"
-          source={vehicle.showroom[mode]}
-          style={styles.vehicleImage}
-        />
-      </View>
-      <Options
-        label="Vehicle skin"
-        options={vehicles.map(skin => ({ value: skin.id, label: skin.name }))}
-        value={preferences.vehicle}
-        onChange={value => setPreference('vehicle', value)}
-      />
-    </View>
-  );
-}
 
 function AppearanceSettings() {
   const { mode } = useTheme();
@@ -201,6 +164,7 @@ function StartupSettings({
   status?: StartupStatus;
 }) {
   const { preferences, setPreference } = useLauncherPreferences();
+  const vehicle = useVehicle();
   return (
     <SettingsGroup>
       <SwitchRow
@@ -248,6 +212,14 @@ function StartupSettings({
         value={preferences.forceDashboardAnimations}
         onChange={value => setPreference('forceDashboardAnimations', value)}
       />
+      {vehicle.lighting && (
+        <SwitchRow
+          label="Decorative vehicle lighting"
+          detail="Animate artwork lighting during startup and on the dashboard."
+          value={preferences.vehicleLightingAnimations}
+          onChange={value => setPreference('vehicleLightingAnimations', value)}
+        />
+      )}
       <Options
         label="Return to showroom delay"
         options={delayChoices}
@@ -661,13 +633,6 @@ const styles = StyleSheet.create({
     maxWidth: 900,
     width: '100%',
   },
-  vehicle: { maxWidth: 720 },
-  vehicleFrame: {
-    width: '100%',
-    borderRadius: radius.md,
-    overflow: 'hidden',
-  },
-  vehicleImage: { width: '100%', height: '100%' },
   about: { gap: spacing.lg },
   aboutCopy: { gap: spacing.xs, paddingVertical: spacing.sm },
 });
