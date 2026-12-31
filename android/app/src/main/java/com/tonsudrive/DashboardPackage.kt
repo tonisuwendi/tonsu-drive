@@ -25,6 +25,7 @@ class DashboardPackage : ReactPackage {
       SpeedometerManager(),
       PreviewRoadManager(),
       ShowroomLightingManager(),
+      StartupVideoManager(),
       WaveProgressManager(),
       VinylArtworkManager(),
       TonsuVideoSurfaceManager(),

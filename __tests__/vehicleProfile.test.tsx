@@ -102,7 +102,7 @@ test('the production registry preserves Toyota Rush as default and registers BMW
     },
   });
   expect(rush.environment.roadMotion).toBe('rush-stripes');
-  expect(bmw.startup).toMatchObject({ kind: 'fade' });
+  expect(bmw.startup).toMatchObject({ kind: 'cinematic', duration: 9950 });
   expect(bmw.startup!.revealAt).toBeGreaterThan(0);
   expect(bmw.startup!.hudAt).toBeGreaterThan(bmw.startup!.revealAt);
   expect(bmw.startup!.duration).toBeGreaterThan(bmw.startup!.hudAt);
@@ -110,38 +110,21 @@ test('the production registry preserves Toyota Rush as default and registers BMW
   expect(startupAssets(bmw.startup)).toEqual(['showroom']);
   expect(departureAssets(bmw.departure)).toEqual(['road']);
 
-  const nightShowroom = bmw.lighting?.showroom?.dark;
-  expect(nightShowroom?.base).toBeDefined();
-  expect(nightShowroom?.layers.map(layer => layer.kind)).toEqual([
-    'ground-reflection',
-    'glow',
-    'headlight-emission',
-  ]);
-  expect(
-    nightShowroom?.layers.every(layer => layer.channel === 'angel-eyes'),
-  ).toBe(true);
-  expect(
-    bmw.lighting?.showroom?.light?.layers.map(layer => layer.kind),
-  ).toEqual(['headlight-emission']);
+  expect(bmw.lighting?.showroom).toBeUndefined();
   expect(bmw.lighting?.driving?.dark?.layers.map(layer => layer.kind)).toEqual([
     'ground-reflection',
     'taillight-emission',
   ]);
   expect(bmw.lighting?.driving?.light).toBeUndefined();
-  for (const scene of [
-    bmw.lighting?.showroom?.dark,
-    bmw.lighting?.showroom?.light,
-    bmw.lighting?.driving?.dark,
-  ]) {
-    for (const layer of scene!.layers) {
-      expect(scene!.channels[layer.channel]).toBeDefined();
-      expect(layer.bounds.x).toBeGreaterThanOrEqual(0);
-      expect(layer.bounds.y).toBeGreaterThanOrEqual(0);
-      expect(layer.bounds.width).toBeGreaterThan(0);
-      expect(layer.bounds.height).toBeGreaterThan(0);
-      expect(layer.bounds.x + layer.bounds.width).toBeLessThanOrEqual(1);
-      expect(layer.bounds.y + layer.bounds.height).toBeLessThanOrEqual(1);
-    }
+  const nightDriving = bmw.lighting?.driving?.dark;
+  for (const layer of nightDriving!.layers) {
+    expect(nightDriving!.channels[layer.channel]).toBeDefined();
+    expect(layer.bounds.x).toBeGreaterThanOrEqual(0);
+    expect(layer.bounds.y).toBeGreaterThanOrEqual(0);
+    expect(layer.bounds.width).toBeGreaterThan(0);
+    expect(layer.bounds.height).toBeGreaterThan(0);
+    expect(layer.bounds.x + layer.bounds.width).toBeLessThanOrEqual(1);
+    expect(layer.bounds.y + layer.bounds.height).toBeLessThanOrEqual(1);
   }
 
   for (const vehicleId of ['toyota-rush', 'bmw-m4-f82'] as const) {

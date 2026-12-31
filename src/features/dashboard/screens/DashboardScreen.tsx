@@ -35,6 +35,7 @@ import { VehicleStage } from '../components/VehicleStage';
 import { DrivingInformationPanel } from '../../driving/DrivingInformationPanel';
 import { usePreviewDrivingInformation } from '../../driving/usePreviewDrivingInformation';
 import { useGpsSpeed } from '../../speed/useGpsSpeed';
+import { classifyMotion } from '../../speed/motionPolicy';
 import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
 import { useWindowBarMode } from '../hooks/useWindowBars';
@@ -47,6 +48,15 @@ import { useVehicle } from '../../settings/useVehicle';
 import { dashboardDevice } from '../native/dashboardDevice';
 import { resolveRoadSpeedKmh } from '../scene/drivingMotion';
 import { VehicleEmblem } from '../components/VehicleEmblem';
+import {
+  NativeShowroomLighting,
+  NativeStartupVideo,
+} from '../native/dashboardViews';
+import { cinematicEntrance } from '../scene/startupTiming';
+import {
+  resolveCinematicAsset,
+  type CinematicHudGroup,
+} from '../scene/vehicleProfile';
 
 import { dashboardComposition } from '../personalization';
 import {
@@ -216,6 +226,34 @@ export function DashboardScreen({
     useState<InstalledApp[]>();
   const covered = settingsOpen || !!tripTab || musicOpen || videoState.open;
   const dashboardVisible = visualsVisible && !covered && !drawerOpen;
+  const cinematicAsset = resolveCinematicAsset(
+    vehicle.startup,
+    mode,
+    preferences.vehicleLightingAnimations,
+  );
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useEffect(() => {
+    let pending = true;
+    const update = (enabled: boolean) => {
+      pending = false;
+      setReducedMotion(enabled);
+    };
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      update,
+    );
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(enabled => {
+        if (pending) update(enabled);
+      })
+      .catch(() => {});
+    return () => {
+      pending = false;
+      subscription.remove();
+    };
+  }, []);
+  const dashboardReducedMotion =
+    reducedMotion && !preferences.forceDashboardAnimations;
   const {
     progress,
     isPlaying,
@@ -225,14 +263,31 @@ export function DashboardScreen({
     assetReady,
     assetUnready,
     assetFailed,
+    cinematicRun,
+    onStartupPlayback,
+    interruptForMotion,
   } = useStartupAnimation(
     vehicle.startup,
     `${vehicle.id}:${mode}`,
     preferences.startupAnimation && startup !== 'skip',
     startup === 'replay',
     preferences.forceStartupAnimation,
-    dashboardVisible,
+    dashboardVisible && (!cinematicAsset || !appPairsOpen),
+    cinematicAsset
+      ? {
+          asset: cinematicAsset,
+          supported: Boolean(NativeStartupVideo),
+          showroomLoop: Boolean(
+            vehicle.showroomAmbience &&
+              NativeShowroomLighting &&
+              preferences.vehicleLightingAnimations &&
+              !dashboardReducedMotion,
+          ),
+        }
+      : undefined,
   );
+  const cinematicPlaying = Boolean(cinematicAsset && isPlaying);
+  const hudReady = !isPlaying || Boolean(cinematicRun);
   useWindowBarMode(isPlaying ? 'startup' : 'normal');
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
@@ -304,6 +359,7 @@ export function DashboardScreen({
   const closeAppPairs = useCallback(() => setAppPairsOpen(false), []);
   useEffect(() => {
     const home = DeviceEventEmitter.addListener('TonsuLauncherHome', () => {
+      if (cinematicPlaying) skip();
       setSettingsOpen(false);
       setTripTab(undefined);
       setMusicOpen(false);
@@ -313,15 +369,16 @@ export function DashboardScreen({
       setAppPairsOpen(false);
     });
     return () => home.remove();
-  }, []);
+  }, [cinematicPlaying, skip]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (covered || appPairsOpen) return false;
+      if (cinematicPlaying) skip();
       if (drawerOpen) setDrawerOpen(false);
       return true;
     });
     return () => back.remove();
-  }, [appPairsOpen, covered, drawerOpen]);
+  }, [appPairsOpen, cinematicPlaying, covered, drawerOpen, skip]);
   const openWatchVideoFromMusic = useCallback(() => {
     openTonsuVideo(true, true);
   }, [openTonsuVideo]);
@@ -349,12 +406,6 @@ export function DashboardScreen({
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [scene, dispatch] = useReducer(sceneReducer, initialSceneState);
   const [driveStartedAt, setDriveStartedAt] = useState<number>();
-  const replayIntro = useCallback(() => {
-    closeSettings();
-    setDriveStartedAt(undefined);
-    dispatch({ type: 'RESET_SCENE' });
-    replay();
-  }, [closeSettings, replay]);
   const root = useRef<ComponentRef<typeof View>>(null);
   const [mediaPreview, setMediaPreview] = useState({
     playing: false,
@@ -380,8 +431,21 @@ export function DashboardScreen({
       ? Math.min(defaultSpeedWidth, Math.max(132, Math.round(height * 0.42)))
       : defaultSpeedWidth;
   const hudAt = vehicle.startup?.hudAt ?? 0;
-  function activate(start: number, offset: number) {
+  const cinematicTiming =
+    vehicle.startup?.kind === 'cinematic' ? vehicle.startup.hud : undefined;
+  const cinematicHud = useMemo(() => {
+    if (!cinematicTiming) return undefined;
+    return {
+      clock: cinematicEntrance(progress, cinematicTiming.clock),
+      header: cinematicEntrance(progress, cinematicTiming.header),
+      left: cinematicEntrance(progress, cinematicTiming.left),
+      media: cinematicEntrance(progress, cinematicTiming.media),
+      dock: cinematicEntrance(progress, cinematicTiming.dock),
+    };
+  }, [cinematicTiming, progress]);
+  function activate(group: CinematicHudGroup, start: number, offset: number) {
     if (!vehicle.startup) return undefined;
+    if (cinematicHud) return cinematicHud[group];
     const scale = (vehicle.startup.duration - hudAt) / 900;
     const range = [start, start + 155, start + 340].map(
       time => hudAt + (time - hudAt) * scale,
@@ -405,7 +469,24 @@ export function DashboardScreen({
     preferences.automaticTripRecording,
     preferences.tripCompletionDelayMinutes,
   ]);
-  const gps = useGpsSpeed(!!tripComputer || (!isPlaying && !previewActive));
+  const gps = useGpsSpeed(
+    !!tripComputer || Boolean(cinematicAsset) || (!isPlaying && !previewActive),
+  );
+  const motionBlocksStartup = Boolean(
+    cinematicAsset &&
+      (scene.phase !== 'showroom' ||
+        (gps.sample && classifyMotion(gps.sample.kmh) === 'moving')),
+  );
+  useEffect(() => {
+    if (motionBlocksStartup) interruptForMotion();
+  }, [interruptForMotion, isPlaying, motionBlocksStartup]);
+  const replayIntro = useCallback(() => {
+    closeSettings();
+    if (motionBlocksStartup) return;
+    setDriveStartedAt(undefined);
+    dispatch({ type: 'RESET_SCENE' });
+    replay();
+  }, [closeSettings, motionBlocksStartup, replay]);
   const motionEvidence = useAutomaticScene(
     preferences.automaticDriving && !isPlaying && !previewActive,
     gps.sample,
@@ -425,29 +506,6 @@ export function DashboardScreen({
   const driving = scene.phase === 'driving' || scene.phase === 'returning';
   const showroom = scene.phase === 'showroom' || scene.phase === 'returning';
   const sceneProgress = useRef(new Animated.Value(0)).current;
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    let pending = true;
-    const update = (enabled: boolean) => {
-      pending = false;
-      setReducedMotion(enabled);
-    };
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      update,
-    );
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(enabled => {
-        if (pending) update(enabled);
-      })
-      .catch(() => {});
-    return () => {
-      pending = false;
-      subscription.remove();
-    };
-  }, []);
-  const dashboardReducedMotion =
-    reducedMotion && !preferences.forceDashboardAnimations;
   useEffect(() => {
     const animation = Animated.timing(sceneProgress, {
       toValue: showroom ? 0 : 1,
@@ -531,7 +589,7 @@ export function DashboardScreen({
   );
 
   const drivePreview = previewEnabled &&
-    !isPlaying &&
+    (!isPlaying || cinematicPlaying) &&
     scene.phase === 'showroom' && (
       <Pressable
         testID="start-driving-preview"
@@ -543,7 +601,9 @@ export function DashboardScreen({
         }}
         style={({ pressed }) => [
           styles.preview,
-          available >= 840 ? styles.previewWide : styles.previewInline,
+          available >= 840
+            ? !cinematicHud && styles.previewWide
+            : styles.previewInline,
           pressed && styles.pressed,
         ]}
       >
@@ -576,6 +636,8 @@ export function DashboardScreen({
         onStartupAssetReady={assetReady}
         onStartupAssetUnready={assetUnready}
         onStartupAssetError={assetFailed}
+        cinematicRun={cinematicRun}
+        onStartupPlayback={onStartupPlayback}
       />
       <Animated.View
         pointerEvents={isPlaying || appPairsOpen ? 'none' : 'box-none'}
@@ -594,7 +656,7 @@ export function DashboardScreen({
         ]}
       >
         <View style={styles.header}>
-          <Animated.View style={activate(hudAt, -12)}>
+          <Animated.View style={activate('clock', hudAt, -12)}>
             <Clock
               compact={compact}
               narrow={narrowHeader}
@@ -613,7 +675,7 @@ export function DashboardScreen({
                 compactInstrument && styles.compactDrivingHeaderControls,
                 narrowHeader && styles.narrowDrivingHeaderControls,
               ],
-              activate(hudAt + 100, -12),
+              activate('header', hudAt + 100, -12),
             ]}
           >
             {showDrivingInformation && (
@@ -639,7 +701,14 @@ export function DashboardScreen({
                 actionLabel={gps.actionLabel}
               />
             )}
-            {available < 840 && drivePreview}
+            {available < 840 &&
+              (cinematicHud && drivePreview ? (
+                <Animated.View style={cinematicHud.dock}>
+                  {drivePreview}
+                </Animated.View>
+              ) : (
+                drivePreview
+              ))}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change theme"
@@ -664,7 +733,7 @@ export function DashboardScreen({
           <Animated.View
             pointerEvents="none"
             importantForAccessibility="no-hide-descendants"
-            style={[styles.showroomBrand, activate(hudAt + 100, -12)]}
+            style={[styles.showroomBrand, activate('header', hudAt + 100, -12)]}
           >
             <Animated.View
               style={[
@@ -697,13 +766,13 @@ export function DashboardScreen({
           ]}
         >
           <Animated.View
-            style={[{ width: speedWidth }, activate(hudAt + 250, 16)]}
+            style={[{ width: speedWidth }, activate('left', hudAt + 250, 16)]}
           >
             <AdaptivePanel
               width={speedWidth}
               compact={compact}
               sceneProgress={sceneProgress}
-              ready={!isPlaying}
+              ready={hudReady}
               visible={dashboardVisible}
               phase={scene.phase}
               gps={gps}
@@ -715,12 +784,15 @@ export function DashboardScreen({
           </Animated.View>
           {mediaWidth > 0 && (
             <Animated.View
-              style={[{ width: mediaWidth }, activate(hudAt + 370, 16)]}
+              style={[
+                { width: mediaWidth },
+                activate('media', hudAt + 370, 16),
+              ]}
             >
               <DashboardMedia
                 compact={compact}
                 featured={featureMedia}
-                enabled={dashboardVisible && !isPlaying}
+                enabled={dashboardVisible && hudReady}
                 preview={mediaSession}
                 backdrop={mediaBackdrop}
                 onOpenMusic={openTonsuMusic}
@@ -730,18 +802,25 @@ export function DashboardScreen({
             </Animated.View>
           )}
         </View>
-        <Animated.View style={activate(hudAt + 560, 24)}>
+        <Animated.View style={activate('dock', hudAt + 560, 24)}>
           <DashboardDock
             compact={compact}
             availableWidth={available - margin * 2}
-            ready={!isPlaying}
+            ready={hudReady}
             onDrawerVisibilityChange={setDrawerOpen}
             onOpenSettings={openSettings}
             onOpenBuiltIn={openBuiltInApp}
             onOpenAppPairs={openAppPairs}
           />
         </Animated.View>
-        {available >= 840 && drivePreview}
+        {available >= 840 &&
+          (cinematicHud && drivePreview ? (
+            <Animated.View style={[styles.previewWide, cinematicHud.dock]}>
+              {drivePreview}
+            </Animated.View>
+          ) : (
+            drivePreview
+          ))}
       </Animated.View>
       {settingsOpen && (
         <SettingsScreen

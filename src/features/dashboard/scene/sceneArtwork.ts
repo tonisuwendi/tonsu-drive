@@ -116,12 +116,23 @@ const bmwM4 = {
     },
   },
   startup: {
-    kind: 'fade',
-    duration: 3500,
-    revealAt: 1100,
-    sceneVisibleAt: 1510,
-    lighting: { startAt: 1650, fullAt: 2540 },
-    hudAt: 2520,
+    kind: 'cinematic',
+    duration: 9950,
+    revealAt: 7360,
+    hudAt: 9010,
+    variants: {
+      dark: { on: 'bmw_startup_night_on', off: 'bmw_startup_night_off' },
+      light: { on: 'bmw_startup_day_on', off: 'bmw_startup_day_off' },
+    },
+    // M6.2.7 composites the HUD with a 4.66 s offset from the source timings.
+    shading: [8260, 9210],
+    hud: {
+      clock: [9010, 9460, -10],
+      header: [9140, 9580, -10],
+      left: [9310, 9760, 14],
+      media: [9440, 9880, 14],
+      dock: [9580, 10040, 18],
+    },
   },
   departure: {
     kind: 'crossfade',
@@ -129,44 +140,6 @@ const bmwM4 = {
   },
   showroomAmbience: 'bmw-m4-f82',
   lighting: {
-    showroom: {
-      dark: {
-        base: require('../assets/vehicles/bmw-m4-f82/showroom-dark-lights-off.webp'),
-        channels: { 'angel-eyes': { periodMs: 0, peakIntensity: 1 } },
-        layers: [
-          {
-            kind: 'ground-reflection',
-            source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-ground.webp'),
-            bounds: bounds(415, 596, 344, 214),
-            channel: 'angel-eyes',
-          },
-          {
-            kind: 'glow',
-            source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-glow.webp'),
-            bounds: bounds(434, 432, 333, 78),
-            channel: 'angel-eyes',
-          },
-          {
-            kind: 'headlight-emission',
-            source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-dark-angel-eyes.webp'),
-            bounds: bounds(450, 449, 297, 50),
-            channel: 'angel-eyes',
-          },
-        ],
-      },
-      light: {
-        channels: { 'daytime-drl': { periodMs: 0, peakIntensity: 0.35 } },
-        layers: [
-          {
-            kind: 'headlight-emission',
-            source: require('../assets/vehicles/bmw-m4-f82/lighting-showroom-light-drl.webp'),
-            bounds: bounds(452, 451, 274, 47),
-            channel: 'daytime-drl',
-            maxOpacity: 0.45,
-          },
-        ],
-      },
-    },
     driving: {
       dark: {
         channels: { 'rear-running': { periodMs: 5200, peakIntensity: 0.22 } },

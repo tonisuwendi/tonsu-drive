@@ -8,7 +8,17 @@ import {
 } from 'react-native';
 import { useDeparture } from '../hooks/useDeparture';
 import { useTheme } from '../../../design-system/ThemeProvider';
-import { keyframes } from '../hooks/useStartupAnimation';
+import { keyframes, type CinematicRun } from '../hooks/useStartupAnimation';
+import {
+  NativeStartupVideo,
+  type StartupPlaybackListener,
+} from '../native/dashboardViews';
+import {
+  artworkLayerStyle,
+  coverArtwork,
+  fullArtwork,
+} from '../scene/artworkGeometry';
+import { cinematicEntrance } from '../scene/startupTiming';
 import type { StartupAsset, VehicleProfile } from '../scene/vehicleProfile';
 import { EnvironmentLayer } from '../scene/EnvironmentLayer';
 import type { SceneState } from '../state/sceneMachine';
@@ -29,6 +39,8 @@ type VehicleStageProps = {
   onStartupAssetReady?: (asset: StartupAsset) => void;
   onStartupAssetUnready?: (asset: StartupAsset) => void;
   onStartupAssetError?: (asset?: StartupAsset) => void;
+  cinematicRun?: CinematicRun;
+  onStartupPlayback?: StartupPlaybackListener;
 };
 
 export function VehicleStage({
@@ -46,6 +58,8 @@ export function VehicleStage({
   onStartupAssetReady,
   onStartupAssetUnready,
   onStartupAssetError,
+  cinematicRun,
+  onStartupPlayback,
 }: VehicleStageProps) {
   const { mode } = useTheme();
   const window = useWindowDimensions();
@@ -63,6 +77,23 @@ export function VehicleStage({
   }, []);
   const { width, height } = (trackArtworkFrame && size) || window;
   const revealAt = vehicle.startup?.revealAt;
+  const cinematic =
+    vehicle.startup?.kind === 'cinematic' ? vehicle.startup : undefined;
+  const cinematicShading = useMemo(
+    () => cinematic && cinematicEntrance(introProgress, cinematic.shading),
+    [cinematic, introProgress],
+  );
+  const shading =
+    cinematicShading ??
+    (revealAt === undefined
+      ? undefined
+      : {
+          opacity: keyframes(
+            introProgress,
+            [revealAt - 230, revealAt + 520],
+            [0, 1],
+          ),
+        });
   const crossfade = vehicle.departure?.kind === 'crossfade';
   const returning = scene.phase === 'returning';
   const clockShading = vehicle.environment.clockShading?.[mode];
@@ -147,6 +178,10 @@ export function VehicleStage({
           onStartupAssetUnready={onStartupAssetUnready}
           onStartupAssetError={onStartupAssetError}
           onArtworkSettled={returnArtwork ? onReturnArtworkSettled : undefined}
+          handoffRunId={
+            cinematicRun?.awaitingShowroom ? cinematicRun.id : undefined
+          }
+          onStartupPlayback={onStartupPlayback}
         />
       )}
       {/* Decode only the current theme, after the startup overlay unmounts. */}
@@ -179,18 +214,33 @@ export function VehicleStage({
           />
         </Animated.View>
       )}
+      {revealing && cinematic && (
+        <View
+          style={styles.cinematic}
+          importantForAccessibility="no-hide-descendants"
+        >
+          {cinematicRun && NativeStartupVideo && onStartupPlayback && (
+            <NativeStartupVideo
+              key={cinematicRun.id}
+              testID="startup-video"
+              asset={cinematicRun.asset}
+              runId={cinematicRun.id}
+              syncAtMs={cinematic.shading[0]}
+              onStartupPlayback={onStartupPlayback}
+              style={artworkLayerStyle(
+                coverArtwork(vehicle.scene.showroom.canvas, width, height),
+                fullArtwork,
+              )}
+            />
+          )}
+        </View>
+      )}
       {(vehicle.environment.dashboardShading || clockShading) && (
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
             crossfade && styles.shadingOrder,
-            revealAt !== undefined && {
-              opacity: keyframes(
-                introProgress,
-                [revealAt - 230, revealAt + 520],
-                [0, 1],
-              ),
-            },
+            shading,
             vehicle.environment.dashboardShading &&
               (mode === 'dark' ? styles.night : styles.day),
           ]}
@@ -211,6 +261,7 @@ export function VehicleStage({
 
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  cinematic: { ...StyleSheet.absoluteFill, backgroundColor: '#000', zIndex: 1 },
   shadingOrder: { zIndex: 2 },
   clockShading: {
     position: 'absolute',

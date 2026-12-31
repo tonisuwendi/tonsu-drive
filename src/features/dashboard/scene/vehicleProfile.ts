@@ -63,13 +63,31 @@ export type RushStartup = StartupTiming & {
   turn: ImageSourcePropType;
   mask: ImageSourcePropType;
 };
+export type CinematicStartup = StartupTiming & {
+  kind: 'cinematic';
+  variants: Themed<{ on: string; off: string }>;
+  shading: readonly [number, number];
+  hud: Record<CinematicHudGroup, readonly [number, number, number]>;
+};
+export type CinematicHudGroup = 'clock' | 'header' | 'left' | 'media' | 'dock';
 export type StartupTransition =
   | RushStartup
+  | CinematicStartup
   | (StartupTiming & {
       kind: 'fade';
       sceneVisibleAt?: number;
       lighting?: { startAt: number; fullAt: number };
     });
+
+export function resolveCinematicAsset(
+  startup: StartupTransition | undefined,
+  mode: ThemeMode,
+  decorative: boolean,
+) {
+  return startup?.kind === 'cinematic'
+    ? startup.variants[mode][decorative ? 'on' : 'off']
+    : undefined;
+}
 
 export type RoadCalibration = {
   width: number;

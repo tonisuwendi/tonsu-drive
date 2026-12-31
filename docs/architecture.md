@@ -126,6 +126,14 @@ SharedPreferences before the theme and dashboard mount. The launcher shares
 the snapshot across setup, the dashboard, app drawer, and [Settings](settings.md).
 The dashboard continues to own startup and scene lifecycles.
 
+Vehicle profiles declare the startup transition. BMW cinematic playback
+uses the resolved dashboard theme and Decorative Vehicle Lighting preference
+to select a local Android resource for the run. A dedicated Media3 view
+supplies playback timing to the existing dashboard controller and hands its
+final frame off to Showroom. Typography and widgets use the dashboard’s
+native animation timeline. See the [cinematic startup implementation and
+verification](verification/bmw-cinematic-startup.md).
+
 ### Native Integration
 
 Responsible for Android-specific capabilities.

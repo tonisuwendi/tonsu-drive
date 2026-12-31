@@ -39,6 +39,8 @@ class ShowroomPlaybackState(
     private set
   var failedKey: ShowroomLoopKey? = null
     private set
+  var handoffRunId: Int = 0
+    private set
 
   private val savedPositionsMs = mutableMapOf<ShowroomLoopKey, Long>()
 
@@ -85,18 +87,20 @@ class ShowroomPlaybackState(
     return true
   }
 
-  fun shouldPlay(): Boolean {
+  fun setHandoffRun(next: Int) {
+    handoffRunId = next
+  }
+
+  fun shouldPrepare(): Boolean {
     val key = currentKey() ?: return false
     return active && visible && hasSurface && key != failedKey
   }
 
+  fun shouldAdvance(): Boolean = handoffRunId == 0
+
   fun markFailed(key: ShowroomLoopKey) {
     failedKey = key
     savedPositionsMs.remove(key)
-  }
-
-  fun clearFailure() {
-    failedKey = null
   }
 
   fun recordPosition(key: ShowroomLoopKey, positionMs: Long) {
@@ -107,5 +111,6 @@ class ShowroomPlaybackState(
     savedPositionsMs[key] = if (loopDurationMs > 0L) positionMs % loopDurationMs else positionMs
   }
 
-  fun savedPositionFor(key: ShowroomLoopKey): Long = savedPositionsMs[key] ?: 0L
+  fun savedPositionFor(key: ShowroomLoopKey): Long =
+    if (handoffRunId != 0) 0L else savedPositionsMs[key] ?: 0L
 }

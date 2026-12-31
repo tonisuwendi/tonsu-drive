@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
+import type { StartupPlaybackListener } from '../native/dashboardViews';
 import {
   startupAssets,
   type StartupAsset,
@@ -14,6 +15,30 @@ import {
 } from '../scene/vehicleProfile';
 
 let startupPlayedInSession = false;
+const preparationTimeoutMs = 8000;
+const playbackGraceMs = 4000;
+const showroomTimeoutMs = 1500;
+
+type CinematicOptions = {
+  asset: string;
+  supported: boolean;
+  showroomLoop: boolean;
+};
+
+export type CinematicRun = {
+  id: number;
+  asset: string;
+  awaitingShowroom: boolean;
+};
+
+const endOf = (transition?: StartupTransition) =>
+  transition?.kind === 'cinematic'
+    ? Math.max(
+        transition.duration,
+        transition.shading[1],
+        ...Object.values(transition.hud).map(([, end]) => end),
+      )
+    : transition?.duration ?? 0;
 
 export function keyframes(
   time: Animated.Value,
@@ -41,6 +66,7 @@ export function useStartupAnimation(
   replayOnMount = false,
   forceStartupAnimation = false,
   visible = true,
+  cinematic?: CinematicOptions,
 ) {
   const autoPlay = useRef(
     Boolean(transition) &&
@@ -61,7 +87,7 @@ export function useStartupAnimation(
     lastStatus = status;
   }, [status]);
   const progress = useRef(
-    new Animated.Value(autoPlay ? 0 : transition?.duration ?? 0),
+    new Animated.Value(autoPlay ? 0 : endOf(transition)),
   ).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
   const run = useRef(0);
@@ -69,11 +95,20 @@ export function useStartupAnimation(
   const ready = useRef(new Set<StartupAsset>()).current;
   const showroomFailed = useRef(false);
   const pending = useRef<number | null>(null);
+  const [cinematicRun, setCinematicRun] = useState<CinematicRun>();
+  const phase = useRef<'preparing' | 'playing' | 'handoff' | undefined>(
+    undefined,
+  );
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(false);
+  const { asset: cinematicAsset, supported, showroomLoop } = cinematic ?? {};
+  const canHandoff = useRef(showroomLoop);
+  useLayoutEffect(() => {
+    canHandoff.current = showroomLoop;
+  }, [showroomLoop]);
   const assets = useMemo(
-    () => ({ artworkKey, transition }),
-    [artworkKey, transition],
+    () => ({ artworkKey, transition, asset: cinematicAsset, supported }),
+    [artworkKey, transition, cinematicAsset, supported],
   );
   const currentAssets = useRef(assets);
 
@@ -86,11 +121,18 @@ export function useStartupAnimation(
   }, []);
 
   const finish = useCallback(
-    (reason: string) => {
+    (reason: string, finishHud = false) => {
       run.current++;
       pending.current = null;
-      cancel();
-      progress.setValue(currentAssets.current.transition?.duration ?? 0);
+      phase.current = undefined;
+      setCinematicRun(undefined);
+      if (finishHud) {
+        clearTimeout(timeout.current);
+        timeout.current = undefined;
+      } else {
+        cancel();
+        progress.setValue(endOf(currentAssets.current.transition));
+      }
       playing.current = false;
       setIsPlaying(false);
       setStatus(current => ({ ...current, result: reason }));
@@ -103,22 +145,45 @@ export function useStartupAnimation(
     ready.clear();
     showroomFailed.current = false;
     if (playing.current) finish('Skipped: startup artwork changed');
-    else progress.setValue(transition?.duration ?? 0);
-  }, [assets, finish, progress, ready, transition]);
+    else {
+      cancel();
+      progress.setValue(endOf(transition));
+    }
+  }, [assets, cancel, finish, progress, ready, transition]);
 
   const skip = useCallback(() => finish('Skipped by user'), [finish]);
+  const interruptForMotion = useCallback(() => {
+    if (
+      playing.current &&
+      currentAssets.current.transition?.kind === 'cinematic'
+    )
+      finish('Skipped: vehicle is moving');
+  }, [finish]);
 
   const startIfReady = useCallback(() => {
     const id = pending.current;
-    const config = currentAssets.current.transition;
+    const {
+      transition: config,
+      asset: source,
+      supported: available,
+    } = currentAssets.current;
     if (id === null || !config || !mounted.current || run.current !== id)
       return;
+    if (config.kind === 'cinematic' && (!available || !source)) {
+      finish('Skipped: cinematic playback unavailable');
+      return;
+    }
     if (showroomFailed.current) {
       finish('Skipped: startup image failed to load');
       return;
     }
     if (!startupAssets(config).every(asset => ready.has(asset))) return;
     pending.current = null;
+    if (config.kind === 'cinematic' && source) {
+      phase.current = 'preparing';
+      setCinematicRun({ id, asset: source, awaitingShowroom: false });
+      return;
+    }
     clearTimeout(timeout.current);
     timeout.current = undefined;
     // Android's native Animated frames follow Choreographer timestamps, independently of
@@ -138,6 +203,84 @@ export function useStartupAnimation(
       finish(finished ? 'Completed' : 'Skipped: animation interrupted');
     });
   }, [finish, progress, ready]);
+
+  const onStartupPlayback = useCallback<StartupPlaybackListener>(
+    ({ nativeEvent: event }) => {
+      const config = currentAssets.current.transition;
+      if (
+        !mounted.current ||
+        event.runId !== run.current ||
+        config?.kind !== 'cinematic' ||
+        !phase.current
+      )
+        return;
+      if (event.kind === 'error') {
+        finish(`Skipped: ${event.reason}`);
+      } else if (event.kind === 'ready' && phase.current === 'preparing') {
+        phase.current = 'playing';
+        clearTimeout(timeout.current);
+        setStatus(current => ({ ...current, result: 'Playing' }));
+        timeout.current = setTimeout(() => {
+          if (run.current === event.runId)
+            finish('Skipped: cinematic playback timed out');
+        }, config.duration + playbackGraceMs);
+      } else if (event.kind === 'clock' && phase.current === 'playing') {
+        animationRef.current?.stop();
+        animationRef.current = null;
+        // Android timestamps the position at dispatch. Compensate for event delivery,
+        // then let Native Animated advance until Media3 sends another clock anchor.
+        const age = Math.min(250, Math.max(0, Date.now() - event.sampledAtMs));
+        const position = Math.min(
+          config.duration,
+          event.positionMs + (event.advancing ? age : 0),
+        );
+        progress.setValue(position);
+        if (event.advancing && position < config.duration) {
+          const animation = Animated.timing(progress, {
+            toValue: config.duration,
+            duration: config.duration - position,
+            easing: Easing.linear,
+            useNativeDriver: true,
+            isInteraction: false,
+          });
+          animationRef.current = animation;
+          animation.start();
+        }
+      } else if (event.kind === 'ended' && phase.current === 'playing') {
+        cancel();
+        phase.current = 'handoff';
+        progress.setValue(config.duration);
+        const end = endOf(config);
+        if (end > config.duration) {
+          const tail = Animated.timing(progress, {
+            toValue: end,
+            duration: end - config.duration,
+            easing: Easing.linear,
+            useNativeDriver: true,
+            isInteraction: false,
+          });
+          animationRef.current = tail;
+          tail.start();
+        }
+        if (!canHandoff.current) {
+          finish('Completed', true);
+          return;
+        }
+        setCinematicRun(
+          current => current && { ...current, awaitingShowroom: true },
+        );
+        timeout.current = setTimeout(() => {
+          if (run.current === event.runId)
+            finish('Completed: Showroom frame timed out', true);
+        }, showroomTimeoutMs);
+      } else if (phase.current === 'handoff') {
+        if (event.kind === 'showroom-ready') finish('Completed', true);
+        if (event.kind === 'showroom-error')
+          finish('Completed: Showroom loop unavailable', true);
+      }
+    },
+    [cancel, finish, progress],
+  );
 
   const assetReady = useCallback(
     (asset: StartupAsset) => {
@@ -182,6 +325,8 @@ export function useStartupAnimation(
       const wasPlaying = playing.current;
       cancel();
       const id = ++run.current;
+      phase.current = undefined;
+      setCinematicRun(undefined);
       forceThisRun.current = force;
       pending.current = null;
       if (!wasPlaying) {
@@ -193,8 +338,13 @@ export function useStartupAnimation(
       setIsPlaying(true);
       setStatus(current => ({ ...current, trigger, result: 'Preparing' }));
       timeout.current = setTimeout(() => {
-        if (run.current === id) finish('Skipped: startup images timed out');
-      }, 8000);
+        if (run.current === id)
+          finish(
+            config.kind === 'cinematic'
+              ? 'Skipped: cinematic first frame timed out'
+              : 'Skipped: startup images timed out',
+          );
+      }, preparationTimeoutMs);
       AccessibilityInfo.isReduceMotionEnabled()
         .then(reduced => {
           if (!mounted.current || run.current !== id) return;
@@ -271,6 +421,9 @@ export function useStartupAnimation(
     skip,
     replay,
     status,
+    cinematicRun,
+    onStartupPlayback,
+    interruptForMotion,
     assetReady,
     assetUnready,
     assetFailed,

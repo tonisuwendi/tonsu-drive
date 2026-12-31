@@ -8,14 +8,42 @@ import {
   artworkLayerStyle,
 } from '../src/features/dashboard/scene/artworkGeometry';
 import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
+import type { VehicleProfile } from '../src/features/dashboard/scene/vehicleProfile';
 
 jest.mock('../src/features/dashboard/native/dashboardViews', () => ({
   hasCalibratedRoad: true,
   NativePreviewRoad: 'TonsuPreviewRoad',
   NativeShowroomLighting: 'TonsuShowroomLighting',
+  NativeStartupVideo: 'TonsuStartupVideo',
 }));
 
 const bmw = getVehicle('bmw-m4-f82');
+const fadeWithLighting: VehicleProfile = {
+  ...bmw,
+  lighting: {
+    showroom: {
+      dark: {
+        base: bmw.showroom.dark,
+        channels: { lamps: { periodMs: 0, peakIntensity: 1 } },
+        layers: (
+          ['headlight-emission', 'glow', 'ground-reflection'] as const
+        ).map(kind => ({
+          kind,
+          source: bmw.showroom.dark,
+          bounds: { x: 0.25, y: 0.4, width: 0.5, height: 0.5 },
+          channel: 'lamps',
+        })),
+      },
+    },
+  },
+  startup: {
+    kind: 'fade',
+    duration: 3500,
+    revealAt: 1100,
+    hudAt: 2520,
+    lighting: { startAt: 1650, fullAt: 2540 },
+  },
+};
 const complete = jest.fn();
 let tree: ReactTestRenderer;
 
@@ -39,7 +67,7 @@ test('cover crop places a layer in uncropped artwork coordinates', () => {
   });
 });
 
-test('BMW keeps its welcome ramp and gates the idle renderer on motion and visibility', async () => {
+test('a fade profile with welcome layers gates the idle renderer on motion and visibility', async () => {
   const ready = jest.fn();
   const errors = jest.fn();
   const progress = new Animated.Value(0);
@@ -53,7 +81,7 @@ test('BMW keeps its welcome ramp and gates the idle renderer on motion and visib
   ) => (
     <ThemeProvider>
       <VehicleStage
-        vehicle={bmw}
+        vehicle={fadeWithLighting}
         scene={{ phase: 'showroom' }}
         introProgress={progress}
         revealing={revealing}
@@ -183,14 +211,77 @@ test('BMW ambience waits for the displayed theme to load and unmounts on a vehic
   expect(scene().findAllByProps({ testID: 'showroom-ambience' })).toEqual([]);
 });
 
-test('a failed welcome layer leaves the static illuminated image available', async () => {
+test('cinematic waits for static artwork and only mounts the Showroom loop for the handoff', async () => {
+  const ready = jest.fn();
+  const events = jest.fn();
+  const progress = new Animated.Value(0);
+  const render = (awaitingShowroom: boolean, decorative = true) => (
+    <ThemeProvider>
+      <VehicleStage
+        vehicle={bmw}
+        scene={{ phase: 'showroom' }}
+        introProgress={progress}
+        revealing
+        visible
+        lightingAnimations={decorative}
+        cinematicRun={{
+          id: 3,
+          asset: decorative ? 'bmw_startup_night_on' : 'bmw_startup_night_off',
+          awaitingShowroom,
+        }}
+        onStartupPlayback={events}
+        onStartupAssetReady={ready}
+        onTransitionComplete={complete}
+      />
+    </ThemeProvider>
+  );
+  await act(async () => {
+    tree = create(render(false));
+  });
+  const stage = () => tree.root.findByType(VehicleStage);
+  await act(async () =>
+    stage().findByProps({ testID: 'showroom-image' }).props.onLoad(),
+  );
+  expect(ready).toHaveBeenCalledWith('showroom');
+  expect(
+    stage().findByProps({ testID: 'startup-video' }).props.onStartupPlayback,
+  ).toBe(events);
+  expect(stage().findByProps({ testID: 'startup-video' }).props.syncAtMs).toBe(
+    8260,
+  );
+  expect(
+    stage().findAllByProps({ testID: 'vehicle-lighting-base' }),
+  ).toHaveLength(0);
+  expect(stage().findAllByProps({ testID: 'showroom-ambience' })).toHaveLength(
+    0,
+  );
+
+  await act(async () => tree.update(render(true)));
+  expect(
+    stage().findByProps({ testID: 'showroom-ambience' }).props,
+  ).toMatchObject({
+    active: true,
+    theme: 'dark',
+    handoffRunId: 3,
+    onStartupPlayback: events,
+  });
+  await act(async () => tree.update(render(false, false)));
+  expect(stage().findAllByProps({ testID: 'showroom-ambience' })).toHaveLength(
+    0,
+  );
+  expect(stage().findByProps({ testID: 'showroom-image' }).props.source).toBe(
+    bmw.showroom.dark,
+  );
+});
+
+test('a failed fade welcome layer leaves the static illuminated image available', async () => {
   const ready = jest.fn();
   const error = jest.fn();
   await act(async () => {
     tree = create(
       <ThemeProvider>
         <VehicleStage
-          vehicle={bmw}
+          vehicle={fadeWithLighting}
           scene={{ phase: 'showroom' }}
           introProgress={new Animated.Value(1700)}
           revealing

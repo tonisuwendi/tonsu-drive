@@ -245,18 +245,14 @@ outside the shipped app bundle.
   same transform applies to both themes and all registered layers. The
   reframe uses the M3 pre-encoding images.
 - **Lighting overlays**:
-  - Night Showroom: `showroom-dark-lights-off.webp` (localized composite unlit
-    base keeping all non-lighting pixels identical to `showroom-dark.webp`),
-    paired with `lighting-showroom-dark-angel-eyes.webp`,
-    `lighting-showroom-dark-glow.webp`, and `lighting-showroom-dark-ground.webp`
-    on shared channel `angel-eyes`.
-  - Day Showroom: `lighting-showroom-light-drl.webp` on channel `daytime-drl`.
+  - The earlier Showroom fade artwork is retained for reference. It consists
+    of `showroom-dark-lights-off.webp`, the three `lighting-showroom-dark-*.webp`
+    overlays, and `lighting-showroom-light-drl.webp`. The production vehicle
+    registry uses the cinematic and idle masters for Showroom lighting.
   - Night Driving: `lighting-drive-dark-taillights.webp` and
     `lighting-drive-dark-ground.webp` on shared channel `rear-running`.
-  - The Showroom overlays play during the 3.50-second welcome. The vehicle
-    finishes appearing at 1.51 s, the lamp channel ramps from 1.65 to 2.54 s,
-    and the HUD begins entering at 2.52 s. The lit master is the fallback
-    and the base for idle Showroom, including its steady Angel Eyes at night.
+  - The lit master supplies the OEM-clean idle Showroom and the fallback
+    for both Showroom loops, including the steady Angel Eyes at night.
 - **Idle Showroom lighting loops (Phase 5 Milestone 5.2)**:
   - `android/app/src/main/res/raw/bmw_showroom_night_loop.mp4` (`3,906.9 KiB` /
     `4,000,630` bytes) and `android/app/src/main/res/raw/bmw_showroom_day_loop.mp4`
@@ -290,6 +286,25 @@ outside the shipped app bundle.
     Media3 `ExoPlayer` onto a `TextureView` beneath live React Native dashboard
     widgets, with zero audio focus usage and immediate fallback to static
     `showroom-dark.webp` / `showroom-light.webp` on failure or when disabled.
+- **Cinematic startup (Phase 5 Milestones 6.2.6 V8 and 6.2.7)**:
+  - Android packages `bmw_startup_night_on.mp4`, `bmw_startup_night_off.mp4`,
+    `bmw_startup_day_on.mp4`, and `bmw_startup_day_off.mp4` in `res/raw`.
+    Each owner-approved master contains 597 frames at 60 fps and 1280 × 720
+    in silent H.264 Main. Together they occupy 20,836,238 bytes (19.87 MiB).
+  - The offline studio shots use Blender Cycles with adapted BMW bodywork,
+    lighting, and animation. The base model is **BMW M4 Convertible** by
+    **7K Studio**, listed as Royalty Free by Blendkit. The distributed
+    files are rendered videos. The source model is retained offline under
+    its source license. [Model listing](https://www.blendkit.com/asset-gallery-detail/5c87f805-21c8-4f3d-8ef5-e14707129ace/)
+    · [Blendkit license terms](https://www.blendkit.com/docs/licenses/)
+  - The composited Showroom arrival uses the project’s approved Omni 1.2
+    Flash motion reference and the registered Day/Night artwork and loop
+    masters above. Retain the original generation and source records
+    with the offline inputs. The local V8 and 6.2.7 preview directories
+    contain the renderer and compositor scripts, handoff comparisons,
+    and `m627_metrics.json`.
+  - Runtime asset selection, verification, and the remaining physical
+    checks are recorded in [BMW cinematic startup verification](verification/bmw-cinematic-startup.md).
 - **Driving road motion**:
   - The M3 vanishing point `(718.56, 264.93)` becomes `(718.76, 279.56)`
     after the M4 reframe. The divider slopes remain

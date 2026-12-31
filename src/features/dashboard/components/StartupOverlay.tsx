@@ -80,6 +80,17 @@ export function StartupOverlay({
   onAssetError?: () => void;
 }) {
   if (!isPlaying || !transition) return null;
+  if (transition.kind === 'cinematic') {
+    return (
+      <View
+        style={styles.root}
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+      >
+        <IgnitionMark progress={progress} branding={branding} timingScale={1} />
+      </View>
+    );
+  }
   const { revealAt } = transition;
   const rush = transition.kind === 'rush-turn' ? transition : undefined;
   const sceneVisibleAt =

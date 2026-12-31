@@ -2,7 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes } from '../hooks/useStartupAnimation';
-import { NativeShowroomLighting } from '../native/dashboardViews';
+import {
+  NativeShowroomLighting,
+  type StartupPlaybackListener,
+} from '../native/dashboardViews';
 import {
   artworkLayerStyle,
   coverArtwork,
@@ -25,6 +28,8 @@ type Props = {
   onStartupAssetUnready?: (asset: StartupAsset) => void;
   onStartupAssetError?: (asset?: StartupAsset) => void;
   onArtworkSettled?: () => void;
+  handoffRunId?: number;
+  onStartupPlayback?: StartupPlaybackListener;
 };
 
 function ShowroomArtwork({
@@ -37,6 +42,8 @@ function ShowroomArtwork({
   onStartupAssetReady,
   onStartupAssetError,
   onArtworkSettled,
+  handoffRunId,
+  onStartupPlayback,
   theme,
   onUsable,
 }: Props & {
@@ -45,8 +52,9 @@ function ShowroomArtwork({
 }) {
   const { mode } = theme;
   const ambience = vehicle.showroomAmbience;
+  const cinematic = vehicle.startup?.kind === 'cinematic';
   const lighting =
-    lightingAnimations && (revealing || !ambience)
+    lightingAnimations && ((revealing && !cinematic) || !ambience)
       ? vehicle.lighting?.showroom?.[mode]
       : undefined;
   const frame = coverArtwork(
@@ -61,7 +69,7 @@ function ShowroomArtwork({
     if (!lighting) setLayerStatus(undefined);
   }, [lighting]);
   useEffect(() => {
-    if (revealing || !ambience) {
+    if (revealing || !ambience || cinematic) {
       if (artwork === false || layers === false) {
         onStartupAssetError?.('showroom');
       } else if (artwork && layers) {
@@ -72,6 +80,7 @@ function ShowroomArtwork({
   }, [
     ambience,
     artwork,
+    cinematic,
     layers,
     onArtworkSettled,
     onStartupAssetError,
@@ -106,7 +115,7 @@ function ShowroomArtwork({
       )}
       {ambience &&
         lightingAnimations &&
-        !revealing &&
+        (!revealing || handoffRunId !== undefined) &&
         artwork &&
         NativeShowroomLighting && (
           <NativeShowroomLighting
@@ -114,6 +123,8 @@ function ShowroomArtwork({
             artwork={ambience}
             theme={mode}
             active={Boolean(animateLighting)}
+            handoffRunId={handoffRunId}
+            onStartupPlayback={onStartupPlayback}
             style={artworkLayerStyle(frame, fullArtwork)}
             importantForAccessibility="no"
           />
@@ -172,7 +183,11 @@ export function ShowroomScene(props: Props) {
     onArtworkSettled,
   } = props;
   const { mode } = useTheme();
-  const waitsForWelcomeLayers = Boolean(vehicle.showroomAmbience && revealing);
+  const waitsForWelcomeLayers = Boolean(
+    vehicle.showroomAmbience &&
+      vehicle.startup?.kind !== 'cinematic' &&
+      revealing,
+  );
   useLayoutEffect(
     () => () => onStartupAssetUnready?.('showroom'),
     [mode, onStartupAssetUnready, waitsForWelcomeLayers],

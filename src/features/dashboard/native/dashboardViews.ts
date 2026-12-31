@@ -2,6 +2,7 @@ import {
   Platform,
   requireNativeComponent,
   UIManager,
+  type NativeSyntheticEvent,
   type ViewProps,
 } from 'react-native';
 
@@ -10,6 +11,33 @@ import type { SpeedometerStyle } from '../personalization';
 import type { RoadCalibration, VehicleProfile } from '../scene/vehicleProfile';
 
 const showroomName = 'TonsuShowroomLighting';
+export type StartupPlaybackEvent = NativeSyntheticEvent<
+  { runId: number } & (
+    | { kind: 'ready' | 'ended' | 'showroom-ready' | 'showroom-error' }
+    | { kind: 'error'; reason: string }
+    | {
+        kind: 'clock';
+        positionMs: number;
+        sampledAtMs: number;
+        advancing: boolean;
+      }
+  )
+>;
+export type StartupPlaybackListener = (event: StartupPlaybackEvent) => void;
+
+const startupName = 'TonsuStartupVideo';
+export const NativeStartupVideo =
+  Platform.OS === 'android' && UIManager.hasViewManagerConfig(startupName)
+    ? requireNativeComponent<
+        ViewProps & {
+          asset: string;
+          runId: number;
+          syncAtMs: number;
+          onStartupPlayback: StartupPlaybackListener;
+        }
+      >(startupName)
+    : null;
+
 export const NativeShowroomLighting =
   Platform.OS === 'android' && UIManager.hasViewManagerConfig(showroomName)
     ? requireNativeComponent<
@@ -17,6 +45,8 @@ export const NativeShowroomLighting =
           artwork: NonNullable<VehicleProfile['showroomAmbience']>;
           theme: ThemeMode;
           active: boolean;
+          handoffRunId?: number;
+          onStartupPlayback?: StartupPlaybackListener;
         }
       >(showroomName)
     : null;
