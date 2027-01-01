@@ -3,6 +3,140 @@
 This document tracks the origin and intended use of
 visual assets distributed with Tonsu Drive.
 
+## v1.0.0-beta.7 distribution audit
+
+**Public release status: clearance pending for both the APK and the rendered
+files in the public GitHub repository.** The verified model and platform
+terms support some uses of finished renders. The available acquisition,
+input and branding records are insufficient to clear this particular set.
+GitHub's public `main` tree at `3232938` already contains the rendered
+vehicle artwork and all six BMW MP4s. That existing publication is an
+open distribution issue alongside the proposed public APK.
+[Public repository tree](https://github.com/tonisuwendi/tonsu-drive/tree/3232938)
+
+The audit covered the release-preparation tree at `3232938` and the local
+unsigned release APK (`com.tonsudrive`, version code `1000007`). The Android
+resource table confirms the Toyota Rush artwork, the BMW artwork, four BMW
+startup MP4s and two BMW Showroom loop MP4s. The six tracked videos have no
+audio streams. The APK contains no standalone `.blend`, `.gltf` or `.glb`
+entries. The only tracked vehicle mesh is the separate Khronos ToyCar sample
+described below.
+
+### BMW startup model
+
+- **Source and license.** Blendkit lists **BMW M4 Convertible** by **7K
+  Studio** as Free to download under its **Royalty Free** license. The
+  offline `bmw_m4_zero_purchase_poc_report.md` links the listing to
+  `bk_7k_bmw_m4_free.blend`, which is referenced by the Rush3D V4 Blender
+  renderer used by Cinematic V8. This base model was adapted offline for the
+  startup studio shots. The audit found no platform download record tying the
+  acquiring account and the terms at download to that local file.
+  [Model listing](https://www.blendkit.com/asset-gallery-detail/5c87f805-21c8-4f3d-8ef5-e14707129ace/)
+- **Finished renders.** Blendkit's user terms §5 and licensing FAQ allow
+  rendered images and animations, including commercial use. Under that model
+  license, rendered scenes may be packaged in an APK or posted as finished
+  video files, subject to a valid acquisition and clearance of the other
+  inputs and depicted rights. The MP4s contain rasterized frames.
+  [User terms §5](https://www.blendkit.com/terms-and-conditions-2026/)
+  · [Licensing FAQ](https://www.blendkit.com/docs/licenses/licensing-faq/)
+- **Source redistribution.** Keep the original and adapted Blender scenes,
+  separable mesh and source textures out of public distributions. The terms
+  bar standalone redistribution and sublicensing of the source asset, and
+  require an incorporated model to be protected against separation or export.
+  [User terms §5](https://www.blendkit.com/terms-and-conditions-2026/)
+  · [Royalty Free license summary](https://www.blendkit.com/docs/licenses/)
+
+### Generated stills and Toyota Rush assets
+
+- **BMW artwork.** The offline `bmw-m4-f82-source/README.md` identifies the
+  five source PNGs as generated, and all five match the archive's
+  `SHA256SUMS.txt`. The archive gives no provider, generation record or
+  reference-image provenance. The license for the source PNGs remains
+  unverified. This gap carries through to the dashboard WebPs, lighting
+  layers, Showroom loops and startup composites that reuse them.
+  [Showroom loop exporter](../tools/export_bmw_showroom_loops.py)
+- **Toyota artwork.** The dashboard history identifies OpenAI ImageGen and
+  a Toyota Rush reference image. The four scenes, the startup views and
+  turn atlas, and the departure layers follow that image lineage. OpenAI's
+  published terms assign any OpenAI interest in output to the user, to the
+  extent permitted by law, and require the user to have rights to supply the
+  inputs. The original Rush reference is unidentified in the available
+  records, so its license and the rights in the resulting artwork remain
+  unresolved for public distribution.
+  [Dashboard provenance commit](https://github.com/tonisuwendi/tonsu-drive/commit/a0cace3d6ca4f9af40b7cabc243bab250aafa85b)
+  · [OpenAI Terms of Use, Content](https://openai.com/policies/terms-of-use/)
+- **Separate Toyota 3D model.** The offline `toyota_rush/license.txt` and
+  Sketchfab listing identify **Toyota Rush** by **Sowite (@razkat90)** as
+  **CC BY 4.0**. That license permits sharing and adaptation, including
+  commercial use, with creator credit, a source and license link, retained
+  applicable notices and an indication of changes where applicable. It
+  grants no trademark rights. The audit found no evidence connecting this
+  glTF or renders made from it to the shipped artwork. If that connection is
+  established, record the adaptation and provide the required attribution
+  with the distributed work.
+  [Sketchfab model](https://sketchfab.com/3d-models/toyota-rush-1da495deefd24a9a8a0b92a2b5885be1)
+  · [CC BY 4.0 legal code §§2–3](https://creativecommons.org/licenses/by/4.0/legalcode.en)
+
+### Google Flow / Omni arrival clip
+
+The offline `compose_bmw_cinematic_v8.py` and
+`compose_m627_all_variants.py` identify
+`BMW_M4_driving_forward_29eac1f4.mp4` as the Omni source. The compositor
+reuses and processes pixels from its arrival frames in the shipped startup
+variants. Google documents **Omni Flash 1.2** as a Flow model. The source
+file and project records reviewed do not independently establish the Flow
+generation or export record, the account terms that applied, or the input
+references and their rights.
+[Flow model documentation](https://support.google.com/flow/answer/16352836?hl=en)
+· [Startup integration record](verification/bmw-cinematic-startup.md)
+
+For commercial use, Flow directs users to Google's terms. Google makes no
+ownership claim over original generated content, and its generative AI
+policy prohibits infringement of others' intellectual property. Confirm the
+applicable account terms and the rights in any uploaded images or video
+before distributing the derived arrival. The public terms alone cannot
+verify the exact clip's origin or grant rights to third-party material.
+[Flow commercial-use FAQ](https://support.google.com/flow/answer/16353333?hl=en)
+· [Google Terms of Service](https://policies.google.com/terms?hl=en#toc-content)
+· [Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy)
+
+### Vehicle branding and release evidence
+
+- **BMW and Toyota.** The dashboard identifies the vehicles by name. The
+  BMW source archive identifies BMW and M4 badges in the driving artwork,
+  and the Toyota front-render prompt specifies the Toyota oval. BMW and
+  Toyota reserve rights in their marks and official media. Their site
+  notices grant no project-specific permission. The use of model names as
+  identifiers, badges depicted on the cars, and any official source media
+  each require a basis for the intended use.
+  [BMW Group legal disclaimer](https://www.bmwgroup.com/en/general/legal-disclaimer.html)
+  · [Toyota site terms](https://global.toyota/en/terms-of-use/)
+- **Liberty Walk.** The project identifies Liberty Walk styling for the BMW.
+  Its official BMW M4 kit page reserves rights in protected designs, media
+  and marks, describes uses requiring written permission, and acknowledges
+  uses allowed by applicable law. The project records reviewed contain no
+  permission covering the kit styling, name or any depicted marks.
+  Establish what the finished renders portray and the rights or applicable
+  permitted-use basis for each use.
+  [LB-WORKS BMW M4 and brand notice](https://libertywalk.co.jp/bodykit/lb-works-bmw-m4/)
+- **Distribution channels.** The project README excludes vehicle marks and
+  third-party assets from the MIT grant unless expressly stated. Confirm
+  that the rights in each finished asset cover APK redistribution and the
+  hosting, display and forking rights required by public GitHub posting.
+  Keep source-model restrictions and any asset-specific notices with the
+  release records.
+  [Project license scope](../README.md#license)
+  · [GitHub Terms of Service §D.3–6](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#3-ownership-and-license-grants)
+
+To close the audit, retain the BMW model acquisition record and applicable
+license, the generation and export records and input licenses for the BMW
+stills and arrival clip, and the original Rush reference with its rights
+record. Document permission or another applicable legal basis for the
+vehicle marks and kit depiction in the intended markets and channels.
+Record the asset-specific distribution terms and any required credits before
+the public APK release, and resolve the status of the copies already
+available on GitHub.
+
 ## Asset Guidelines
 
 - Prefer original or appropriately licensed assets.
@@ -292,15 +426,10 @@ outside the shipped app bundle.
     Each owner-approved master contains 597 frames at 60 fps and 1280 × 720
     in silent H.264 Main. Together they occupy 20,836,238 bytes (19.87 MiB).
   - The offline studio shots use Blender Cycles with adapted BMW bodywork,
-    lighting, and animation. The base model is **BMW M4 Convertible** by
-    **7K Studio**, listed as Royalty Free by Blendkit. The distributed
-    files are rendered videos. The source model is retained offline under
-    its source license. [Model listing](https://www.blendkit.com/asset-gallery-detail/5c87f805-21c8-4f3d-8ef5-e14707129ace/)
-    · [Blendkit license terms](https://www.blendkit.com/docs/licenses/)
-  - The composited Showroom arrival uses the project’s approved Omni 1.2
-    Flash motion reference and the registered Day/Night artwork and loop
-    masters above. Retain the original generation and source records
-    with the offline inputs. The local V8 and 6.2.7 preview directories
+    lighting, and animation. The Showroom arrival composites Omni clip
+    frames with the registered Day/Night artwork and loop masters. See the
+    [distribution audit](#v100-beta7-distribution-audit) for the model and
+    clip provenance. The local V8 and 6.2.7 preview directories
     contain the renderer and compositor scripts, handoff comparisons,
     and `m627_metrics.json`.
   - Runtime asset selection, verification, and the remaining physical
@@ -316,7 +445,6 @@ outside the shipped app bundle.
     `x=347, y=278, width=759, height=313`. They appear with the calibrated
     painted markings after loading. The baked lanes remain visible if
     motion is reduced or the patch or calibrated renderer is unavailable.
-- **Branding and distribution**: Dashboard UI uses text-only branding (`BMW M4`);
-  no standalone OEM emblem is bundled. Small physical badges present in the
-  approved concept artwork should be reviewed for trademark and distribution
-  terms before public release.
+- **Branding and distribution**: Dashboard UI uses text-only branding (`BMW M4`).
+  See [vehicle branding and release evidence](#vehicle-branding-and-release-evidence)
+  for the badges depicted in the artwork and the open clearance items.
