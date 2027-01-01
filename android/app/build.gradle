@@ -92,8 +92,8 @@ android {
         applicationId "com.tonsudrive"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1000006
-        versionName "1.0.0-beta.6"
+        versionCode 1000007
+        versionName "1.0.0-beta.7"
     }
     signingConfigs {
         debug {

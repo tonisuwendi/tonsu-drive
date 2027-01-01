@@ -9,7 +9,7 @@ Tonsu Drive aims to bring a modern, customizable, and elegant dashboard experien
 Inspired by modern automotive interfaces, Tonsu Drive focuses on usability, performance, privacy, and extensibility.
 
 > [!IMPORTANT]
-> This branch targets beta `1.0.0-beta.6`. Physical ORCA G3 verification of these updates is pending. Use the launcher while parked and keep access to the stock launcher.
+> This branch targets the `1.0.0-beta.7` owner QA candidate. Physical ORCA G3 verification is pending. Use the launcher while parked and keep access to the stock launcher.
 
 ## Vision
 
@@ -42,7 +42,7 @@ Phase 4 Android integration implementation is complete. App Pairs require Androi
 
 ## Install the beta APK
 
-Download `TonsuDrive-v1.0.0-beta.6.apk` and its `.sha256` file from the [GitHub Releases page](https://github.com/tonisuwendi/tonsu-drive/releases) once published. Check the download with `sha256sum -c TonsuDrive-v1.0.0-beta.6.apk.sha256` (on macOS, use `shasum -a 256 -c`). Transfer the APK to the device and open it, allowing installs from that source when prompted. With Android Platform Tools, use `adb install -r TonsuDrive-v1.0.0-beta.6.apk` to update an existing beta.5 installation signed with the same key without clearing its data.
+Download `TonsuDrive-v1.0.0-beta.6.apk` and its `.sha256` file from the [GitHub Releases page](https://github.com/tonisuwendi/tonsu-drive/releases). Check the download with `sha256sum -c TonsuDrive-v1.0.0-beta.6.apk.sha256` (on macOS, use `shasum -a 256 -c`). Transfer the APK to the device and open it, allowing installs from that source when prompted. With Android Platform Tools, use `adb install -r TonsuDrive-v1.0.0-beta.6.apk` to update an existing beta.5 installation signed with the same key without clearing its data.
 
 To set Tonsu Drive as the default launcher, open **Settings → Apps → Default apps → Home app** and select **Tonsu Drive**. The exact menu name may vary by head unit. Press Home to open it. You can return to the stock launcher through the same default Home app setting. An existing debug install signed with the development key may need to be uninstalled before installing the beta; uninstalling clears its local data.
 

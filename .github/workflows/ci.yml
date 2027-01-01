@@ -49,4 +49,4 @@ jobs:
         run: npm run format:check
 
       - name: Run tests
-        run: npm test -- --watch=false --ci
+        run: npm test -- --watch=false --ci --runInBand
