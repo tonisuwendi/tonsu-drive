@@ -75,12 +75,12 @@ foundation for the idle lighting, cinematic startup, and rotation milestones.
 
 The five-second estimated suspend threshold remains in place for new wake startups. See the [verification record](verification/phase-6-acc-lifecycle.md).
 
-### Remaining Phase 6 work
+### Milestone 2 — Media and driving
 
-- [ ] Optimize startup performance
-- [ ] Measure memory usage
-- [ ] Profile animation performance
-- [ ] Test background and foreground transitions
+- [x] M2.1 Integrate the Universal Media Panel with internal playback and compatible Android media sessions.
+- [x] M2.2 Apply the approved vehicle-specific road motion calibration.
+
+Phase 6 implementation closes with the Beta 8 candidate. Physical validation and signed upgrade acceptance continue in Phase 7. See the [Beta 8 readiness record](verification/phase-6-release-readiness.md).
 
 ## Phase 7 — Physical Device Validation
 
@@ -91,7 +91,9 @@ The five-second estimated suspend threshold remains in place for new wake startu
 - [ ] Test cold boot
 - [ ] Verify reverse camera compatibility
 - [ ] Test rollback to stock launcher
-- [ ] Install the same-key signed beta.6 update and verify data retention
+- [ ] Install the same-key signed Beta 8 update over Beta 7 and verify data retention
+- [ ] Verify Toyota Rush startup recovery, external media handoff and BMW road motion on ORCA G3
+- [ ] Measure startup timing, memory use, animation performance and task transitions on hardware
 - [ ] Verify cold and warm App Pair launches and Tonsu Music resizing and playback on the ORCA G3
 - [ ] Document compatibility results
 
@@ -108,7 +110,7 @@ The five-second estimated suspend threshold remains in place for new wake startu
 
 The Android HOME launcher behavior has been tested successfully on an emulator.
 
-Physical ORCA G3 verification for the beta.6 changes is pending.
+Remaining physical ORCA G3 checks are tracked in the [Beta 8 readiness record](verification/phase-6-release-readiness.md).
 
 The initial physical device is an ORCA G3 based on the Allwinner T527 platform.
 
