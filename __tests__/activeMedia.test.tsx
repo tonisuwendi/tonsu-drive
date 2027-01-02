@@ -110,6 +110,7 @@ test('hook receives permission, grant, playback, track disappearance and revocat
 });
 test('unmounting one UI subscriber leaves external observation running for the other', async () => {
   jest.clearAllMocks();
+  const addListener = jest.spyOn(NativeEventEmitter.prototype, 'addListener');
   function First() {
     useActiveMediaSession(true);
     return null;
@@ -127,6 +128,7 @@ test('unmounting one UI subscriber leaves external observation running for the o
       second = create(<Second />);
     });
     expect(activeMedia!.start).toHaveBeenCalledTimes(1);
+    expect(addListener).toHaveBeenCalledTimes(1);
     expect(activeMedia!.refreshSessions).toHaveBeenCalledTimes(1);
     await act(async () => first?.unmount());
     first = undefined;
@@ -143,6 +145,7 @@ test('unmounting one UI subscriber leaves external observation running for the o
       first?.unmount();
       second?.unmount();
     });
+    addListener.mockRestore();
   }
   expect(activeMedia!.stop).toHaveBeenCalledTimes(1);
 });

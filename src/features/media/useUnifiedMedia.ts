@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTrackArtwork } from '../music/useTrackArtwork';
 import { playback, type VideoPlaybackRequest } from '../playback/playback';
 import { usePlaybackState } from '../playback/usePlaybackState';
@@ -54,6 +61,7 @@ export function useUnifiedMedia({
   const internal = usePlaybackState(enabled);
   const external = useActiveMediaSession(enabled);
   const [commandError, setCommandError] = useState<string>();
+  const [pendingExternalPlay, setPendingExternalPlay] = useState<string>();
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -63,93 +71,68 @@ export function useUnifiedMedia({
     };
   }, []);
 
-  // Track arbitration continuity without mixing incompatible clock sources.
-  // On Android, both PlaybackEngine and ActiveMediaModule supply comparable
-  // SystemClock.elapsedRealtime() timestamps via lastActivityElapsedMs.
-  // A local monotonic step counter is used ONLY when native timestamps are absent
-  // (e.g. unit tests with partial mocks).
+  // Both native bridges report activity against Android's elapsed realtime clock.
   const metaRef = useRef({
-    fallbackSeq: 0,
-    internalPlaying: false,
-    internalFallbackActivity: 0,
-    externalPlaying: false,
-    externalFallbackActivity: 0,
     selectedOrigin: null as MediaOrigin | null,
+    selectedExternalId: undefined as string | undefined,
+    lastSeenExternalPlay: 0,
     explicitSeq: 0,
     explicitAction: null as { origin: MediaOrigin; seq: number } | null,
   });
 
   const internalValid = isInternalStateValid(internal.state);
-  const internalPhase = getInternalArbitrationPhase(internal.state);
-  const internalPlaying = internalPhase === 'playing';
-  if (enabled && internalPlaying !== metaRef.current.internalPlaying) {
-    metaRef.current.internalFallbackActivity = ++metaRef.current.fallbackSeq;
-    metaRef.current.internalPlaying = internalPlaying;
-  }
-  if (enabled && !internalValid) {
-    metaRef.current.internalPlaying = false;
-  }
-
+  const internalReady = Boolean(internal.state || internal.error);
   const externalValid = isExternalSnapshotValid(external.snapshot);
   const externalSession = externalValid ? external.snapshot.session : undefined;
-  const externalPhase = getExternalArbitrationPhase(externalSession);
-  const externalPlaying = externalPhase === 'playing';
-  if (enabled && externalPlaying !== metaRef.current.externalPlaying) {
-    metaRef.current.externalFallbackActivity = ++metaRef.current.fallbackSeq;
-    metaRef.current.externalPlaying = externalPlaying;
-  }
-  if (enabled && !externalValid) {
-    metaRef.current.externalPlaying = false;
-  }
 
-  const nativeInternalActivity = sanitizeElapsedMs(
-    internal.state?.lastActivityElapsedMs,
-  );
-  const nativeExternalActivity = sanitizeElapsedMs(
-    externalSession?.lastActivityElapsedMs,
-  );
-  const useNativeClock =
-    nativeInternalActivity !== undefined ||
-    nativeExternalActivity !== undefined;
-
-  const internalActivity = useNativeClock
-    ? nativeInternalActivity ?? 0
-    : metaRef.current.internalFallbackActivity;
-  const externalActivity = useNativeClock
-    ? nativeExternalActivity ?? 0
-    : metaRef.current.externalFallbackActivity;
-
+  const internalActivity =
+    sanitizeElapsedMs(internal.state?.lastActivityElapsedMs) ?? 0;
+  const externalPlayStarted =
+    sanitizeElapsedMs(externalSession?.lastPlayStartedElapsedMs) ?? 0;
   const selectedOrigin = arbitrateActiveMedia({
     internal: {
       valid: internalValid,
-      phase: internalPhase,
+      phase: getInternalArbitrationPhase(internal.state),
       lastActivityElapsedMs: internalActivity,
-      playIntent: Boolean(internal.state?.playIntent),
     },
     external: {
       valid: externalValid,
-      phase: externalPhase,
-      lastActivityElapsedMs: externalActivity,
-      playIntent: Boolean(
-        externalSession?.hasObservedPlayback ||
-          externalSession?.playback === 'playing',
-      ),
+      phase: getExternalArbitrationPhase(externalSession),
+      lastActivityElapsedMs:
+        sanitizeElapsedMs(externalSession?.lastActivityElapsedMs) ?? 0,
     },
-    currentOrigin: metaRef.current.selectedOrigin,
+    currentOrigin:
+      metaRef.current.selectedOrigin === 'external' &&
+      metaRef.current.selectedExternalId !== externalSession?.id
+        ? null
+        : metaRef.current.selectedOrigin,
+    externalStartedSinceSelection:
+      externalPlayStarted > metaRef.current.lastSeenExternalPlay &&
+      externalPlayStarted > internalActivity,
     explicitAction: metaRef.current.explicitAction,
   });
 
-  // Clear stale explicitAction once arbitration settles onto a different source.
-  if (
-    enabled &&
-    metaRef.current.explicitAction &&
-    selectedOrigin !== null &&
-    metaRef.current.explicitAction.origin !== selectedOrigin
-  ) {
-    metaRef.current.explicitAction = null;
-  }
-  if (enabled && (internalValid || externalValid))
+  useLayoutEffect(() => {
+    if (!enabled || external.snapshot.status === 'loading' || !internalReady)
+      return;
+    if (metaRef.current.explicitAction?.origin !== selectedOrigin) {
+      metaRef.current.explicitAction = null;
+    }
+    metaRef.current.lastSeenExternalPlay = Math.max(
+      metaRef.current.lastSeenExternalPlay,
+      externalPlayStarted,
+    );
     metaRef.current.selectedOrigin = selectedOrigin;
+    metaRef.current.selectedExternalId =
+      selectedOrigin === 'external' ? externalSession?.id : undefined;
+  }, [
+    enabled,
+    external.snapshot.status,
+    externalSession?.id,
+    externalPlayStarted,
+    internalReady,
+    selectedOrigin,
+  ]);
 
   // Lazily resolve artwork only when the internal track is actually selected.
   const internalCurrent =
@@ -185,25 +168,66 @@ export function useUnifiedMedia({
 
   // Guard all command callbacks against stale closures after a session switch.
   const activeSessionRef = useRef<UnifiedMediaSession | undefined>(undefined);
-  activeSessionRef.current = session;
+  useLayoutEffect(() => {
+    activeSessionRef.current = session;
+    return () => {
+      activeSessionRef.current = undefined;
+    };
+  }, [session]);
 
   const activeSessionId = session?.id;
+  const playing = session?.playing;
+  const buffering = session?.buffering;
+
   useEffect(() => {
     setCommandError(undefined);
-  }, [activeSessionId, external.snapshot.status]);
+  }, [activeSessionId, external.snapshot.status, playing]);
+
+  useEffect(() => {
+    if (!pendingExternalPlay) return;
+    if (activeSessionId !== pendingExternalPlay || playing) {
+      setPendingExternalPlay(undefined);
+      return;
+    }
+    if (buffering) return;
+    // Android acknowledges command delivery separately from playback state.
+    const timeout = setTimeout(() => {
+      const active = activeSessionRef.current;
+      if (
+        active?.id === pendingExternalPlay &&
+        !active.playing &&
+        !active.buffering
+      ) {
+        setCommandError('Open media app to resume.');
+      }
+      setPendingExternalPlay(undefined);
+    }, 2500);
+    return () => clearTimeout(timeout);
+  }, [activeSessionId, buffering, pendingExternalPlay, playing]);
 
   const runInternal = useCallback(
-    (targetSessionId: string, action: () => Promise<boolean>) => async () => {
-      if (activeSessionRef.current?.id !== targetSessionId) return;
-      metaRef.current.explicitAction = {
-        origin: 'internal',
-        seq: ++metaRef.current.explicitSeq,
-      };
-      const ok = await action().catch(() => false);
-      if (mounted.current && activeSessionRef.current?.id === targetSessionId) {
-        setCommandError(ok ? undefined : 'Playback control is unavailable.');
-      }
-    },
+    (target: UnifiedMediaSession, action: () => Promise<boolean>) =>
+      async () => {
+        const active = activeSessionRef.current;
+        if (
+          active?.id !== target.id ||
+          active.builtInAppId !== target.builtInAppId
+        )
+          return;
+        metaRef.current.explicitAction = {
+          origin: 'internal',
+          seq: ++metaRef.current.explicitSeq,
+        };
+        const ok = await action().catch(() => false);
+        const current = activeSessionRef.current;
+        if (
+          mounted.current &&
+          current?.id === target.id &&
+          current.builtInAppId === target.builtInAppId
+        ) {
+          setCommandError(ok ? undefined : 'Playback control is unavailable.');
+        }
+      },
     [],
   );
 
@@ -214,7 +238,16 @@ export function useUnifiedMedia({
         action: 'play' | 'pause' | 'previous' | 'next',
       ) =>
       async () => {
-        if (activeSessionRef.current?.id !== targetSessionId) return;
+        const active = activeSessionRef.current;
+        if (active?.id !== targetSessionId) return;
+        const allowed =
+          action === 'next'
+            ? active.canNext
+            : action === 'previous'
+            ? active.canPrevious
+            : active.canPlayPause &&
+              action === (active.playing ? 'pause' : 'play');
+        if (!allowed) return;
         metaRef.current.explicitAction = {
           origin: 'external',
           seq: ++metaRef.current.explicitSeq,
@@ -227,8 +260,10 @@ export function useUnifiedMedia({
           activeSessionRef.current?.id === targetSessionId
         ) {
           setCommandError(ok ? undefined : 'Playback control is unavailable.');
+          if (action === 'play')
+            setPendingExternalPlay(ok ? targetSessionId : undefined);
         }
-        activeMedia?.refreshSessions();
+        if (!ok) activeMedia?.refreshSessions();
       },
     [],
   );
@@ -254,7 +289,7 @@ export function useUnifiedMedia({
             }
           : undefined;
       }
-      const toggle = runInternal(session.id, () => playback.toggle());
+      const toggle = runInternal(session, () => playback.toggle());
       return () => {
         const active = activeSessionRef.current;
         if (active?.builtInAppId !== session.builtInAppId) return;
@@ -286,7 +321,7 @@ export function useUnifiedMedia({
   const previous = useMemo(() => {
     if (!session || !session.canPrevious) return undefined;
     if (session.origin === 'internal') {
-      return runInternal(session.id, () => playback.previous());
+      return runInternal(session, () => playback.previous());
     }
     if (externalSession) {
       return runExternalTransport(session.id, externalSession.id, 'previous');
@@ -297,7 +332,7 @@ export function useUnifiedMedia({
   const next = useMemo(() => {
     if (!session || !session.canNext) return undefined;
     if (session.origin === 'internal') {
-      return runInternal(session.id, () => playback.next());
+      return runInternal(session, () => playback.next());
     }
     if (externalSession) {
       return runExternalTransport(session.id, externalSession.id, 'next');
@@ -310,7 +345,13 @@ export function useUnifiedMedia({
     const targetSessionId = session.id;
     if (session.origin === 'internal') {
       return (positionMs: number) => {
-        if (activeSessionRef.current?.id !== targetSessionId) return;
+        const active = activeSessionRef.current;
+        if (
+          active?.id !== targetSessionId ||
+          active.builtInAppId !== session.builtInAppId ||
+          !active.canSeek
+        )
+          return;
         metaRef.current.explicitAction = {
           origin: 'internal',
           seq: ++metaRef.current.explicitSeq,
@@ -321,7 +362,8 @@ export function useUnifiedMedia({
     if (externalSession && activeMedia?.seekTo) {
       const nativeId = externalSession.id;
       return (positionMs: number) => {
-        if (activeSessionRef.current?.id !== targetSessionId) return;
+        const active = activeSessionRef.current;
+        if (active?.id !== targetSessionId || !active.canSeek) return;
         metaRef.current.explicitAction = {
           origin: 'external',
           seq: ++metaRef.current.explicitSeq,
@@ -337,7 +379,7 @@ export function useUnifiedMedia({
       return undefined;
     }
     const nextShuffle = !session.shuffle;
-    return runInternal(session.id, () => playback.setShuffle(nextShuffle));
+    return runInternal(session, () => playback.setShuffle(nextShuffle));
   }, [runInternal, session]);
 
   const queueMode = session?.canViewQueue ? session.requestedMode : undefined;

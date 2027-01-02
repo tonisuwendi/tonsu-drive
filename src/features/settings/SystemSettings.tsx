@@ -46,7 +46,10 @@ export function SystemSettings({
         <SettingsRow title="Location access" detail={system.location.status}>
           <SettingsAction {...system.location} />
         </SettingsRow>
-        <SettingsRow title="Media access" detail={system.media.status}>
+        <SettingsRow
+          title="Media access"
+          detail={`${system.media.status}. Allow Tonsu Drive to show and control media from other apps.`}
+        >
           <SettingsAction {...system.media} />
         </SettingsRow>
         <SettingsRow title="Default launcher" detail={system.home.status}>

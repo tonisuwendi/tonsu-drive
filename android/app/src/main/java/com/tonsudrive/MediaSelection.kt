@@ -25,26 +25,20 @@ internal fun isSessionEligible(input: SessionEligibilityInput): Boolean {
   if (input.packageName.isBlank() || input.packageName == input.ownPackageName) return false
   if (input.isNonMediaAudioUsage) return false
   return when (input.phase) {
-    SessionPhase.PLAYING ->
-      input.hasMeaningfulMetadata ||
-        input.hasTransportActions ||
-        input.positionMs > 0L ||
-        input.lastPositionUpdateTimeMs > 0L
+    // PLAYING itself is sufficient evidence. Metadata and transport are optional.
+    SessionPhase.PLAYING -> true
     SessionPhase.BUFFERING ->
       input.hasMeaningfulMetadata ||
         input.hasObservedPlayback ||
         input.hasTransportActions
     SessionPhase.PAUSED ->
-      input.hasMeaningfulMetadata &&
-        (input.hasTransportActions ||
-          input.hasObservedPlayback ||
-          input.positionMs > 0L ||
-          input.lastPositionUpdateTimeMs > 0L)
+      input.hasObservedPlayback ||
+        (input.hasMeaningfulMetadata &&
+          (input.hasTransportActions || input.positionMs > 0L || input.lastPositionUpdateTimeMs > 0L))
     SessionPhase.STOPPED ->
-      input.hasMeaningfulMetadata &&
-        (input.hasObservedPlayback ||
-          (input.lastPositionUpdateTimeMs > 0L &&
-            (input.positionMs > 0L || input.durationMs > 0L || input.hasTransportActions)))
+      input.hasObservedPlayback ||
+        (input.hasMeaningfulMetadata && input.lastPositionUpdateTimeMs > 0L &&
+          (input.positionMs > 0L || input.durationMs > 0L || input.hasTransportActions))
     SessionPhase.OTHER -> false
   }
 }
@@ -54,6 +48,7 @@ internal data class SessionActivityRecord(
   val lastActivityElapsedMs: Long,
   val hasObservedPlayback: Boolean,
   val lastStateUpdateTimeMs: Long,
+  val lastPlayStartedElapsedMs: Long = 0L,
 )
 
 /**
@@ -77,6 +72,7 @@ internal fun updateSessionActivity(
         lastActivityElapsedMs = if (stateTime > 0L) stateTime else nowElapsedMs,
         hasObservedPlayback = true,
         lastStateUpdateTimeMs = stateTime,
+        lastPlayStartedElapsedMs = if (stateTime > 0L) stateTime else nowElapsedMs,
       )
       SessionPhase.BUFFERING, SessionPhase.PAUSED, SessionPhase.STOPPED -> SessionActivityRecord(
         lastPhase = phase,
@@ -93,32 +89,29 @@ internal fun updateSessionActivity(
     }
   }
 
-  // If we reconnected after an observation gap (e.g. Activity recreation or listener reconnect)
-  // and Android reports a genuinely newer PlaybackState.lastPositionUpdateTime, reconcile it.
-  if (reconcileAfterGap && stateTime > previous.lastStateUpdateTimeMs && phase != SessionPhase.OTHER) {
-    val observed = previous.hasObservedPlayback || phase == SessionPhase.PLAYING
+  if (phase == SessionPhase.PLAYING && previous.lastPhase != SessionPhase.PLAYING) {
+    val playStarted = if (stateTime > 0L) stateTime else nowElapsedMs
     return SessionActivityRecord(
       lastPhase = phase,
+      lastActivityElapsedMs = maxOf(previous.lastActivityElapsedMs, playStarted),
+      hasObservedPlayback = true,
+      lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime),
+      lastPlayStartedElapsedMs = maxOf(previous.lastPlayStartedElapsedMs, playStarted),
+    )
+  }
+
+  // After reconnecting, a newer state timestamp can restore recency.
+  if (reconcileAfterGap && stateTime > previous.lastStateUpdateTimeMs && phase != SessionPhase.OTHER) {
+    return previous.copy(
+      lastPhase = phase,
       lastActivityElapsedMs = maxOf(previous.lastActivityElapsedMs, stateTime),
-      hasObservedPlayback = observed,
       lastStateUpdateTimeMs = stateTime,
     )
   }
 
-  // Same phase: never refresh recency for identical snapshots or position-only updates.
+  // Identical phases and position-only updates keep playback recency.
   if (previous.lastPhase == phase) {
     return previous.copy(lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime))
-  }
-
-  // Transition INTO genuine PLAYING:
-  if (phase == SessionPhase.PLAYING) {
-    val activity = maxOf(previous.lastActivityElapsedMs, if (stateTime > 0L) stateTime else nowElapsedMs)
-    return SessionActivityRecord(
-      lastPhase = phase,
-      lastActivityElapsedMs = activity,
-      hasObservedPlayback = true,
-      lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime),
-    )
   }
 
   // Transition OUT OF genuine PLAYING (captures the exact pause/stop/buffering moment):
@@ -126,10 +119,9 @@ internal fun updateSessionActivity(
     (phase == SessionPhase.PAUSED || phase == SessionPhase.STOPPED || phase == SessionPhase.BUFFERING)
   ) {
     val activity = maxOf(previous.lastActivityElapsedMs, if (stateTime > 0L) stateTime else nowElapsedMs)
-    return SessionActivityRecord(
+    return previous.copy(
       lastPhase = phase,
       lastActivityElapsedMs = activity,
-      hasObservedPlayback = true,
       lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime),
     )
   }
@@ -143,10 +135,9 @@ internal fun updateSessionActivity(
     } else {
       previous.lastActivityElapsedMs
     }
-    return SessionActivityRecord(
+    return previous.copy(
       lastPhase = phase,
       lastActivityElapsedMs = activity,
-      hasObservedPlayback = previous.hasObservedPlayback,
       lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime),
     )
   }
@@ -157,10 +148,9 @@ internal fun updateSessionActivity(
     previous.lastActivityElapsedMs == 0L &&
     phase != SessionPhase.OTHER
   ) {
-    return SessionActivityRecord(
+    return previous.copy(
       lastPhase = phase,
       lastActivityElapsedMs = stateTime,
-      hasObservedPlayback = previous.hasObservedPlayback,
       lastStateUpdateTimeMs = maxOf(previous.lastStateUpdateTimeMs, stateTime),
     )
   }
@@ -176,61 +166,24 @@ internal data class MediaCandidate(
   val id: String,
   val phase: SessionPhase,
   val lastActivityElapsedMs: Long,
-  val hasObservedPlayback: Boolean = false,
 )
 
 /**
- * Provider-independent external MediaSession arbitration:
- * Priority 1: Currently PLAYING (newest playback transition wins; current breaks ties).
- * Priority 2: Active BUFFERING transitions (preserve selected session; block background buffering hijack).
- * Priority 3: Most recently used eligible PAUSED or STOPPED session by monotonic lastActivityElapsedMs
- *             (older PAUSED never automatically outranks newer STOPPED).
- * Priority 4: Fallback to remaining eligible session or null.
+ * Playing wins. Retain the current eligible session during pause, stop or buffering.
+ * With no selection, recency wins and stable registration order breaks exact ties.
  */
 internal fun selectMedia(candidates: List<MediaCandidate>, currentId: String?): String? {
-  if (candidates.isEmpty()) return null
   val current = candidates.find { it.id == currentId }
-
-  // Priority 1: Currently PLAYING
-  val playing = candidates.filter { it.phase == SessionPhase.PLAYING }
-  if (playing.isNotEmpty()) {
-    val newest = playing
-      .sortedWith(compareByDescending<MediaCandidate> { it.lastActivityElapsedMs }.thenBy { it.id })
-      .first()
-    return if (current?.phase == SessionPhase.PLAYING && newest.lastActivityElapsedMs <= current.lastActivityElapsedMs) {
-      current.id
-    } else {
-      newest.id
-    }
+  val newestPlaying = candidates
+    .filter { it.phase == SessionPhase.PLAYING }
+    .maxByOrNull { it.lastActivityElapsedMs }
+  if (newestPlaying != null) {
+    return if (current?.phase == SessionPhase.PLAYING &&
+      current.lastActivityElapsedMs >= newestPlaying.lastActivityElapsedMs
+    ) current.id else newestPlaying.id
   }
-
-  // Priority 2: Active playback transitions (BUFFERING)
-  if (current?.phase == SessionPhase.BUFFERING) {
-    return current.id
-  }
-  val buffering = candidates.filter { it.phase == SessionPhase.BUFFERING }
-  if (buffering.isNotEmpty()) {
-    val bestBuffering = buffering
-      .sortedWith(compareByDescending<MediaCandidate> { it.lastActivityElapsedMs }.thenBy { it.id })
-      .first()
-    val bestNonBufferingActivity = candidates
-      .filter { it.phase != SessionPhase.BUFFERING }
-      .maxOfOrNull { it.lastActivityElapsedMs } ?: 0L
-    if (bestBuffering.lastActivityElapsedMs > bestNonBufferingActivity ||
-      (bestBuffering.hasObservedPlayback && bestNonBufferingActivity == 0L) ||
-      candidates.size == buffering.size
-    ) {
-      return bestBuffering.id
-    }
-  }
-
-  // Priority 3: Most recently used eligible PAUSED or STOPPED session
-  return candidates
-    .sortedWith(
-      compareByDescending<MediaCandidate> { it.lastActivityElapsedMs }
-        .thenByDescending { it.id == currentId }
-        .thenByDescending { it.phase == SessionPhase.PAUSED }
-        .thenBy { it.id },
-    )
-    .firstOrNull()?.id
+  return current?.id ?: candidates.maxWithOrNull(
+    compareBy<MediaCandidate> { it.lastActivityElapsedMs }
+      .thenBy { it.phase == SessionPhase.PAUSED },
+  )?.id
 }

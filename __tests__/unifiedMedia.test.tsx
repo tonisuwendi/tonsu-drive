@@ -253,7 +253,7 @@ describe('arbitrateActiveMedia deterministic policy', () => {
     ).toBe('external');
   });
 
-  test('3: older internal PAUSED vs newer external STOPPED selects external', () => {
+  test('retains selected paused media until another source plays', () => {
     expect(
       arbitrateActiveMedia({
         internal: {
@@ -269,7 +269,7 @@ describe('arbitrateActiveMedia deterministic policy', () => {
         currentOrigin: 'internal',
         explicitAction: null,
       }),
-    ).toBe('external');
+    ).toBe('internal');
   });
 
   test('4: older external STOPPED vs explicitly started internal PLAYING selects internal', () => {
@@ -279,7 +279,6 @@ describe('arbitrateActiveMedia deterministic policy', () => {
           valid: true,
           phase: 'playing',
           lastActivityElapsedMs: 26_000_000,
-          playIntent: true,
         },
         external: {
           valid: true,
@@ -305,7 +304,6 @@ describe('arbitrateActiveMedia deterministic policy', () => {
           valid: true,
           phase: 'buffering',
           lastActivityElapsedMs: 25_308_217,
-          playIntent: true,
         },
         currentOrigin: 'external',
         explicitAction: null,
@@ -342,7 +340,6 @@ describe('arbitrateActiveMedia deterministic policy', () => {
           valid: true,
           phase: 'buffering',
           lastActivityElapsedMs: 0,
-          playIntent: false,
         },
         currentOrigin: 'internal',
         explicitAction: null,
@@ -935,6 +932,81 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
     }
   });
 
+  test('selects a session observed playing while Home was covered and reports an unfulfilled Play', async () => {
+    jest.useFakeTimers();
+    const internalSpy = jest
+      .spyOn(playbackHook, 'usePlaybackState')
+      .mockReturnValue({
+        state: pausedVideoState,
+        error: undefined,
+      });
+    const externalSpy = jest
+      .spyOn(externalHook, 'useActiveMediaSession')
+      .mockReturnValue({
+        snapshot: { status: 'empty' },
+        elapsedMs: 0,
+      });
+    const renderPanel = (enabled: boolean) => (
+      <ThemeProvider>
+        <ConnectedMediaPanel enabled={enabled} compact={false} />
+      </ThemeProvider>
+    );
+    let tree!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(renderPanel(true));
+      });
+      const panel = () => tree.root.findByType(MediaPanel).props;
+      expect(panel().session.sourceName).toBe('Tonsu Video');
+      await act(async () => tree.update(renderPanel(false)));
+
+      // The external app stopped when Home was pressed. Native already observed its Play.
+      externalSpy.mockReturnValue({
+        snapshot: {
+          status: 'ready',
+          session: {
+            ...youtubeStoppedSession,
+            lastPlayStartedElapsedMs: 25_308_217,
+          },
+        },
+        elapsedMs: 0,
+      });
+      await act(async () => tree.update(renderPanel(true)));
+      expect(panel().session.sourceName).toBe('YouTube');
+      expect(panel().session.playing).toBe(false);
+      expect(activeMedia!.transport).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await panel().session.togglePlayback();
+      });
+      expect(activeMedia!.transport).toHaveBeenCalledWith('yt-1', 'play');
+      await act(async () => jest.advanceTimersByTime(2500));
+      expect(panel().statusMessage).toBe('Open media app to resume.');
+      expect(playback.toggle).not.toHaveBeenCalled();
+
+      internalSpy.mockReturnValue({
+        state: {
+          ...pausedVideoState,
+          status: 'playing',
+          playing: true,
+          lastActivityElapsedMs: 26_000_000,
+        },
+        error: undefined,
+      });
+      await act(async () => tree.update(renderPanel(true)));
+      internalSpy.mockReturnValue({
+        state: pausedVideoState,
+        error: undefined,
+      });
+      await act(async () => tree.update(renderPanel(true)));
+      expect(panel().session.sourceName).toBe('Tonsu Video');
+      expect(panel().statusMessage).toBeUndefined();
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
   test('8 & 12: destroyed external session falls back without autoplay; session switch guards stale closures and closes Queue popup', async () => {
     const internalSpy = jest.spyOn(playbackHook, 'usePlaybackState');
     const externalSpy = jest.spyOn(externalHook, 'useActiveMediaSession');
@@ -973,19 +1045,25 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
         tree.root.findAllByProps({ testID: 'dashboard-queue-popup' }).length,
       ).toBeGreaterThan(0);
 
-      // Switch to external YouTube (Tonsu Music pauses, YouTube becomes active/stopped newer)
+      // Switch to external playback while Tonsu Music is paused.
       internalSpy.mockReturnValue({
         state: {
           ...internalPlayingState,
           status: 'paused',
           playing: false,
-          playIntent: false,
           lastActivityElapsedMs: 24_376_458,
         },
         error: undefined,
       });
       externalSpy.mockReturnValue({
-        snapshot: { status: 'ready', session: youtubeStoppedSession },
+        snapshot: {
+          status: 'ready',
+          session: {
+            ...youtubeStoppedSession,
+            playback: 'playing',
+            actions: ['pause'],
+          },
+        },
         elapsedMs: 0,
       });
 
@@ -1015,11 +1093,42 @@ describe('ConnectedMediaPanel unified routing and lifecycle', () => {
       });
       expect(playback.toggle).not.toHaveBeenCalled();
 
-      // Current dashboard command targets YouTube
+      const stalePause =
+        tree.root.findByType(MediaPanel).props.session.togglePlayback;
       await act(async () => {
+        await stalePause();
+      });
+      expect(activeMedia!.transport).toHaveBeenCalledWith('yt-1', 'pause');
+
+      // The external session remains selected through stop and a covered dashboard.
+      externalSpy.mockReturnValue({
+        snapshot: { status: 'loading' },
+        elapsedMs: 0,
+      });
+      const renderPanel = (enabled: boolean) => (
+        <ThemeProvider>
+          <ConnectedMediaPanel enabled={enabled} compact={false} />
+        </ThemeProvider>
+      );
+      await act(async () => tree.update(renderPanel(false)));
+      await act(async () => tree.update(renderPanel(true)));
+      externalSpy.mockReturnValue({
+        snapshot: { status: 'ready', session: youtubeStoppedSession },
+        elapsedMs: 0,
+      });
+      await act(async () => tree.update(renderPanel(true)));
+      expect(tree.root.findByType(MediaPanel).props.session.origin).toBe(
+        'external',
+      );
+
+      await act(async () => {
+        await stalePause();
         await tree.root.findByType(MediaPanel).props.session.togglePlayback();
       });
-      expect(activeMedia!.transport).toHaveBeenCalledWith('yt-1', 'play');
+      expect(jest.mocked(activeMedia!.transport).mock.calls).toEqual([
+        ['yt-1', 'pause'],
+        ['yt-1', 'play'],
+      ]);
 
       // External YouTube session is destroyed -> falls back to paused Tonsu Music WITHOUT autoplaying
       externalSpy.mockReturnValue({

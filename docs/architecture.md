@@ -142,6 +142,12 @@ verification](verification/bmw-cinematic-startup.md).
 
 `StartupRecoveryPolicy` separately allows one continuation of an interrupted run within eight seconds of a witnessed non-interactive transition. It keeps the run and position in memory for the same dashboard window. BMW releases its player and reopens the existing Media3 clip at the saved position. Toyota Rush continues its existing artwork timeline. See the physical results and pending checks in the [ACC lifecycle verification guide](verification/phase-6-acc-lifecycle.md).
 
+### Universal Media Panel
+
+The dashboard observes the same native playback bridge as Tonsu Music and Tonsu Video. Android's active-session APIs supply external state and controls through `ActiveMediaModule`. Session tokens stay in the native registry and the dashboard receives an opaque ID, metadata and advertised actions. The unified controller selects a provider using playback state and elapsed-realtime activity. It routes commands to the displayed provider and preserves selection during pause. Artwork processing runs independently of playback selection. See [Android media sessions](android-media-session.md).
+
+The panel subscribes from the existing dashboard visibility and HUD readiness gates. Playback state and media provider changes do not drive the startup controller or wake eligibility.
+
 ### Native Integration
 
 Responsible for Android-specific capabilities.

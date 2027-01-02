@@ -66,14 +66,13 @@ export type ArbitrationCandidate = {
   phase: ArbitrationPhase;
   /** Comparable monotonic timestamp (SystemClock.elapsedRealtime ms) of last genuine playback activity. */
   lastActivityElapsedMs: number;
-  /** True when buffering represents genuine active play intent (not unrelated background buffering). */
-  playIntent?: boolean;
 };
 
 export type ArbitrationInput = {
   internal: ArbitrationCandidate;
   external: ArbitrationCandidate;
   currentOrigin: MediaOrigin | null;
+  externalStartedSinceSelection?: boolean;
   /** Tie-breaker only when monotonic recency timestamps are equal. Never compared against elapsedRealtime. */
   explicitAction: { origin: MediaOrigin; seq: number } | null;
 };
@@ -118,27 +117,9 @@ export function getExternalArbitrationPhase(
 }
 
 /**
- * Provider-independent Last Active Media Session arbitration between internal
- * Tonsu Drive playback and external Android MediaSessions.
- *
- * Priority 1 — Currently PLAYING:
- *   Internal and external sessions compete equally. If both are transiently playing
- *   (e.g. during audio-focus handoff), the higher monotonic lastActivityElapsedMs wins,
- *   breaking exact ties via explicitAction, then currentOrigin to avoid flicker.
- *
- * Priority 2 — Active Playback Transitions (BUFFERING):
- *   Preserves the currently selected session across brief buffering so it does not
- *   flip to an unrelated paused/stopped session. Unrelated background buffering without
- *   newer playback activity cannot override a more recently used session.
- *
- * Priority 3 — Most Recently Used Valid Media Session (PAUSED or STOPPED):
- *   PAUSED and STOPPED sessions compete equally using comparable monotonic
- *   lastActivityElapsedMs (SystemClock.elapsedRealtime()). An older PAUSED session
- *   never automatically outranks a more recently used STOPPED session.
- *
- * Priority 4 — Fallback:
- *   If one session disappears or loses permission, cleanly select the remaining valid
- *   session (without auto-resuming) or return null for the existing idle state.
+ * The active provider wins. Keep the current provider through pause, stop and
+ * buffering. A newly observed external play can arrive after it has already ended.
+ * Use monotonic recency to resolve simultaneous play or restoration.
  */
 export function arbitrateActiveMedia(
   input: ArbitrationInput,
@@ -149,77 +130,23 @@ export function arbitrateActiveMedia(
   if (internal.valid && !external.valid) return 'internal';
   if (external.valid && !internal.valid) return 'external';
 
-  // Priority 1: Currently PLAYING (no preferential treatment for internal).
   const internalPlaying = internal.phase === 'playing';
   const externalPlaying = external.phase === 'playing';
-
-  if (internalPlaying && !externalPlaying) return 'internal';
-  if (externalPlaying && !internalPlaying) return 'external';
-  if (internalPlaying && externalPlaying) {
-    if (internal.lastActivityElapsedMs !== external.lastActivityElapsedMs) {
-      return internal.lastActivityElapsedMs > external.lastActivityElapsedMs
-        ? 'internal'
-        : 'external';
-    }
-    if (explicitAction) return explicitAction.origin;
-    return currentOrigin ?? 'internal';
+  if (internalPlaying !== externalPlaying)
+    return internalPlaying ? 'internal' : 'external';
+  if (!internalPlaying && currentOrigin) {
+    return input.externalStartedSinceSelection ? 'external' : currentOrigin;
   }
 
-  // Priority 2: Legitimate active playback transitions (BUFFERING).
-  const internalBuffering = internal.phase === 'buffering';
-  const externalBuffering = external.phase === 'buffering';
-
-  if (internalBuffering && externalBuffering) {
-    if (internal.lastActivityElapsedMs !== external.lastActivityElapsedMs) {
-      return internal.lastActivityElapsedMs > external.lastActivityElapsedMs
-        ? 'internal'
-        : 'external';
-    }
-    if (currentOrigin === 'internal' || currentOrigin === 'external') {
-      return currentOrigin;
-    }
-    if (explicitAction) return explicitAction.origin;
-    return 'internal';
-  }
-
-  if (internalBuffering) {
-    if (
-      currentOrigin === 'internal' ||
-      internal.lastActivityElapsedMs > external.lastActivityElapsedMs ||
-      (internal.playIntent &&
-        internal.lastActivityElapsedMs >= external.lastActivityElapsedMs)
-    ) {
-      return 'internal';
-    }
-  }
-
-  if (externalBuffering) {
-    if (
-      currentOrigin === 'external' ||
-      external.lastActivityElapsedMs > internal.lastActivityElapsedMs ||
-      (external.playIntent &&
-        external.lastActivityElapsedMs >= internal.lastActivityElapsedMs)
-    ) {
-      return 'external';
-    }
-  }
-
-  // Priority 3: Most recently used eligible PAUSED or STOPPED media session.
   if (internal.lastActivityElapsedMs !== external.lastActivityElapsedMs) {
     return internal.lastActivityElapsedMs > external.lastActivityElapsedMs
       ? 'internal'
       : 'external';
   }
-
-  // Exact timestamp tie (e.g. cold restored sessions with 0 activity):
-  if (explicitAction) return explicitAction.origin;
-  if (currentOrigin === 'internal' || currentOrigin === 'external') {
-    return currentOrigin;
-  }
-  if (internal.phase !== external.phase) {
-    if (internal.phase === 'paused') return 'internal';
-    if (external.phase === 'paused') return 'external';
-  }
+  if (internalPlaying)
+    return explicitAction?.origin ?? currentOrigin ?? 'internal';
+  if (internal.phase !== external.phase && external.phase === 'paused')
+    return 'external';
   return 'internal';
 }
 

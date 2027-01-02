@@ -19,6 +19,8 @@ export type NativeMediaSession = {
   /** Comparable monotonic SystemClock.elapsedRealtime() ms of last genuine playback activity. */
   lastActivityElapsedMs?: number;
   hasObservedPlayback?: boolean;
+  /** Last observed entry into PLAYING on Android elapsed realtime. */
+  lastPlayStartedElapsedMs?: number;
   actions: TransportAction[];
 };
 

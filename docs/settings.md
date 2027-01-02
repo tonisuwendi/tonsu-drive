@@ -49,7 +49,11 @@ Replay closes Settings and starts a new run even when automatic startup is disab
 
 GPS remains available for the speedometer when automatic driving is disabled. Disabling automatic driving returns the dashboard to the showroom. The development-only Drive Preview uses its own simulation, and a GPS outage clears movement evidence. See [Automatic GPS scene switching](automatic-scene-switching.md).
 
-System status refreshes after you return from Android Settings. GPS requires precise location access. Notification access reflects the listener authorization, which can be granted even while Android is reconnecting the media service. Home selection tries Android's Home app page, then Default apps, then the main Settings screen when a vendor does not expose the dedicated activity. A vendor-specific launcher may require its own selection screen.
+## System permissions
+
+System status refreshes after you return from Android Settings. GPS requires precise location access. To show and control sessions from other apps, open **System → Media access → Notification access** and enable **Tonsu Drive media access** in Android Settings. You can revoke it on the same page. Tonsu Music and Tonsu Video work independently of this permission. Android can report authorization while the session API is temporarily unavailable. See [Android media sessions](android-media-session.md).
+
+Home selection tries Android's Home app page, then Default apps, then the main Settings screen when a vendor does not expose the dedicated activity. A vendor-specific launcher may require its own selection screen.
 
 Android debug builds also offer **Media Library Test** under System. Use it to authorize folders, scan local media, or inspect a catalog entry. [Media Library and USB Storage](media-library.md)
 

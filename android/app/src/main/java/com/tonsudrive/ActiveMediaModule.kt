@@ -1,8 +1,10 @@
 package com.tonsudrive
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.media.AudioAttributes
@@ -37,34 +39,60 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
   private val manager = context.getSystemService(MediaSessionManager::class.java)
   private val component = ComponentName(context, MediaAccessService::class.java)
   private val worker = Executors.newSingleThreadExecutor()
-  private val controllers = linkedMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
-  private val identities = mutableMapOf<MediaSession.Token, String>()
-  private var selected: MediaController? = null
+  private class TrackedSession(
+    val controller: MediaController,
+    val callback: MediaController.Callback,
+    val id: String = UUID.randomUUID().toString(),
+    var metadata: MediaMetadata? = controller.metadata,
+    var state: PlaybackState? = controller.playbackState,
+  )
+
+  private class Presentation(val session: TrackedSession, val metadata: MediaMetadata?) {
+    var label: String? = null
+    var iconUri: String? = null
+    var artworkUri: String? = null
+  }
+
+  private val controllers = linkedMapOf<MediaSession.Token, TrackedSession>()
+  private var selected: TrackedSession? = null
+  @Volatile private var presentation: Presentation? = null
+  private var invalidated = false
   private var observing = false
   private var registered = false
   private var serviceListenerAttached = false
-  @Volatile private var revision = 0
   private val serviceChange: () -> Unit = {
-    handler.post {
-      if (!authorized() || !MediaAccessService.connected) {
-        val wasAuthorized = authorized()
-        detach(clearHistory = !wasAuthorized)
-        if (observing) publish(if (wasAuthorized) "unavailable" else "permission-required")
-      } else {
-        refresh(reconcileAfterGap = true)
-      }
+    handler.post { refresh(reconcileAfterGap = false) }
+  }
+  private val accessChange = object : ContentObserver(handler) {
+    override fun onChange(selfChange: Boolean) {
+      refresh(reconcileAfterGap = true)
     }
   }
   private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener {
     refresh(reconcileAfterGap = false)
+  }
+  private var selectionPending = false
+  private val selectionUpdate = Runnable { choose(reconcileAfterGap = false) }
+
+  private fun scheduleSelection() {
+    if (selectionPending) return
+    selectionPending = true
+    handler.post(selectionUpdate)
   }
   private val cache by lazy { File(context.cacheDir, "media-art").apply { mkdirs() } }
   private val iconCache by lazy { File(context.cacheDir, "media-app-icons").apply { mkdirs() } }
 
   override fun getName() = "ActiveMedia"
 
-  private fun authorized() = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-    ?.split(':')?.any { ComponentName.unflattenFromString(it) == component } == true
+  private fun authorized(): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      context.getSystemService(NotificationManager::class.java)
+        .isNotificationListenerAccessGranted(component)
+    } else {
+      Settings.Secure.getString(context.contentResolver, NOTIFICATION_LISTENERS)
+        ?.split(':')?.any { ComponentName.unflattenFromString(it) == component } == true
+    }
+  }.getOrDefault(false)
 
   private fun isExternalController(controller: MediaController): Boolean =
     controller.packageName != context.packageName
@@ -141,8 +169,14 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
 
   @ReactMethod fun start() {
     handler.post {
+      if (invalidated) return@post
       observing = true
       if (!serviceListenerAttached) {
+        runCatching {
+          context.contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(NOTIFICATION_LISTENERS), false, accessChange,
+          )
+        }
         MediaAccessService.changes.add(serviceChange)
         serviceListenerAttached = true
       }
@@ -153,9 +187,8 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
   @ReactMethod fun stop() {
     handler.post {
       observing = false
-      // Cancel any in-flight bitmap publish so no event emits after stop(), while keeping
-      // lightweight native session callbacks attached for accurate background recency tracking.
-      revision++
+      // Keep lightweight native callbacks for playback transitions while Home is hidden.
+      presentation = null
     }
   }
 
@@ -187,26 +220,26 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
       runCatching { manager.removeOnActiveSessionsChangedListener(sessionsChanged) }
     }
     registered = false
-    controllers.values.forEach { (controller, callback) ->
-      runCatching { controller.unregisterCallback(callback) }
-    }
+    handler.removeCallbacks(selectionUpdate)
+    selectionPending = false
+    controllers.values.forEach(::unregister)
     controllers.clear()
-    identities.clear()
     selected = null
+    presentation = null
     if (clearHistory) {
       synchronized(activityHistory) { activityHistory.clear() }
     }
   }
 
+  private fun unregister(session: TrackedSession) {
+    runCatching { session.controller.unregisterCallback(session.callback) }
+  }
+
   private fun refresh(reconcileAfterGap: Boolean) {
+    if (invalidated) return
     if (!authorized()) {
       detach(clearHistory = true)
       if (observing) publish("permission-required")
-      return
-    }
-    if (!MediaAccessService.connected) {
-      detach(clearHistory = false)
-      if (observing) publish("unavailable")
       return
     }
     try {
@@ -218,38 +251,43 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
       // Exclude Tonsu Drive's own internal Media3 session to prevent duplicate state or feedback loops.
       val active = manager.getActiveSessions(component).filter(::isExternalController)
       val activeTokens = active.mapTo(mutableSetOf()) { it.sessionToken }
-      controllers.keys.filter { it !in activeTokens }.toList().forEach { token ->
-        controllers.remove(token)?.let { runCatching { it.first.unregisterCallback(it.second) } }
-        identities.remove(token)
+      controllers.keys.filter { it !in activeTokens }.forEach { token ->
+        controllers.remove(token)?.let(::unregister)
       }
       synchronized(activityHistory) {
         activityHistory.keys.retainAll(activeTokens)
       }
       active.forEach { controller ->
         val token = controller.sessionToken
-        if (!controllers.containsKey(token)) {
-          identities.getOrPut(token) { UUID.randomUUID().toString() }
-          val callback = object : MediaController.Callback() {
-            override fun onMetadataChanged(metadata: MediaMetadata?) {
-              if (controllers[token]?.second !== this) return
-              choose(reconcileAfterGap = false)
-            }
-
-            override fun onPlaybackStateChanged(state: PlaybackState?) {
-              if (controllers[token]?.second !== this) return
-              choose(reconcileAfterGap = false)
-            }
-
-            override fun onSessionDestroyed() {
-              if (controllers[token]?.second !== this) return
-              controllers.remove(token)?.let { runCatching { it.first.unregisterCallback(it.second) } }
-              identities.remove(token)
-              synchronized(activityHistory) { activityHistory.remove(token) }
-              choose(reconcileAfterGap = false)
-            }
+        if (token in controllers) return@forEach
+        val callback = object : MediaController.Callback() {
+          override fun onMetadataChanged(metadata: MediaMetadata?) {
+            val tracked = controllers[token]?.takeIf { it.callback === this } ?: return
+            tracked.metadata = runCatching { tracked.controller.metadata }.getOrElse { metadata }
+            scheduleSelection()
           }
-          controllers[token] = controller to callback
-          controller.registerCallback(callback, handler)
+
+          override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val tracked = controllers[token]?.takeIf { it.callback === this } ?: return
+            tracked.state = runCatching { tracked.controller.playbackState }.getOrElse { state }
+            recordActivity(tracked, SystemClock.elapsedRealtime(), reconcileAfterGap = false)
+            scheduleSelection()
+          }
+
+          override fun onSessionDestroyed() {
+            val tracked = controllers[token]?.takeIf { it.callback === this } ?: return
+            controllers.remove(token)
+            unregister(tracked)
+            synchronized(activityHistory) { activityHistory.remove(token) }
+            scheduleSelection()
+          }
+        }
+        controller.registerCallback(callback, handler)
+        try {
+          controllers[token] = TrackedSession(controller, callback)
+        } catch (error: RuntimeException) {
+          controller.unregisterCallback(callback)
+          throw error
         }
       }
       choose(reconcileAfterGap = reconcileAfterGap || !wasRegistered)
@@ -260,38 +298,39 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
     }
   }
 
-  private fun choose(reconcileAfterGap: Boolean) {
-    if (!authorized()) {
-      refresh(reconcileAfterGap = false)
-      return
+  private fun recordActivity(
+    tracked: TrackedSession,
+    now: Long,
+    reconcileAfterGap: Boolean,
+  ): SessionActivityRecord {
+    val token = tracked.controller.sessionToken
+    return synchronized(activityHistory) {
+      updateSessionActivity(
+        previous = activityHistory[token],
+        phase = mapPlaybackPhase(tracked.state?.state),
+        rawStateUpdateTimeMs = tracked.state?.lastPositionUpdateTime ?: 0L,
+        nowElapsedMs = now,
+        reconcileAfterGap = reconcileAfterGap,
+      ).also { activityHistory[token] = it }
     }
-    val now = SystemClock.elapsedRealtime()
-    val eligibleControllers = mutableListOf<Pair<MediaController, MediaCandidate>>()
+  }
 
-    controllers.values.forEach { (controller, _) ->
-      val token = controller.sessionToken
-      val state = controller.playbackState
+  private fun choose(reconcileAfterGap: Boolean) {
+    if (invalidated) return
+    handler.removeCallbacks(selectionUpdate)
+    selectionPending = false
+    val now = SystemClock.elapsedRealtime()
+    val eligibleControllers = mutableListOf<Pair<TrackedSession, MediaCandidate>>()
+
+    controllers.values.forEach { tracked ->
+      val controller = tracked.controller
+      val state = tracked.state
       val phase = mapPlaybackPhase(state?.state)
       val rawStateTime = state?.lastPositionUpdateTime ?: 0L
-
-      val record = synchronized(activityHistory) {
-        val next = updateSessionActivity(
-          previous = activityHistory[token],
-          phase = phase,
-          rawStateUpdateTimeMs = rawStateTime,
-          nowElapsedMs = now,
-          reconcileAfterGap = reconcileAfterGap,
-        )
-        activityHistory[token] = next
-        if (activityHistory.size > MAX_HISTORY_ENTRIES) {
-          val activeTokens = controllers.keys
-          activityHistory.keys.retainAll(activeTokens)
-        }
-        next
-      }
+      val record = recordActivity(tracked, now, reconcileAfterGap)
 
       if (state == null) return@forEach
-      val metadata = controller.metadata
+      val metadata = tracked.metadata
       val durationMs = (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
       val eligible = isSessionEligible(
         SessionEligibilityInput(
@@ -308,21 +347,15 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
         )
       )
       if (eligible) {
-        val id = identities[token] ?: return@forEach
         eligibleControllers.add(
-          controller to MediaCandidate(
-            id = id,
-            phase = phase,
-            lastActivityElapsedMs = record.lastActivityElapsedMs,
-            hasObservedPlayback = record.hasObservedPlayback,
-          )
+          tracked to MediaCandidate(tracked.id, phase, record.lastActivityElapsedMs)
         )
       }
     }
 
     val chosenId = selectMedia(
       eligibleControllers.map { it.second },
-      selected?.let { identities[it.sessionToken] },
+      selected?.id,
     )
     selected = eligibleControllers.find { it.second.id == chosenId }?.first
     if (observing) {
@@ -331,83 +364,115 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
   }
 
   private fun publish(status: String) {
-    val id = ++revision
-    val controller = selected
-    val metadata = controller?.metadata
-    val state = controller?.playbackState
-    val sessionId = controller?.let { identities[it.sessionToken] }
-    val record = controller?.let { synchronized(activityHistory) { activityHistory[it.sessionToken] } }
-    val now = SystemClock.elapsedRealtime()
-    worker.execute {
-      if (id != revision) return@execute
-      val result = Arguments.createMap()
-      result.putString("status", status)
-      if (status == "ready" && controller != null && state != null) {
-        val item = Arguments.createMap()
-        item.putString("id", sessionId)
-        item.putString("packageName", controller.packageName)
-        try {
-          val appInfo = context.packageManager.getApplicationInfo(controller.packageName, 0)
-          item.putString("sourceLabel", context.packageManager.getApplicationLabel(appInfo).toString())
-          appIconUri(controller.packageName, appInfo)?.let { item.putString("sourceIconUri", it) }
-        } catch (_: RuntimeException) {
-        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+    val tracked = selected
+    val state = tracked?.state
+    val result = Arguments.createMap()
+    result.putString("status", status)
+    if (status == "ready" && tracked != null && state != null) {
+      val metadata = tracked.metadata
+      val previous = presentation?.takeIf { it.session === tracked }
+      val details = previous?.takeIf { it.metadata === metadata }
+        ?: Presentation(tracked, metadata).also {
+          it.label = previous?.label
+          it.iconUri = previous?.iconUri
+          presentation = it
+          loadPresentation(it)
         }
-        item.putString(
-          "title",
-          metadata?.firstNonBlank(
-            MediaMetadata.METADATA_KEY_TITLE,
-            MediaMetadata.METADATA_KEY_DISPLAY_TITLE,
-          )?.take(512),
-        )
-        item.putString(
-          "artist",
-          metadata?.firstNonBlank(
-            MediaMetadata.METADATA_KEY_ARTIST,
-            MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
-            MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-          )?.take(512),
-        )
-        item.putString("album", metadata?.firstNonBlank(MediaMetadata.METADATA_KEY_ALBUM)?.take(512))
-        item.putDouble("duration", (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0).coerceAtLeast(0).toDouble())
-        val phase = mapPlaybackPhase(state.state)
-        val playbackLabel = when (phase) {
-          SessionPhase.PLAYING -> "playing"
-          SessionPhase.BUFFERING -> "buffering"
-          SessionPhase.STOPPED -> "stopped"
-          else -> "paused"
-        }
-        val playing = playbackLabel == "playing"
-        item.putString("playback", playbackLabel)
-        val position = if (state.position < 0) null else state.position + if (playing && state.lastPositionUpdateTime > 0) ((now - state.lastPositionUpdateTime).coerceAtLeast(0) * state.playbackSpeed).toLong() else 0
-        if (position != null) item.putDouble("position", position.coerceAtLeast(0).toDouble())
-        item.putDouble("speed", state.playbackSpeed.toDouble())
-        item.putDouble("updatedAt", System.currentTimeMillis().toDouble())
-        item.putDouble("lastActivityElapsedMs", (record?.lastActivityElapsedMs ?: 0L).toDouble())
-        item.putBoolean("hasObservedPlayback", record?.hasObservedPlayback == true)
-        val actions = Arguments.createArray()
-        listOf(
-          "play" to PlaybackState.ACTION_PLAY,
-          "pause" to PlaybackState.ACTION_PAUSE,
-          "previous" to PlaybackState.ACTION_SKIP_TO_PREVIOUS,
-          "next" to PlaybackState.ACTION_SKIP_TO_NEXT,
-          "seek" to PlaybackState.ACTION_SEEK_TO,
-        ).forEach { (name, flag) ->
-          if (state.actions and flag != 0L || (name in listOf("play", "pause") && state.actions and PlaybackState.ACTION_PLAY_PAUSE != 0L)) {
-            actions.pushString(name)
-          }
-        }
-        item.putArray("actions", actions)
-        try { artwork(metadata, sessionId ?: "unknown")?.let { item.putString("artworkUri", it) } } catch (_: Exception) {}
-        result.putMap("session", item)
+      val record = synchronized(activityHistory) { activityHistory[tracked.controller.sessionToken] }
+      val now = SystemClock.elapsedRealtime()
+      val item = Arguments.createMap()
+      item.putString("id", tracked.id)
+      item.putString("packageName", tracked.controller.packageName)
+      item.putString("sourceLabel", details.label)
+      item.putString("sourceIconUri", details.iconUri)
+      item.putString("artworkUri", details.artworkUri)
+      item.putString(
+        "title",
+        metadata?.firstNonBlank(
+          MediaMetadata.METADATA_KEY_TITLE,
+          MediaMetadata.METADATA_KEY_DISPLAY_TITLE,
+        )?.take(512),
+      )
+      item.putString(
+        "artist",
+        metadata?.firstNonBlank(
+          MediaMetadata.METADATA_KEY_ARTIST,
+          MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+          MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+        )?.take(512),
+      )
+      item.putString("album", metadata?.firstNonBlank(MediaMetadata.METADATA_KEY_ALBUM)?.take(512))
+      item.putDouble("duration", (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0).coerceAtLeast(0).toDouble())
+      val phase = mapPlaybackPhase(state.state)
+      val playbackLabel = when (phase) {
+        SessionPhase.PLAYING -> "playing"
+        SessionPhase.BUFFERING -> "buffering"
+        SessionPhase.STOPPED -> "stopped"
+        else -> "paused"
       }
-      handler.post {
-        if (observing && id == revision && context.hasActiveReactInstance()) {
-          context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-            .emit("ActiveMediaChanged", result)
+      val playing = playbackLabel == "playing"
+      item.putString("playback", playbackLabel)
+      val position = if (state.position < 0) null else state.position + if (playing && state.lastPositionUpdateTime > 0) ((now - state.lastPositionUpdateTime).coerceAtLeast(0) * state.playbackSpeed).toLong() else 0
+      if (position != null) item.putDouble("position", position.coerceAtLeast(0).toDouble())
+      item.putDouble("speed", state.playbackSpeed.toDouble())
+      item.putDouble("updatedAt", System.currentTimeMillis().toDouble())
+      item.putDouble("lastActivityElapsedMs", (record?.lastActivityElapsedMs ?: 0L).toDouble())
+      item.putBoolean("hasObservedPlayback", record?.hasObservedPlayback == true)
+      item.putDouble("lastPlayStartedElapsedMs", (record?.lastPlayStartedElapsedMs ?: 0L).toDouble())
+      val actions = Arguments.createArray()
+      listOf(
+        "play" to PlaybackState.ACTION_PLAY,
+        "pause" to PlaybackState.ACTION_PAUSE,
+        "previous" to PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+        "next" to PlaybackState.ACTION_SKIP_TO_NEXT,
+        "seek" to PlaybackState.ACTION_SEEK_TO,
+      ).forEach { (name, flag) ->
+        if (supportsAction(state.actions, name, flag)) {
+          actions.pushString(name)
         }
+      }
+      item.putArray("actions", actions)
+      result.putMap("session", item)
+    } else {
+      presentation = null
+    }
+    if (observing && context.hasActiveReactInstance()) {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit("ActiveMediaChanged", result)
+    }
+  }
+
+  private fun loadPresentation(details: Presentation) {
+    worker.execute {
+      if (presentation !== details) return@execute
+      val packageName = details.session.controller.packageName
+      val packageManager = context.packageManager
+      val appInfo = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+      val label = appInfo?.let { runCatching { packageManager.getApplicationLabel(it).toString() }.getOrNull() }
+      val iconUri = appInfo?.let { runCatching { appIconUri(packageName, it) }.getOrNull() }
+      val artworkUri = runCatching { artwork(details.metadata, details.session.id) }.getOrNull()
+      handler.post {
+        if (!observing || presentation !== details) return@post
+        details.label = label
+        details.iconUri = iconUri
+        details.artworkUri = artworkUri
+        publish("ready")
       }
     }
+  }
+
+  private fun commandTarget(id: String): MediaController? {
+    if (!observing || !authorized()) return null
+    if (selectionPending) choose(reconcileAfterGap = false)
+    if (selected?.id != id) return null
+    val controller = selected?.controller ?: return null
+    // The platform may remove a token before its callback reaches the main looper.
+    val stillActive = runCatching {
+      manager.getActiveSessions(component).any { it.sessionToken == controller.sessionToken }
+    }.getOrDefault(false)
+    if (stillActive) return controller
+    refresh(reconcileAfterGap = false)
+    return null
   }
 
   private fun appIconUri(packageName: String, appInfo: android.content.pm.ApplicationInfo): String? {
@@ -452,8 +517,8 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
 
   @ReactMethod fun transport(id: String, action: String, promise: Promise) {
     handler.post {
-      val controller = selected
-      if (!observing || !authorized() || controller == null || identities[controller.sessionToken] != id) {
+      val controller = commandTarget(id)
+      if (controller == null) {
         promise.resolve(false); return@post
       }
       try {
@@ -464,8 +529,10 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
           "next" -> PlaybackState.ACTION_SKIP_TO_NEXT
           else -> 0L
         }
-        val supported = controller.playbackState?.actions ?: 0L
-        if (flag == 0L || (supported and flag == 0L && !(action in listOf("play", "pause") && supported and PlaybackState.ACTION_PLAY_PAUSE != 0L))) {
+        val state = controller.playbackState
+        val playing = state?.state == PlaybackState.STATE_PLAYING
+        val wrongToggle = (action == "play" && playing) || (action == "pause" && !playing)
+        if (wrongToggle || flag == 0L || !supportsAction(state?.actions ?: 0L, action, flag)) {
           promise.resolve(false); return@post
         }
         when (action) {
@@ -483,15 +550,15 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
 
   @ReactMethod fun seekTo(id: String, positionMs: Double, promise: Promise) {
     handler.post {
-      val controller = selected
-      if (!observing || !authorized() || controller == null || identities[controller.sessionToken] != id || !positionMs.isFinite() || positionMs < 0) {
-        promise.resolve(false); return@post
-      }
-      val supported = controller.playbackState?.actions ?: 0L
-      if (supported and PlaybackState.ACTION_SEEK_TO == 0L) {
+      val controller = commandTarget(id)
+      if (controller == null || !positionMs.isFinite() || positionMs < 0) {
         promise.resolve(false); return@post
       }
       try {
+        val supported = controller.playbackState?.actions ?: 0L
+        if (supported and PlaybackState.ACTION_SEEK_TO == 0L) {
+          promise.resolve(false); return@post
+        }
         controller.transportControls.seekTo(positionMs.toLong())
         promise.resolve(true)
       } catch (_: RuntimeException) {
@@ -502,8 +569,8 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
 
   @ReactMethod fun openSession(id: String, promise: Promise) {
     handler.post {
-      val controller = selected
-      if (!observing || !authorized() || controller == null || identities[controller.sessionToken] != id) {
+      val controller = commandTarget(id)
+      if (controller == null) {
         promise.resolve(false); return@post
       }
       try {
@@ -530,22 +597,27 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
     }
   }
 
+  private fun supportsAction(actions: Long, name: String, flag: Long): Boolean =
+    actions and flag != 0L ||
+      ((name == "play" || name == "pause") && actions and PlaybackState.ACTION_PLAY_PAUSE != 0L)
+
   override fun invalidate() {
     handler.post {
+      invalidated = true
       observing = false
       detach(clearHistory = false)
       if (serviceListenerAttached) {
+        runCatching { context.contentResolver.unregisterContentObserver(accessChange) }
         MediaAccessService.changes.remove(serviceChange)
         serviceListenerAttached = false
       }
-      revision++
-      worker.shutdown()
+      worker.shutdownNow()
     }
     super.invalidate()
   }
 
   companion object {
-    private const val MAX_HISTORY_ENTRIES = 32
+    private const val NOTIFICATION_LISTENERS = "enabled_notification_listeners"
     private const val SUPPORTED_TRANSPORT_MASK =
       PlaybackState.ACTION_PLAY or
         PlaybackState.ACTION_PAUSE or
@@ -554,7 +626,7 @@ class ActiveMediaModule(private val context: ReactApplicationContext) : ReactCon
         PlaybackState.ACTION_SKIP_TO_PREVIOUS or
         PlaybackState.ACTION_SEEK_TO
 
-    // Bounded process-scoped monotonic recency history pruned to active session tokens on every refresh.
+    // Process-scoped monotonic recency history pruned to active tokens on every refresh.
     private val activityHistory = mutableMapOf<MediaSession.Token, SessionActivityRecord>()
   }
 }

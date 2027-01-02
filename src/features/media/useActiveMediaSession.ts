@@ -2,8 +2,39 @@ import { useEffect, useState } from 'react';
 import { AppState, NativeEventEmitter } from 'react-native';
 import { dashboardDevice } from '../dashboard/native/dashboardDevice';
 import { activeMedia, type MediaSnapshot } from './activeMedia';
-// The React host shares one external discovery bridge across all roots.
-let observers = 0;
+
+// Overlapping dashboard roots share one native discovery and one JS event subscription.
+const observers = new Set<(snapshot: MediaSnapshot) => void>();
+let events: { remove(): void } | undefined;
+
+function subscribe(observer: (snapshot: MediaSnapshot) => void) {
+  if (!activeMedia) return () => {};
+  const bridge = activeMedia;
+  observers.add(observer);
+  if (observers.size === 1) {
+    events = new NativeEventEmitter(bridge).addListener(
+      'ActiveMediaChanged',
+      (value: Object) =>
+        observers.forEach(notify => notify(value as MediaSnapshot)),
+    );
+    bridge.start();
+  } else {
+    bridge.refreshSessions();
+  }
+  return () => {
+    if (!observers.delete(observer) || observers.size > 0) return;
+    events?.remove();
+    events = undefined;
+    bridge.stop();
+  };
+}
+
+function isAppInForeground() {
+  return (
+    AppState.currentState !== 'background' &&
+    AppState.currentState !== 'inactive'
+  );
+}
 
 export function useActiveMediaSession(enabled: boolean) {
   const [snapshot, setSnapshot] = useState<MediaSnapshot>({
@@ -11,55 +42,41 @@ export function useActiveMediaSession(enabled: boolean) {
   });
   const [receivedAt, setReceivedAt] = useState(0);
   const [clock, setClock] = useState(0);
-  const [foreground, setForeground] = useState(
-    AppState.currentState !== 'background' &&
-      AppState.currentState !== 'inactive',
-  );
+  const [foreground, setForeground] = useState(isAppInForeground);
+
   useEffect(() => {
     if (!enabled || !activeMedia) return;
-    const bridge = activeMedia;
-    let disposed = false;
-    let observing = false;
-    const events = new NativeEventEmitter(bridge).addListener(
-      'ActiveMediaChanged',
-      (event: Object) => {
-        const value = event as MediaSnapshot;
-        if (disposed || !observing) return;
-        setSnapshot(value);
-        setReceivedAt(Date.now());
-        setClock(Date.now());
-      },
-    );
+    let unsubscribe: (() => void) | undefined;
     const update = (active: boolean) => {
       setForeground(active);
-      if (active === observing) return;
-      observing = active;
-      if (active) {
-        if (++observers === 1) bridge.start();
-        else bridge.refreshSessions();
-      } else if (--observers === 0) {
-        bridge.stop();
+      if (active && !unsubscribe) {
+        unsubscribe = subscribe(value => {
+          const now = Date.now();
+          setSnapshot(value);
+          setReceivedAt(now);
+          setClock(now);
+        });
+      } else if (!active && unsubscribe) {
+        unsubscribe();
+        unsubscribe = undefined;
+        setSnapshot({ status: 'loading' });
       }
     };
     const nativeVisibility = Boolean(dashboardDevice?.getVisualVisibility);
-    update(
-      nativeVisibility ||
-        (AppState.currentState !== 'background' &&
-          AppState.currentState !== 'inactive'),
-    );
+    update(nativeVisibility || isAppInForeground());
     const appState = nativeVisibility
       ? undefined
       : AppState.addEventListener('change', state =>
           update(state === 'active'),
         );
+
     return () => {
-      disposed = true;
-      events.remove();
+      unsubscribe?.();
       appState?.remove();
-      if (observing && --observers === 0) bridge.stop();
       setSnapshot({ status: 'loading' });
     };
   }, [enabled]);
+
   useEffect(() => {
     if (!enabled || !foreground || snapshot.session?.playback !== 'playing')
       return;

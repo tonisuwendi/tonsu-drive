@@ -104,6 +104,21 @@ class MediaSelectionTest {
     )
   }
 
+  @Test fun acceptsSparsePlayingAndRetainsItAfterPauseOrStop() {
+    val sparse = eligibleInput(
+      hasMeaningfulMetadata = false,
+      hasTransportActions = false,
+      positionMs = -1L,
+      durationMs = 0L,
+      lastPositionUpdateTimeMs = 0L,
+    )
+    assertTrue(isSessionEligible(sparse))
+    for (phase in listOf(SessionPhase.PAUSED, SessionPhase.STOPPED)) {
+      assertFalse(isSessionEligible(sparse.copy(phase = phase)))
+      assertTrue(isSessionEligible(sparse.copy(phase = phase, hasObservedPlayback = true)))
+    }
+  }
+
   @Test fun acceptsStoppedYouTubeWithValidMetadataAndRecentPlaybackEvidence() {
     assertTrue(
       isSessionEligible(
@@ -135,33 +150,36 @@ class MediaSelectionTest {
     )
   }
 
-  @Test fun prioritizesPlayingAndSelectsMoreRecentStoppedOverOlderPaused() {
+  @Test fun prioritizesPlayingAndRetainsSelectedPaused() {
     val olderPaused = MediaCandidate("paused", SessionPhase.PAUSED, 24_376_458L)
     val newerStopped = MediaCandidate("youtube-stopped", SessionPhase.STOPPED, 25_355_604L)
     val playing = MediaCandidate("playing", SessionPhase.PLAYING, 10L)
 
     assertEquals("playing", selectMedia(listOf(olderPaused, newerStopped, playing), "paused"))
-    assertEquals("youtube-stopped", selectMedia(listOf(olderPaused, newerStopped), "paused"))
+    assertEquals("paused", selectMedia(listOf(olderPaused, newerStopped), "paused"))
+    assertEquals("youtube-stopped", selectMedia(listOf(olderPaused, newerStopped), null))
   }
 
   @Test fun preservesSelectedSessionThroughBriefBufferingAndBlocksBackgroundBufferingHijack() {
-    val bufferingSelected = MediaCandidate("yt", SessionPhase.BUFFERING, 1_000L, hasObservedPlayback = true)
+    val bufferingSelected = MediaCandidate("yt", SessionPhase.BUFFERING, 1_000L)
     val olderPaused = MediaCandidate("spotify", SessionPhase.PAUSED, 2_000L)
     assertEquals("yt", selectMedia(listOf(bufferingSelected, olderPaused), "yt"))
 
-    val activePlaying = MediaCandidate("yt", SessionPhase.PLAYING, 1_000L, hasObservedPlayback = true)
-    val bgBuffering = MediaCandidate("bg", SessionPhase.BUFFERING, 5_000L, hasObservedPlayback = false)
+    val activePlaying = MediaCandidate("yt", SessionPhase.PLAYING, 1_000L)
+    val bgBuffering = MediaCandidate("bg", SessionPhase.BUFFERING, 5_000L)
     assertEquals("yt", selectMedia(listOf(activePlaying, bgBuffering), "yt"))
 
-    val currentPaused = MediaCandidate("yt", SessionPhase.PAUSED, 2_000L, hasObservedPlayback = true)
-    val idleBgBuffering = MediaCandidate("bg", SessionPhase.BUFFERING, 0L, hasObservedPlayback = false)
+    val currentPaused = MediaCandidate("yt", SessionPhase.PAUSED, 2_000L)
+    val idleBgBuffering = MediaCandidate("bg", SessionPhase.BUFFERING, 0L)
     assertEquals("yt", selectMedia(listOf(currentPaused, idleBgBuffering), "yt"))
   }
 
   @Test fun switchesOnNewPlaybackAndRetainsCurrentOnTies() {
     val first = MediaCandidate("first", SessionPhase.PLAYING, 20L)
     assertEquals("new", selectMedia(listOf(first, MediaCandidate("new", SessionPhase.PLAYING, 30L)), "first"))
-    assertEquals("first", selectMedia(listOf(first, MediaCandidate("other", SessionPhase.PLAYING, 20L)), "first"))
+    val tied = MediaCandidate("other", SessionPhase.PLAYING, 20L)
+    assertEquals("first", selectMedia(listOf(tied, first), "first"))
+    assertEquals("other", selectMedia(listOf(tied, first), null))
   }
 
   @Test fun handlesEmptyAndDisappearingSessions() {
@@ -207,6 +225,9 @@ class MediaSelectionTest {
     )
     assertEquals(60_000L, startedPlaying.lastActivityElapsedMs)
     assertTrue(startedPlaying.hasObservedPlayback)
+    assertEquals(60_000L, startedPlaying.lastPlayStartedElapsedMs)
+    val positionUpdate = updateSessionActivity(startedPlaying, SessionPhase.PLAYING, 75_000L, 75_050L)
+    assertEquals(60_000L, positionUpdate.lastPlayStartedElapsedMs)
 
     val stoppedAfterPlaying = updateSessionActivity(
       previous = startedPlaying,
@@ -216,6 +237,7 @@ class MediaSelectionTest {
     )
     assertEquals(95_000L, stoppedAfterPlaying.lastActivityElapsedMs)
     assertTrue(stoppedAfterPlaying.hasObservedPlayback)
+    assertEquals(60_000L, stoppedAfterPlaying.lastPlayStartedElapsedMs)
 
     // Old PAUSED session transitioning to STOPPED later must NOT bump recency over newer sessions.
     val oldPaused = SessionActivityRecord(
