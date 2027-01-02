@@ -342,7 +342,11 @@ test('driving keeps its loaded theme until the new image and patch settle, with 
   });
   expect(road().props.active).toBe(true);
   expect(road().props.speedKmh).toBe(64);
-  expect(road().props.calibration.color).toBe(0xb8c3d7);
+  expect(road().props.calibration).toMatchObject({
+    color: 0xb8c3d7,
+    motionMultiplier: 1.75,
+    maxMotionRate: 3.5,
+  });
 
   expect(images('vehicle-lighting-taillight-emission')).toHaveLength(1);
   await act(async () => tree.update(render(false)));
@@ -357,7 +361,11 @@ test('driving keeps its loaded theme until the new image and patch settle, with 
   await act(async () => lightImage.props.onLoad());
   expect(road().props.calibration.color).toBe(0xb8c3d7);
   await act(async () => lightPatch.props.onError());
-  expect(road().props.calibration.color).toBe(0xf7f9fa);
+  expect(road().props.calibration).toMatchObject({
+    color: 0xf7f9fa,
+    motionMultiplier: 1.75,
+    maxMotionRate: 3.5,
+  });
   expect(road().props.active).toBe(false);
   expect(images('vehicle-road-clean-patch')).toHaveLength(0);
   expect(images('vehicle-image')[0].props.source).toBe(bmw.driving.light);

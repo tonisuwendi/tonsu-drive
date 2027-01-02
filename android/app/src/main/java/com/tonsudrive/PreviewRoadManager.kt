@@ -70,6 +70,7 @@ class PreviewRoadView(context: Context) : View(context) {
     if (calibration == next) return
     calibration = next
     calibratedMarkings = next?.let(::CalibratedRoadMarkings)
+    if (active && preview == null) updateMotionTarget()
     if (isAttachedToWindow && drawingVisible) invalidate()
   }
 
@@ -81,7 +82,7 @@ class PreviewRoadView(context: Context) : View(context) {
     preview = if (nextStart > 0L) PreviewDrive.forStart(nextStart) else null
     motion.resetMotion()
     if (preview == null && active) {
-      motion.setTargetSpeedKmh(lastSpeedKmh)
+      updateMotionTarget()
     }
     updateVisibility()
   }
@@ -90,7 +91,7 @@ class PreviewRoadView(context: Context) : View(context) {
     if (active == next) return
     active = next
     if (active) {
-      motion.setTargetSpeedKmh(lastSpeedKmh)
+      updateMotionTarget()
     } else {
       motion.resetMotion()
     }
@@ -102,7 +103,7 @@ class PreviewRoadView(context: Context) : View(context) {
     lastSpeedKmh = valid
     if (!active) return
     val wasRunning = motion.needsNextFrame()
-    motion.setTargetSpeedKmh(valid)
+    updateMotionTarget()
     if (!drawingVisible) {
       motion.pause()
       return
@@ -110,6 +111,14 @@ class PreviewRoadView(context: Context) : View(context) {
     if (preview == null && isAttachedToWindow && animatorsAllowed && !wasRunning && motion.needsNextFrame()) {
       invalidate()
     }
+  }
+
+  private fun updateMotionTarget() {
+    motion.setTargetSpeedKmh(
+      lastSpeedKmh,
+      multiplier = calibration?.motionMultiplier ?: DrivingRoadMotion.DEFAULT_MOTION_MULTIPLIER,
+      maxRate = calibration?.maxMotionRate ?: DrivingRoadMotion.MAX_ANIMATION_RATE,
+    )
   }
 
   fun setReducedMotion(reduced: Boolean) {

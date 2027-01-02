@@ -76,6 +76,8 @@ const bmwM4 = {
     roadMotion: {
       calibration: {
         ...sceneCanvas,
+        motionMultiplier: 1.75,
+        maxMotionRate: 3.5,
         // M3 road calibration through the centered 0.86x reframe, y + 51.725.
         vanishingPoint: { x: 718.76, y: 279.56 },
         lanes: [

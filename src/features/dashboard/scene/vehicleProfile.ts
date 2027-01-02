@@ -90,6 +90,8 @@ export function resolveCinematicAsset(
 }
 
 export type RoadCalibration = {
+  motionMultiplier?: number;
+  maxMotionRate?: number;
   width: number;
   height: number;
   vanishingPoint: { x: number; y: number };

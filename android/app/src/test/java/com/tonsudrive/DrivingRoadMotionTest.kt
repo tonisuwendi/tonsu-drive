@@ -46,6 +46,36 @@ class DrivingRoadMotionTest {
     assertEquals(3.00 / DrivingRoadMotion.BASE_CYCLE_SECONDS, measureTravelPerSecond(150.0), 0.005)
   }
 
+  @Test fun bmwCalibrationReachesItsCapAndSettlesAtZeroWithoutChangingPhaseOnRetarget() {
+    val motion = DrivingRoadMotion()
+    motion.setTargetSpeedKmh(40.0, multiplier = 1.75, maxRate = 3.5)
+    assertEquals(1.75, motion.targetRate, 1e-9)
+    repeat(360) { motion.step(1.0 / 60.0) }
+    assertEquals(1.75, motion.currentRate, 1e-9)
+
+    val phaseBeforeAcceleration = motion.phase
+    motion.setTargetSpeedKmh(80.0, multiplier = 1.75, maxRate = 3.5)
+    assertEquals(3.5, motion.targetRate, 1e-9)
+    assertEquals(phaseBeforeAcceleration, motion.phase, 1e-9)
+    motion.step(1.0 / 60.0)
+    assertTrue(motion.currentRate > 1.75 && motion.currentRate < 3.5)
+    repeat(360) { motion.step(1.0 / 60.0) }
+    assertEquals(3.5, motion.currentRate, 1e-9)
+    motion.setTargetSpeedKmh(100.0, multiplier = 1.75, maxRate = 3.5)
+    assertEquals(3.5, motion.targetRate, 1e-9)
+
+    motion.setTargetSpeedKmh(0.0, multiplier = 1.75, maxRate = 3.5)
+    assertEquals(0.0, motion.targetRate, 1e-9)
+    motion.step(1.0 / 60.0)
+    assertTrue(motion.currentRate > 0.0 && motion.currentRate < 3.5)
+    repeat(180) { motion.step(1.0 / 60.0) }
+    assertEquals(0.0, motion.currentRate, 1e-9)
+    assertFalse(motion.needsNextFrame())
+    val stoppedPhase = motion.phase
+    motion.step(1.0 / 60.0)
+    assertEquals(stoppedPhase, motion.phase, 1e-9)
+  }
+
   @Test fun preservesContinuousPhaseAcrossSpeedChangesAndSmoothsAbruptJumps() {
     val motion = DrivingRoadMotion()
     motion.setTargetSpeedKmh(20.0)

@@ -18,6 +18,8 @@ internal data class RoadCalibration(
   val lanes: List<RoadLane>,
   val occlusion: List<RoadPoint>,
   val color: Int,
+  val motionMultiplier: Double = DrivingRoadMotion.DEFAULT_MOTION_MULTIPLIER,
+  val maxMotionRate: Double = DrivingRoadMotion.MAX_ANIMATION_RATE,
 ) {
   fun coverScale(viewWidth: Int, viewHeight: Int) = maxOf(viewWidth / width, viewHeight / height)
 
@@ -28,6 +30,11 @@ internal data class RoadCalibration(
       val vanishing = requireNotNull(map.getMap("vanishingPoint"))
       val lanes = requireNotNull(map.getArray("lanes"))
       val occlusion = requireNotNull(map.getArray("occlusion"))
+      fun positiveNumber(key: String, fallback: Double): Double =
+        if (map.hasKey(key) && !map.isNull(key)) {
+          map.getDouble(key).takeIf { it.isFinite() && it > 0.0 } ?: fallback
+        } else fallback
+
       return RoadCalibration(
         map.getDouble("width").toFloat(),
         map.getDouble("height").toFloat(),
@@ -41,6 +48,8 @@ internal data class RoadCalibration(
           RoadPoint(point.getDouble("x").toFloat(), point.getDouble("y").toFloat())
         },
         map.getInt("color"),
+        motionMultiplier = positiveNumber("motionMultiplier", DrivingRoadMotion.DEFAULT_MOTION_MULTIPLIER),
+        maxMotionRate = positiveNumber("maxMotionRate", DrivingRoadMotion.MAX_ANIMATION_RATE),
       )
     }
   }

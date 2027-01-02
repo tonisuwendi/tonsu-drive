@@ -6,8 +6,8 @@ import kotlin.math.exp
 /**
  * Speed-responsive road phase integrator with frame-rate-independent smoothing.
  *
- * Maps validated vehicle speed to an animation rate multiplier relative to the
- * baseline 40 km/h cruising loop (1.0x = 2.3 s/cycle, capped at 3.0x at 120 km/h).
+ * Maps validated vehicle speed to a rate relative to the 2.3 s reference cycle
+ * at 40 km/h, with an optional vehicle multiplier and cap.
  * Phase is preserved continuously across speed changes, pauses, and stops.
  */
 internal class DrivingRoadMotion {
@@ -19,8 +19,12 @@ internal class DrivingRoadMotion {
     private set
   private var lastFrameMs: Long? = null
 
-  fun setTargetSpeedKmh(kmh: Double?) {
-    targetRate = speedToAnimationRate(kmh)
+  fun setTargetSpeedKmh(
+    kmh: Double?,
+    multiplier: Double = DEFAULT_MOTION_MULTIPLIER,
+    maxRate: Double = MAX_ANIMATION_RATE,
+  ) {
+    targetRate = speedToAnimationRate(kmh, multiplier, maxRate)
   }
 
   fun needsNextFrame(): Boolean = currentRate > 0.0 || targetRate > 0.0
@@ -82,6 +86,7 @@ internal class DrivingRoadMotion {
   companion object {
     const val REFERENCE_SPEED_KMH = 40.0
     const val BASE_CYCLE_SECONDS = 2.3
+    const val DEFAULT_MOTION_MULTIPLIER = 1.0
     const val MAX_ANIMATION_RATE = 3.0
     const val SPEED_SMOOTHING_TAU_SECONDS = 0.55
     const val DECEL_TO_STOP_TAU_SECONDS = 0.38
@@ -90,9 +95,13 @@ internal class DrivingRoadMotion {
     const val MAX_FRAME_DT_MS = 100L
     const val MAX_FRAME_DT_SECONDS = 0.1
 
-    fun speedToAnimationRate(kmh: Double?): Double {
+    fun speedToAnimationRate(
+      kmh: Double?,
+      multiplier: Double = DEFAULT_MOTION_MULTIPLIER,
+      maxRate: Double = MAX_ANIMATION_RATE,
+    ): Double {
       if (kmh == null || !kmh.isFinite() || kmh <= 0.0) return 0.0
-      return (kmh / REFERENCE_SPEED_KMH).coerceIn(0.0, MAX_ANIMATION_RATE)
+      return (kmh / REFERENCE_SPEED_KMH * multiplier).coerceAtMost(maxRate)
     }
 
     fun isAnimationAllowed(
