@@ -6,7 +6,19 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  AppState,
+  DeviceEventEmitter,
+  Easing,
+} from 'react-native';
+import {
+  lifecycleDiagnostics,
+  recordAnimation,
+} from '../../settings/lifecycleDiagnostics';
+import { useActivityWindowId } from './useVisualVisibility';
+import { monotonicNow } from '../../speed/monotonicTime';
 import type { StartupPlaybackListener } from '../native/dashboardViews';
 import {
   startupAssets,
@@ -16,6 +28,7 @@ import {
 
 let startupPlayedInSession = false;
 const preparationTimeoutMs = 8000;
+const wakePreparationTimeoutMs = 2500;
 const playbackGraceMs = 4000;
 const showroomTimeoutMs = 1500;
 
@@ -50,7 +63,7 @@ export function keyframes(
 
 export type StartupStatus = {
   reducedMotion: boolean | null;
-  trigger: 'startup' | 'replay' | 'none';
+  trigger: 'startup' | 'replay' | 'wake' | 'none';
   result: string;
 };
 let lastStatus: StartupStatus = {
@@ -68,6 +81,15 @@ export function useStartupAnimation(
   visible = true,
   cinematic?: CinematicOptions,
 ) {
+  const windowId = useRef(useActivityWindowId()).current;
+  const triggerForDiagnostics = useRef<
+    Exclude<StartupStatus['trigger'], 'none'> | undefined
+  >(undefined);
+  const releaseWake = useRef<(() => void) | undefined>(undefined);
+  const releaseWakeRun = useCallback(() => {
+    releaseWake.current?.();
+    releaseWake.current = undefined;
+  }, []);
   const autoPlay = useRef(
     Boolean(transition) &&
       (replayOnMount || (playOnStartup && !startupPlayedInSession)),
@@ -90,15 +112,51 @@ export function useStartupAnimation(
     new Animated.Value(autoPlay ? 0 : endOf(transition)),
   ).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const recoveryAllowed = useRef(true);
+  const recoveryRun = useRef<number | null>(null);
+  const interruption = useRef<{
+    id: number;
+    position?: number;
+    eligible: boolean;
+    claiming: boolean;
+  } | null>(null);
+  const recovered = useRef(false);
+  const clearRecovery = useCallback(
+    (resetContinuation = true) => {
+      if (windowId !== undefined && recoveryRun.current !== null)
+        lifecycleDiagnostics?.finishStartupRecovery?.(
+          windowId,
+          recoveryRun.current,
+        );
+      recoveryRun.current = null;
+      interruption.current = null;
+      if (resetContinuation) recovered.current = false;
+    },
+    [windowId],
+  );
+  const armRecovery = useCallback(
+    (id: number, video: boolean) => {
+      if (
+        windowId === undefined ||
+        !lifecycleDiagnostics?.armStartupRecovery ||
+        !recoveryAllowed.current
+      )
+        return;
+      recoveryRun.current = id;
+      lifecycleDiagnostics.armStartupRecovery(windowId, id, video);
+    },
+    [windowId],
+  );
   const run = useRef(0);
   const playing = useRef(autoPlay);
   const ready = useRef(new Set<StartupAsset>()).current;
   const showroomFailed = useRef(false);
+  const [showroomReady, setShowroomReady] = useState(false);
   const pending = useRef<number | null>(null);
   const [cinematicRun, setCinematicRun] = useState<CinematicRun>();
-  const phase = useRef<'preparing' | 'playing' | 'handoff' | undefined>(
-    undefined,
-  );
+  const phase = useRef<
+    'preparing' | 'playing' | 'interrupted' | 'handoff' | undefined
+  >(undefined);
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(false);
   const { asset: cinematicAsset, supported, showroomLoop } = cinematic ?? {};
@@ -122,6 +180,14 @@ export function useStartupAnimation(
 
   const finish = useCallback(
     (reason: string, finishHud = false) => {
+      if (recovered.current && reason.startsWith('Completed'))
+        recordAnimation(
+          windowId,
+          'recovery completed',
+          triggerForDiagnostics.current,
+          reason,
+        );
+      clearRecovery();
       run.current++;
       pending.current = null;
       phase.current = undefined;
@@ -136,13 +202,22 @@ export function useStartupAnimation(
       playing.current = false;
       setIsPlaying(false);
       setStatus(current => ({ ...current, result: reason }));
+      recordAnimation(
+        windowId,
+        'result',
+        triggerForDiagnostics.current,
+        reason,
+      );
+      triggerForDiagnostics.current = undefined;
+      releaseWakeRun();
     },
-    [cancel, progress],
+    [cancel, clearRecovery, progress, releaseWakeRun, windowId],
   );
   useLayoutEffect(() => {
     if (currentAssets.current === assets) return;
     currentAssets.current = assets;
     ready.clear();
+    setShowroomReady(false);
     showroomFailed.current = false;
     if (playing.current) finish('Skipped: startup artwork changed');
     else {
@@ -159,6 +234,43 @@ export function useStartupAnimation(
     )
       finish('Skipped: vehicle is moving');
   }, [finish]);
+
+  const playTimeline = useCallback(
+    (id: number, duration: number, position = 0) => {
+      clearTimeout(timeout.current);
+      timeout.current = undefined;
+      // Android's native Animated frames follow Choreographer timestamps, independently of
+      // the global animator duration scale. Reduce Motion eligibility is decided in begin().
+      phase.current = 'playing';
+      progress.setValue(position);
+      const animation = Animated.timing(progress, {
+        toValue: duration,
+        duration: duration - position,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      });
+      animationRef.current = animation;
+      setStatus(current => ({ ...current, result: 'Playing' }));
+      if (position === 0) {
+        armRecovery(id, false);
+        recordAnimation(windowId, 'playing', triggerForDiagnostics.current);
+      } else {
+        recordAnimation(
+          windowId,
+          'recovery resumed',
+          triggerForDiagnostics.current,
+          `Position ${position} ms`,
+        );
+      }
+      animation.start(({ finished }) => {
+        if (run.current !== id || animationRef.current !== animation) return;
+        animationRef.current = null;
+        finish(finished ? 'Completed' : 'Skipped: animation interrupted');
+      });
+    },
+    [armRecovery, finish, progress, windowId],
+  );
 
   const startIfReady = useCallback(() => {
     const id = pending.current;
@@ -184,25 +296,8 @@ export function useStartupAnimation(
       setCinematicRun({ id, asset: source, awaitingShowroom: false });
       return;
     }
-    clearTimeout(timeout.current);
-    timeout.current = undefined;
-    // Android's native Animated frames follow Choreographer timestamps, independently of
-    // the global animator duration scale. Reduce Motion eligibility is decided in begin().
-    const animation = Animated.timing(progress, {
-      toValue: config.duration,
-      duration: config.duration,
-      easing: Easing.linear,
-      useNativeDriver: true,
-      isInteraction: false,
-    });
-    animationRef.current = animation;
-    setStatus(current => ({ ...current, result: 'Playing' }));
-    animation.start(({ finished }) => {
-      if (run.current !== id || animationRef.current !== animation) return;
-      animationRef.current = null;
-      finish(finished ? 'Completed' : 'Skipped: animation interrupted');
-    });
-  }, [finish, progress, ready]);
+    playTimeline(id, config.duration);
+  }, [finish, playTimeline, ready]);
 
   const onStartupPlayback = useCallback<StartupPlaybackListener>(
     ({ nativeEvent: event }) => {
@@ -220,6 +315,10 @@ export function useStartupAnimation(
         phase.current = 'playing';
         clearTimeout(timeout.current);
         setStatus(current => ({ ...current, result: 'Playing' }));
+        if (!recovered.current) {
+          armRecovery(event.runId, true);
+          recordAnimation(windowId, 'playing', triggerForDiagnostics.current);
+        }
         timeout.current = setTimeout(() => {
           if (run.current === event.runId)
             finish('Skipped: cinematic playback timed out');
@@ -247,6 +346,7 @@ export function useStartupAnimation(
           animation.start();
         }
       } else if (event.kind === 'ended' && phase.current === 'playing') {
+        clearRecovery(false);
         cancel();
         phase.current = 'handoff';
         progress.setValue(config.duration);
@@ -279,7 +379,7 @@ export function useStartupAnimation(
           finish('Completed: Showroom loop unavailable', true);
       }
     },
-    [cancel, finish, progress],
+    [armRecovery, cancel, clearRecovery, finish, progress, windowId],
   );
 
   const assetReady = useCallback(
@@ -290,6 +390,7 @@ export function useStartupAnimation(
       )
         return;
       ready.add(asset);
+      if (asset === 'showroom') setShowroomReady(true);
       startIfReady();
     },
     [assets, ready, startIfReady, transition],
@@ -298,23 +399,47 @@ export function useStartupAnimation(
     (asset: StartupAsset) => {
       if (currentAssets.current !== assets) return;
       ready.delete(asset);
-      if (asset === 'showroom') showroomFailed.current = false;
+      if (asset === 'showroom') {
+        showroomFailed.current = false;
+        setShowroomReady(false);
+      }
     },
     [assets, ready],
   );
   const assetFailed = useCallback(
     (asset?: StartupAsset) => {
       if (currentAssets.current !== assets) return;
-      if (asset === 'showroom') showroomFailed.current = true;
+      if (asset === 'showroom') {
+        showroomFailed.current = true;
+        setShowroomReady(false);
+      }
       if (playing.current) finish('Skipped: startup image failed to load');
     },
     [assets, finish],
   );
 
   const begin = useCallback(
-    (trigger: 'startup' | 'replay', force: boolean) => {
+    (trigger: Exclude<StartupStatus['trigger'], 'none'>, force: boolean) => {
+      if (triggerForDiagnostics.current) {
+        recordAnimation(
+          windowId,
+          'result',
+          triggerForDiagnostics.current,
+          'Superseded by another animation request',
+        );
+        releaseWakeRun();
+      }
+      clearRecovery();
+      recordAnimation(windowId, 'requested', trigger);
       const config = currentAssets.current.transition;
       if (!config) {
+        triggerForDiagnostics.current = undefined;
+        recordAnimation(
+          windowId,
+          'result',
+          trigger,
+          'Skipped: vehicle has no startup animation',
+        );
         setStatus(currentStatus => ({
           ...currentStatus,
           trigger,
@@ -322,6 +447,7 @@ export function useStartupAnimation(
         }));
         return;
       }
+      triggerForDiagnostics.current = trigger;
       const wasPlaying = playing.current;
       cancel();
       const id = ++run.current;
@@ -337,14 +463,17 @@ export function useStartupAnimation(
       playing.current = true;
       setIsPlaying(true);
       setStatus(current => ({ ...current, trigger, result: 'Preparing' }));
-      timeout.current = setTimeout(() => {
-        if (run.current === id)
-          finish(
-            config.kind === 'cinematic'
-              ? 'Skipped: cinematic first frame timed out'
-              : 'Skipped: startup images timed out',
-          );
-      }, preparationTimeoutMs);
+      timeout.current = setTimeout(
+        () => {
+          if (run.current === id)
+            finish(
+              config.kind === 'cinematic'
+                ? 'Skipped: cinematic first frame timed out'
+                : 'Skipped: startup images timed out',
+            );
+        },
+        trigger === 'wake' ? wakePreparationTimeoutMs : preparationTimeoutMs,
+      );
       AccessibilityInfo.isReduceMotionEnabled()
         .then(reduced => {
           if (!mounted.current || run.current !== id) return;
@@ -365,17 +494,238 @@ export function useStartupAnimation(
         })
         .catch(() => {
           if (mounted.current && run.current === id) {
+            if (trigger === 'wake' && !force) {
+              finish('Skipped: Android Reduce motion state unavailable');
+              return;
+            }
             pending.current = id;
             startIfReady();
           }
         });
     },
-    [cancel, finish, progress, ready, startIfReady],
+    [
+      cancel,
+      clearRecovery,
+      finish,
+      progress,
+      ready,
+      releaseWakeRun,
+      startIfReady,
+      windowId,
+    ],
   );
   const replay = useCallback(
     () => begin('replay', forceStartupAnimation),
     [begin, forceStartupAnimation],
   );
+
+  const startWake = useCallback(
+    (release: () => void) => {
+      if (
+        !mounted.current ||
+        playing.current ||
+        !currentAssets.current.transition
+      )
+        return false;
+      releaseWake.current = release;
+      begin('wake', forceStartupAnimation);
+      return true;
+    },
+    [begin, forceStartupAnimation],
+  );
+  const foregroundLost = useCallback(
+    (reason: string) => {
+      const id = recoveryRun.current;
+      const native = lifecycleDiagnostics;
+      if (interruption.current) return;
+      if (
+        windowId === undefined ||
+        id === null ||
+        !native?.startupRecoveryPending
+      ) {
+        finish(`Skipped: ${reason}`);
+        return;
+      }
+      const wasRecovered = recovered.current;
+      const finishUnlessInterrupted = (pendingRecovery: boolean) => {
+        if (
+          mounted.current &&
+          run.current === id &&
+          wasRecovered === recovered.current &&
+          !pendingRecovery &&
+          !interruption.current
+        )
+          finish(`Skipped: ${reason}`);
+      };
+      native
+        .startupRecoveryPending(windowId, id)
+        .then(finishUnlessInterrupted, () => finishUnlessInterrupted(false));
+    },
+    [finish, windowId],
+  );
+
+  const cancelWake = useCallback(
+    (reason: string) => {
+      if (!playing.current || triggerForDiagnostics.current !== 'wake') return;
+      if (
+        reason === 'Dashboard lost interactive visibility' ||
+        reason === 'Dashboard is no longer visible'
+      )
+        foregroundLost(reason);
+      else finish(`Skipped: ${reason}`);
+    },
+    [finish, foregroundLost],
+  );
+
+  const setRecoveryAllowed = useCallback(
+    (allowed: boolean) => {
+      recoveryAllowed.current = allowed;
+      if (!allowed && (interruption.current || recovered.current))
+        finish('Skipped: dashboard no longer eligible for startup recovery');
+    },
+    [finish],
+  );
+
+  useEffect(() => {
+    const native = lifecycleDiagnostics;
+    if (windowId === undefined || !native?.claimStartupRecovery) return;
+    const resumeIfReady = async () => {
+      const saved = interruption.current;
+      const config = currentAssets.current.transition;
+      if (
+        !saved ||
+        !config ||
+        saved.position === undefined ||
+        !saved.eligible ||
+        saved.claiming
+      )
+        return;
+      if (!recoveryAllowed.current) {
+        finish('Skipped: dashboard no longer eligible for startup recovery');
+        return;
+      }
+      saved.claiming = true;
+      const video = config.kind === 'cinematic';
+      recovered.current = true;
+      if (video) {
+        phase.current = 'preparing';
+        setStatus(current => ({ ...current, result: 'Recovering' }));
+        timeout.current = setTimeout(() => {
+          if (
+            interruption.current === saved ||
+            (run.current === saved.id && phase.current === 'preparing')
+          )
+            finish('Skipped: startup recovery first frame timed out');
+        }, wakePreparationTimeoutMs);
+      }
+      const requestedAt = monotonicNow();
+      const accepted = await native
+        .claimStartupRecovery(windowId, saved.id)
+        .catch(() => false);
+      if (interruption.current !== saved || run.current !== saved.id) return;
+      if (
+        !accepted ||
+        !recoveryAllowed.current ||
+        monotonicNow() - requestedAt >= 500
+      ) {
+        finish('Skipped: startup recovery no longer eligible');
+        return;
+      }
+      interruption.current = null;
+      if (video) {
+        recordAnimation(
+          windowId,
+          'recovery resumed',
+          triggerForDiagnostics.current,
+          `Position ${saved.position} ms`,
+        );
+      } else playTimeline(saved.id, config.duration, saved.position);
+    };
+
+    const subscription = DeviceEventEmitter.addListener(
+      'TonsuStartupRecovery',
+      (event: {
+        windowId: number;
+        id: number;
+        kind: 'interrupted' | 'eligible' | 'rejected';
+        reason?: string;
+        positionMs?: number;
+        timelineLimitMs?: number;
+      }) => {
+        if (
+          event.windowId !== windowId ||
+          event.id !== recoveryRun.current ||
+          !playing.current
+        )
+          return;
+        if (event.kind === 'rejected') {
+          finish(`Skipped: ${event.reason ?? 'startup recovery rejected'}`);
+        } else if (event.kind === 'eligible') {
+          if (!interruption.current) return;
+          interruption.current.eligible = true;
+          resumeIfReady();
+        } else {
+          const config = currentAssets.current.transition;
+          if (
+            !config ||
+            !recoveryAllowed.current ||
+            phase.current !== 'playing' ||
+            recovered.current
+          ) {
+            finish('Skipped: no recoverable startup playback');
+            return;
+          }
+          const saved = {
+            id: event.id,
+            eligible: false,
+            claiming: false,
+            position: undefined as number | undefined,
+          };
+          interruption.current = saved;
+          phase.current = 'interrupted';
+          clearTimeout(timeout.current);
+          timeout.current = undefined;
+          animationRef.current = null;
+          setStatus(current => ({ ...current, result: 'Interrupted' }));
+          const capture = (position: number) => {
+            if (interruption.current !== saved || run.current !== saved.id)
+              return;
+            if (
+              !Number.isFinite(position) ||
+              position <= 0 ||
+              position >= config.duration
+            ) {
+              finish('Skipped: no valid startup recovery position');
+              return;
+            }
+            saved.position = position;
+            progress.setValue(position);
+            recordAnimation(
+              windowId,
+              'recovery saved',
+              triggerForDiagnostics.current,
+              `Position ${position} ms`,
+            );
+            resumeIfReady();
+          };
+          if (config.kind === 'cinematic') {
+            progress.stopAnimation();
+            capture(event.positionMs ?? NaN);
+          } else {
+            progress.stopAnimation(position => {
+              // Discard progress made after screen-off if the bridge delivered the interruption late.
+              capture(
+                position < config.duration
+                  ? Math.min(position, event.timelineLimitMs ?? position)
+                  : position,
+              );
+            });
+          }
+        }
+      },
+    );
+    return () => subscription.remove();
+  }, [finish, playTimeline, progress, windowId]);
 
   useEffect(() => {
     mounted.current = true;
@@ -390,7 +740,7 @@ export function useStartupAnimation(
     );
     const lifecycle = AppState.addEventListener('change', state => {
       if (state !== 'active' && playing.current)
-        finish('Skipped: app left foreground');
+        foregroundLost('app left foreground');
     });
     startupPlayedInSession = true;
     if (autoPlay) begin(initialTrigger, initialForce);
@@ -404,27 +754,51 @@ export function useStartupAnimation(
     return () => {
       mounted.current = false;
       currentRun.current++;
+      clearRecovery();
       motion.remove();
       lifecycle.remove();
       cancel();
+      recordAnimation(
+        windowId,
+        'result',
+        triggerForDiagnostics.current,
+        'Dashboard unmounted',
+      );
+      triggerForDiagnostics.current = undefined;
+      releaseWakeRun();
     };
-  }, [autoPlay, begin, cancel, finish, initialForce, initialTrigger]);
+  }, [
+    autoPlay,
+    begin,
+    cancel,
+    clearRecovery,
+    finish,
+    foregroundLost,
+    initialForce,
+    initialTrigger,
+    releaseWakeRun,
+    windowId,
+  ]);
 
   useEffect(() => {
     if (!visible && isPlaying && playing.current)
-      finish('Skipped: dashboard left view');
-  }, [finish, isPlaying, visible]);
+      foregroundLost('dashboard left view');
+  }, [foregroundLost, isPlaying, visible]);
 
   return {
     progress,
     isPlaying,
     skip,
     replay,
+    startWake,
+    cancelWake,
+    setRecoveryAllowed,
     status,
     cinematicRun,
     onStartupPlayback,
     interruptForMotion,
     assetReady,
+    showroomReady,
     assetUnready,
     assetFailed,
   };

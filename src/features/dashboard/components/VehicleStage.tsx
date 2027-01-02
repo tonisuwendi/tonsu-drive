@@ -7,6 +7,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useDeparture } from '../hooks/useDeparture';
+import { useActivityWindowId } from '../hooks/useVisualVisibility';
 import { useTheme } from '../../../design-system/ThemeProvider';
 import { keyframes, type CinematicRun } from '../hooks/useStartupAnimation';
 import {
@@ -40,6 +41,8 @@ type VehicleStageProps = {
   onStartupAssetUnready?: (asset: StartupAsset) => void;
   onStartupAssetError?: (asset?: StartupAsset) => void;
   cinematicRun?: CinematicRun;
+  wakePreparing?: boolean;
+  wakeStartup?: boolean;
   onStartupPlayback?: StartupPlaybackListener;
 };
 
@@ -59,9 +62,12 @@ export function VehicleStage({
   onStartupAssetUnready,
   onStartupAssetError,
   cinematicRun,
+  wakePreparing = false,
+  wakeStartup = false,
   onStartupPlayback,
 }: VehicleStageProps) {
   const { mode } = useTheme();
+  const windowId = useActivityWindowId();
   const window = useWindowDimensions();
   const [size, setSize] = useState<{ width: number; height: number }>();
   const trackArtworkFrame =
@@ -216,7 +222,7 @@ export function VehicleStage({
       )}
       {revealing && cinematic && (
         <View
-          style={styles.cinematic}
+          style={[styles.cinematic, !wakePreparing && styles.cinematicBackdrop]}
           importantForAccessibility="no-hide-descendants"
         >
           {cinematicRun && NativeStartupVideo && onStartupPlayback && (
@@ -225,7 +231,9 @@ export function VehicleStage({
               testID="startup-video"
               asset={cinematicRun.asset}
               runId={cinematicRun.id}
+              windowId={windowId}
               syncAtMs={cinematic.shading[0]}
+              wakeStartup={wakeStartup}
               onStartupPlayback={onStartupPlayback}
               style={artworkLayerStyle(
                 coverArtwork(vehicle.scene.showroom.canvas, width, height),
@@ -261,7 +269,8 @@ export function VehicleStage({
 
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
-  cinematic: { ...StyleSheet.absoluteFill, backgroundColor: '#000', zIndex: 1 },
+  cinematic: { ...StyleSheet.absoluteFill, zIndex: 1 },
+  cinematicBackdrop: { backgroundColor: '#000' },
   shadingOrder: { zIndex: 2 },
   clockShading: {
     position: 'absolute',

@@ -306,3 +306,42 @@ test('known movement interrupts BMW without taking control of the scene', async 
   expect(intro.status.result).toContain('vehicle is moving');
   expect(intro.cinematicRun).toBeUndefined();
 });
+
+test('BMW wake respects Reduce Motion and uses the configured cinematic on a forced wake', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+  await mount({
+    enabled: false,
+    replayOnMount: false,
+    mode: 'light',
+    decorative: false,
+  });
+  const skipped = jest.fn();
+  await act(async () => {
+    expect(intro.startWake(skipped)).toBe(true);
+  });
+  expect(intro.status.result).toContain('Reduce motion');
+  expect(intro.cinematicRun).toBeUndefined();
+  expect(skipped).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    tree!.update(
+      <Probe
+        enabled={false}
+        replayOnMount={false}
+        mode="light"
+        decorative={false}
+        force
+      />,
+    ),
+  );
+  const released = jest.fn();
+  await act(async () => {
+    expect(intro.startWake(released)).toBe(true);
+  });
+  expect(intro.cinematicRun?.asset).toBe('bmw_startup_day_off');
+  const runId = id();
+  await event({ runId, kind: 'ready' });
+  await event({ runId, kind: 'ended' });
+  expect(intro.status).toMatchObject({ trigger: 'wake', result: 'Completed' });
+  expect(released).toHaveBeenCalledTimes(1);
+});

@@ -134,6 +134,14 @@ final frame off to Showroom. Typography and widgets use the dashboard’s
 native animation timeline. See the [cinematic startup implementation and
 verification](verification/bmw-cinematic-startup.md).
 
+### ACC sleep and startup
+
+`MainApplication` owns Lifecycle Diagnostics and its screen broadcast receiver for the process lifetime. `MainActivity` supplies lifecycle and window focus events. Diagnostics records Android's interactive state, available boot count, elapsed realtime, and uptime. It serializes a bounded history of 120 observations in private app storage. The Settings screen uses the native bridge to read, copy, or clear it.
+
+`WakeDetectionPolicy` correlates at least five seconds of estimated suspend with Android power and display evidence. `DashboardWakePolicy` limits presentation to the same eligible dashboard window. Witnessed non-interactive state before suspend can confirm a wake without waiting for a delayed screen-on broadcast. The existing Showroom artwork can stay visible with controls hidden until the startup view draws or eligibility ends. The dashboard controller owns the run, uses the same vehicle assets, and applies startup preferences, motion checks, and foreground cancellation.
+
+`StartupRecoveryPolicy` separately allows one continuation of an interrupted run within eight seconds of a witnessed non-interactive transition. It keeps the run and position in memory for the same dashboard window. BMW releases its player and reopens the existing Media3 clip at the saved position. Toyota Rush continues its existing artwork timeline. See the physical results and pending checks in the [ACC lifecycle verification guide](verification/phase-6-acc-lifecycle.md).
+
 ### Native Integration
 
 Responsible for Android-specific capabilities.

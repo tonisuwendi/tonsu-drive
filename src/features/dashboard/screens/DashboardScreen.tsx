@@ -3,6 +3,7 @@ import {
   useCallback,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -38,8 +39,12 @@ import { useGpsSpeed } from '../../speed/useGpsSpeed';
 import { classifyMotion } from '../../speed/motionPolicy';
 import { useAutomaticScene } from '../hooks/useAutomaticScene';
 import { useClock } from '../hooks/useClock';
+import { useDashboardWake } from '../hooks/useDashboardWake';
 import { useWindowBarMode } from '../hooks/useWindowBars';
-import { useVisualVisibility } from '../hooks/useVisualVisibility';
+import {
+  useActivityWindowId,
+  useVisualVisibility,
+} from '../hooks/useVisualVisibility';
 import { useStartupAnimation, keyframes } from '../hooks/useStartupAnimation';
 import { initialSceneState, sceneReducer } from '../state/sceneMachine';
 import { SettingsScreen } from '../../settings/SettingsScreen';
@@ -51,6 +56,7 @@ import { VehicleEmblem } from '../components/VehicleEmblem';
 import {
   NativeShowroomLighting,
   NativeStartupVideo,
+  NativeWakeHud,
 } from '../native/dashboardViews';
 import { cinematicEntrance } from '../scene/startupTiming';
 import {
@@ -220,6 +226,7 @@ export function DashboardScreen({
     playbackRequest?: VideoPlaybackRequest;
   }>({ open: false, player: false, autoSwitch: false });
   const visualsVisible = useVisualVisibility();
+  const windowId = useActivityWindowId();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [appPairsOpen, setAppPairsOpen] = useState(false);
   const [appPairsInitialApps, setAppPairsInitialApps] =
@@ -259,8 +266,12 @@ export function DashboardScreen({
     isPlaying,
     skip,
     replay,
+    startWake,
+    cancelWake,
+    setRecoveryAllowed,
     status: startupStatus,
     assetReady,
+    showroomReady,
     assetUnready,
     assetFailed,
     cinematicRun,
@@ -288,7 +299,9 @@ export function DashboardScreen({
   );
   const cinematicPlaying = Boolean(cinematicAsset && isPlaying);
   const hudReady = !isPlaying || Boolean(cinematicRun);
-  useWindowBarMode(isPlaying ? 'startup' : 'normal');
+  useWindowBarMode(
+    isPlaying && startupStatus.trigger !== 'wake' ? 'startup' : 'normal',
+  );
   const openTrip = useCallback((tab: TripTab) => {
     setSettingsOpen(false);
     setMusicOpen(false);
@@ -470,12 +483,49 @@ export function DashboardScreen({
     preferences.tripCompletionDelayMinutes,
   ]);
   const gps = useGpsSpeed(
-    !!tripComputer || Boolean(cinematicAsset) || (!isPlaying && !previewActive),
+    !!tripComputer ||
+      Boolean(cinematicAsset) ||
+      (isPlaying && startupStatus.trigger === 'wake') ||
+      (!isPlaying && !previewActive),
   );
+  const detectedDriving = Boolean(
+    gps.sample && classifyMotion(gps.sample.kmh) === 'moving',
+  );
+  const recoveryAllowed =
+    !covered &&
+    !drawerOpen &&
+    !appPairsOpen &&
+    !detectedDriving &&
+    scene.phase === 'showroom' &&
+    !previewActive &&
+    (startupStatus.trigger !== 'wake' ||
+      (preferences.startupAnimation && preferences.startupAnimationOnWake));
+  useLayoutEffect(
+    () => setRecoveryAllowed(recoveryAllowed),
+    [recoveryAllowed, setRecoveryAllowed],
+  );
+  useDashboardWake({
+    recoveryUncovered: recoveryAllowed,
+    uncovered:
+      !covered &&
+      !drawerOpen &&
+      !appPairsOpen &&
+      (!isPlaying || startupStatus.trigger === 'wake'),
+    visible: dashboardVisible,
+    enabled: preferences.startupAnimationOnWake,
+    startupEnabled: preferences.startupAnimation,
+    supported: Boolean(
+      vehicle.startup &&
+        (vehicle.startup.kind !== 'cinematic' ||
+          (cinematicAsset && NativeStartupVideo)),
+    ),
+    detectedDriving,
+    showroom: scene.phase === 'showroom' && !previewActive,
+    startWake,
+    cancelWake,
+  });
   const motionBlocksStartup = Boolean(
-    cinematicAsset &&
-      (scene.phase !== 'showroom' ||
-        (gps.sample && classifyMotion(gps.sample.kmh) === 'moving')),
+    cinematicAsset && (scene.phase !== 'showroom' || detectedDriving),
   );
   useEffect(() => {
     if (motionBlocksStartup) interruptForMotion();
@@ -614,6 +664,20 @@ export function DashboardScreen({
       </Pressable>
     );
 
+  const WakeHud =
+    windowId !== undefined && NativeWakeHud ? NativeWakeHud : View;
+  const wakeHudProps =
+    windowId !== undefined && NativeWakeHud
+      ? {
+          windowId,
+          artworkReady: showroomReady,
+          wakePresenting:
+            isPlaying &&
+            startupStatus.trigger === 'wake' &&
+            startupStatus.result === 'Playing',
+        }
+      : undefined;
+
   return (
     <View
       ref={root}
@@ -637,9 +701,17 @@ export function DashboardScreen({
         onStartupAssetUnready={assetUnready}
         onStartupAssetError={assetFailed}
         cinematicRun={cinematicRun}
+        wakePreparing={
+          (startupStatus.trigger === 'wake' &&
+            startupStatus.result === 'Preparing') ||
+          startupStatus.result === 'Recovering' ||
+          startupStatus.result === 'Interrupted'
+        }
+        wakeStartup={startupStatus.trigger === 'wake'}
         onStartupPlayback={onStartupPlayback}
       />
-      <Animated.View
+      <WakeHud
+        {...wakeHudProps}
         pointerEvents={isPlaying || appPairsOpen ? 'none' : 'box-none'}
         importantForAccessibility={
           isPlaying || appPairsOpen ? 'no-hide-descendants' : 'auto'
@@ -821,7 +893,7 @@ export function DashboardScreen({
           ) : (
             drivePreview
           ))}
-      </Animated.View>
+      </WakeHud>
       {settingsOpen && (
         <SettingsScreen
           onClose={closeSettings}

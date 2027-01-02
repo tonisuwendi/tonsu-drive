@@ -439,6 +439,16 @@ internal class GpsPipeline private constructor(private val context: Context) : L
     private const val CHECKPOINT_INTERVAL_MS = 15_000L
     private const val SERVICE_RETRY_MS = 15_000L
     private var instance: GpsPipeline? = null
+    // Diagnostics only. Reading this snapshot does not request a location fix.
+    fun wakeGpsDetails(): String {
+      val pipeline = instance
+      val fix = pipeline?.reading
+      val speed = fix?.kmh?.takeIf { fix.status == "available" && !fix.simulated && fix.remainingMs() > 0 }
+      val stamp = fix?.stamp?.takeIf { speed != null } ?: pipeline?.lastFixNanos
+      val age = stamp?.takeIf { it > 0 }?.let { (SystemClock.elapsedRealtimeNanos() - it) / 1_000_000 }
+      return "GPS speed ${speed?.let { "$it km/h" } ?: "unavailable"} · Sample age ${age?.let { "$it ms" } ?: "unavailable"}"
+    }
+
     fun get(context: Context) = instance ?: GpsPipeline(context.applicationContext).also { instance = it }
   }
 }

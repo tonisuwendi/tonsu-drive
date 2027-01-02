@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useStartupAnimation } from '../src/features/dashboard/hooks/useStartupAnimation';
+import * as lifecycleDiagnostics from '../src/features/settings/lifecycleDiagnostics';
 import { startupDuration } from '../src/features/dashboard/scene/startupTiming';
 
 import { getVehicle } from '../src/features/dashboard/scene/sceneArtwork';
@@ -74,6 +75,7 @@ afterEach(async () => {
 });
 
 test('a forced fresh startup with reduced motion plays once and settles after the dock arrives', async () => {
+  const record = jest.spyOn(lifecycleDiagnostics, 'recordAnimation');
   jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
   await mount({ force: true });
   expect(intro.status.reducedMotion).toBe(true);
@@ -90,9 +92,15 @@ test('a forced fresh startup with reduced motion plays once and settles after th
   await mount();
   expect(intro.isPlaying).toBe(false);
   expect(intro.status.result).toBe('Completed');
+  expect(record.mock.calls.filter(([, , trigger]) => trigger)).toEqual([
+    [undefined, 'requested', 'startup'],
+    [undefined, 'playing', 'startup'],
+    [undefined, 'result', 'startup', 'Completed'],
+  ]);
 });
 
 test('backgrounding during a manual replay finishes the intro without replaying on return', async () => {
+  const record = jest.spyOn(lifecycleDiagnostics, 'recordAnimation');
   const listener = jest.spyOn(AppState, 'addEventListener').mockClear();
   await mount();
   const change = listener.mock.calls.find(
@@ -107,6 +115,10 @@ test('backgrounding during a manual replay finishes the intro without replaying 
   expect(intro.isPlaying).toBe(false);
   await act(() => change('active'));
   expect(intro.isPlaying).toBe(false);
+  expect(record.mock.calls.filter(([, , trigger]) => trigger)).toEqual([
+    [undefined, 'requested', 'replay'],
+    [undefined, 'result', 'replay', 'Skipped: app left foreground'],
+  ]);
 });
 
 test('skip cancels an active sweep without completing a later replay', async () => {
@@ -277,4 +289,30 @@ test('a vehicle without startup capability opens and replays without waiting', a
   await act(async () => intro.replay());
   expect(intro.isPlaying).toBe(false);
   expect(Animated.timing).not.toHaveBeenCalled();
+});
+
+test('Toyota Rush wake uses its artwork readiness and skip, then manual replay still works', async () => {
+  await mount({ enabled: false, ready: false });
+  const release = jest.fn();
+  await act(async () => {
+    expect(intro.startWake(release)).toBe(true);
+  });
+  expect(intro.status).toMatchObject({ trigger: 'wake', result: 'Preparing' });
+  await act(async () => {
+    intro.assetReady('showroom');
+    intro.assetReady('mask');
+    intro.assetReady('turn');
+  });
+  expect(intro.status.result).toBe('Playing');
+  await act(async () => intro.skip());
+  expect(intro.status.result).toBe('Skipped by user');
+  expect(release).toHaveBeenCalledTimes(1);
+  await act(async () => intro.replay());
+  expect(intro.status.trigger).toBe('replay');
+});
+
+test('wake refuses to supersede an active startup or manual replay', async () => {
+  await mount({ replayOnMount: true, ready: false });
+  await act(async () => expect(intro.startWake(jest.fn())).toBe(false));
+  expect(intro.status.trigger).toBe('replay');
 });

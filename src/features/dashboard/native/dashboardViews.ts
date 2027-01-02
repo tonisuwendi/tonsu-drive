@@ -32,10 +32,24 @@ export const NativeStartupVideo =
         ViewProps & {
           asset: string;
           runId: number;
+          windowId?: number;
           syncAtMs: number;
+          wakeStartup?: boolean;
           onStartupPlayback: StartupPlaybackListener;
         }
       >(startupName)
+    : null;
+
+const wakeHudName = 'TonsuWakeHud';
+export const NativeWakeHud =
+  Platform.OS === 'android' && UIManager.hasViewManagerConfig(wakeHudName)
+    ? requireNativeComponent<
+        ViewProps & {
+          windowId?: number;
+          artworkReady?: boolean;
+          wakePresenting?: boolean;
+        }
+      >(wakeHudName)
     : null;
 
 export const NativeShowroomLighting =

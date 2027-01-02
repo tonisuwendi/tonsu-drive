@@ -9,6 +9,9 @@ import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 
 class MainApplication : Application(), ReactApplication {
 
+  internal lateinit var lifecycleDiagnostics: LifecycleDiagnostics
+    private set
+
   override val reactHost: ReactHost by lazy {
     getDefaultReactHost(
       context = applicationContext,
@@ -21,6 +24,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    lifecycleDiagnostics = LifecycleDiagnostics(this)
     loadReactNative(this)
   }
 }

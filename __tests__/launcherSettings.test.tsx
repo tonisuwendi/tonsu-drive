@@ -188,6 +188,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
   await press('Dark');
   await press('12-hour');
   await press('Startup & Driving');
+  await toggle('Startup Animation on Wake', true);
   await toggle('Force startup animation', true);
   await toggle('Force dashboard animations', true);
   await toggle('Automatic driving mode', false);
@@ -198,6 +199,7 @@ test('hydrates before showing the dashboard and persists settings from the dock 
     ...defaultPreferences,
     vehicle: 'bmw-m4-f82',
     startupAnimation: false,
+    startupAnimationOnWake: true,
     theme: 'dark',
     clockFormat: '12-hour',
     forceStartupAnimation: true,
@@ -414,6 +416,12 @@ test('system and about actions use Android status, settings intents and project 
 });
 
 test('partial, malformed and unsupported preferences fall back to valid defaults', () => {
+  expect(decodePreferences(null).startupAnimationOnWake).toBe(false);
+  expect(decodePreferences('{"version":1}').startupAnimationOnWake).toBe(false);
+  expect(
+    decodePreferences('{"version":1,"startupAnimationOnWake":"true"}')
+      .startupAnimationOnWake,
+  ).toBe(false);
   expect(decodePreferences(null).forceStartupAnimation).toBe(false);
   expect(decodePreferences('{"version":1}').forceStartupAnimation).toBe(false);
   expect(

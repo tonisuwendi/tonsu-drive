@@ -64,7 +64,19 @@ foundation for the idle lighting, cinematic startup, and rotation milestones.
 
 ## Phase 6 — Experience and Performance
 
-- [ ] Optional startup animations
+### Milestone 1 — ACC lifecycle and startup
+
+- [x] M1.1 Add on-device lifecycle diagnostics.
+- [x] M1.2 Assess wake evidence and dashboard presentation feasibility using ORCA traces.
+- [x] M1.3 Add opt-in dashboard wake startup.
+- [x] M1.3.2 Reuse accumulated foreground focus and shorten BMW wake preparation.
+- [x] M1.3.3 Verify seamless dashboard wake on ORCA G3.
+- [x] M1.3.4 Add bounded startup recovery. BMW passed two physical cranking trials. Toyota Rush passed on emulator and is pending physical verification.
+
+The five-second estimated suspend threshold remains in place for new wake startups. See the [verification record](verification/phase-6-acc-lifecycle.md).
+
+### Remaining Phase 6 work
+
 - [ ] Optimize startup performance
 - [ ] Measure memory usage
 - [ ] Profile animation performance

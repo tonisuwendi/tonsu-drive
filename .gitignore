@@ -34,6 +34,10 @@ local.properties
 *.keystore
 !debug.keystore
 *.jks
+*.apk
+*.aab
+keystore.properties
+signing.properties
 .kotlin/
 
 # node.js
@@ -41,6 +45,7 @@ local.properties
 node_modules/
 npm-debug.log
 yarn-error.log
+*.log
 
 # fastlane
 #
@@ -77,3 +82,6 @@ yarn-error.log
 
 # Local dashboard screenshots and recordings
 /docs/previews/
+
+# Private exports from on-device diagnostics
+/docs/verification/local/

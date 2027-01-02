@@ -362,3 +362,49 @@ test('driving keeps its loaded theme until the new image and patch settle, with 
   expect(images('vehicle-road-clean-patch')).toHaveLength(0);
   expect(images('vehicle-image')[0].props.source).toBe(bmw.driving.light);
 });
+
+test('wake preparation leaves the static artwork under one startup video and no Showroom decoder', async () => {
+  const progress = new Animated.Value(0);
+  const events = jest.fn();
+  const render = (wakeStartup: boolean, wakePreparing: boolean) => (
+    <ThemeProvider>
+      <VehicleStage
+        vehicle={bmw}
+        scene={{ phase: 'showroom' }}
+        introProgress={progress}
+        revealing
+        visible
+        wakeStartup={wakeStartup}
+        wakePreparing={wakePreparing}
+        cinematicRun={{
+          id: 1,
+          asset: 'bmw_startup_night_on',
+          awaitingShowroom: false,
+        }}
+        onStartupPlayback={events}
+        onTransitionComplete={complete}
+      />
+    </ThemeProvider>
+  );
+  await act(async () => {
+    tree = create(render(true, true));
+  });
+  const videos = () => tree.root.findAllByProps({ testID: 'startup-video' });
+  const backdrop = () => StyleSheet.flatten(videos()[0].parent?.props.style);
+  expect(videos()).toHaveLength(1);
+  expect(videos()[0].props.wakeStartup).toBe(true);
+  expect(backdrop()?.backgroundColor).toBeUndefined();
+  expect(tree.root.findByProps({ testID: 'showroom-image' }).props.source).toBe(
+    bmw.showroom.dark,
+  );
+  expect(
+    tree.root.findAllByProps({ testID: 'showroom-ambience' }),
+  ).toHaveLength(0);
+
+  await act(async () => tree.update(render(true, false)));
+  expect(backdrop()?.backgroundColor).toBe('#000');
+  expect(videos()).toHaveLength(1);
+  await act(async () => tree.update(render(false, false)));
+  expect(videos()[0].props.wakeStartup).toBe(false);
+  expect(backdrop()?.backgroundColor).toBe('#000');
+});

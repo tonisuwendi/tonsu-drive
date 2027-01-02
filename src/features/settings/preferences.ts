@@ -61,6 +61,7 @@ export type LauncherPreferences = DashboardPreferences & {
   theme: (typeof themeOptions)[number];
   clockFormat: (typeof clockFormats)[number];
   startupAnimation: boolean;
+  startupAnimationOnWake: boolean;
   forceStartupAnimation: boolean;
   forceDashboardAnimations: boolean;
   vehicleLightingAnimations: boolean;
@@ -81,6 +82,7 @@ export const defaultPreferences: LauncherPreferences = {
   theme: 'dark',
   clockFormat: '24-hour',
   startupAnimation: true,
+  startupAnimationOnWake: false,
   forceStartupAnimation: false,
   forceDashboardAnimations: false,
   vehicleLightingAnimations: true,
@@ -185,6 +187,11 @@ export function decodeLauncherSnapshot(raw: string | null): {
         [true, false],
         saved.startupAnimation,
         defaultPreferences.startupAnimation,
+      ),
+      startupAnimationOnWake: option(
+        [true, false],
+        saved.startupAnimationOnWake,
+        defaultPreferences.startupAnimationOnWake,
       ),
       forceStartupAnimation: option(
         [true, false],

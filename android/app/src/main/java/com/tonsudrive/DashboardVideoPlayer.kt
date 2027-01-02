@@ -12,15 +12,17 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 
 @UnstableApi
-internal fun dashboardVideoPlayer(context: Context): ExoPlayer {
+internal fun dashboardVideoPlayer(context: Context, wakeStartup: Boolean = false): ExoPlayer {
   val tracks = DefaultTrackSelector(context).apply {
     parameters = buildUponParameters()
       .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
       .build()
   }
+  // Only the packaged wake clip starts with a smaller buffer.
+  val initialBufferMs = if (wakeStartup) 100 else 250
   val buffers = DefaultLoadControl.Builder()
-    .setBufferDurationsMs(1_500, 3_000, 250, 500)
+    .setBufferDurationsMs(1_500, 3_000, initialBufferMs, 500)
     .setTargetBufferBytes(4 * 1024 * 1024)
     .setPrioritizeTimeOverSizeThresholds(false)
     .build()

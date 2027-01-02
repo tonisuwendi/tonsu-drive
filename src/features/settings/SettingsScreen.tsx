@@ -40,6 +40,7 @@ import { DashboardSettings } from './DashboardSettings';
 import { VehicleSettings } from './VehicleSettings';
 import { useVehicle } from './useVehicle';
 import { SystemSettings } from './SystemSettings';
+import { LifecycleDiagnosticsScreen } from './LifecycleDiagnosticsScreen';
 import { GpsDiagnosticsScreen } from '../speed/GpsDiagnosticsScreen';
 import type { StartupStatus } from '../dashboard/hooks/useStartupAnimation';
 import type { SceneState } from '../dashboard/state/sceneMachine';
@@ -172,6 +173,12 @@ function StartupSettings({
         detail="Plays once when the app starts a new session. Use Replay animation to watch it again."
         value={preferences.startupAnimation}
         onChange={value => setPreference('startupAnimation', value)}
+      />
+      <SwitchRow
+        label="Startup Animation on Wake"
+        detail="Play on the dashboard after an eligible wake. Detected driving prevents playback."
+        value={preferences.startupAnimationOnWake}
+        onChange={value => setPreference('startupAnimationOnWake', value)}
       />
       <SwitchRow
         label="Force startup animation"
@@ -348,10 +355,16 @@ export function SettingsScreen({
     categories[0],
   );
   const [systemTool, setSystemTool] = useState<
-    'library' | 'playback' | 'videoPlayback' | 'performance' | 'gps'
+    | 'library'
+    | 'playback'
+    | 'videoPlayback'
+    | 'performance'
+    | 'gps'
+    | 'lifecycle'
   >();
   const tool =
-    Platform.OS === 'android' && (systemTool === 'gps' || __DEV__)
+    Platform.OS === 'android' &&
+    (systemTool === 'gps' || systemTool === 'lifecycle' || __DEV__)
       ? systemTool
       : undefined;
   const opacity = useRef(new Animated.Value(1)).current;
@@ -509,6 +522,8 @@ export function SettingsScreen({
                 ? 'Performance Diagnostics'
                 : tool === 'gps'
                 ? 'GPS Diagnostics'
+                : tool === 'lifecycle'
+                ? 'Lifecycle Diagnostics'
                 : category.name}
             </AppText>
             {tool ? (
@@ -542,6 +557,8 @@ export function SettingsScreen({
               <VideoPlaybackTest />
             ) : tool === 'performance' && PerformanceScreen ? (
               <PerformanceScreen />
+            ) : tool === 'lifecycle' ? (
+              <LifecycleDiagnosticsScreen />
             ) : tool === 'gps' ? (
               <GpsDiagnosticsScreen
                 scene={scene}
@@ -572,6 +589,9 @@ export function SettingsScreen({
                     onOpenVideoPlayback={() => setSystemTool('videoPlayback')}
                     onOpenPerformance={() => setSystemTool('performance')}
                     onOpenGpsDiagnostics={() => setSystemTool('gps')}
+                    onOpenLifecycleDiagnostics={() =>
+                      setSystemTool('lifecycle')
+                    }
                   />
                 )}
                 {category.id === 'about' && <AboutSettings />}
